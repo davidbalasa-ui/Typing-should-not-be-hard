@@ -1,0 +1,49 @@
+# A slip in one of my own words is fixed on Space
+
+David, 2026-11-29, adding the My correction `xyloz` → `Xylos` by hand (his 47th): "I feel like I shouldn't
+have had to add this."
+
+## Cause
+
+Xylos is on My words (starter pack, `StarterPack.kt`). The keyboard already offered the user's own words one
+edit away (`personalCorrectionsFor` in `LatinLanguageProvider`), but Space could only take one through the
+dictionary's gate (`allowAutoCommit`). Without taps that gate needs a dictionary word one edit away
+(`!distance1Empty`), and with taps the tap reader only reads dictionary words. A made-up name has neither:
+en.json has no word one edit from `xyloz` (no word starting `xyl` at all), so the gate stayed shut and Xylos
+was only offered.
+
+## Decision (`OwnWordSlipGate`)
+
+Space takes the own word, when the ordinary gate did not open, if all of this holds:
+- it is on My words (not only learned from typing) and is the only own or learned word one edit away;
+- no dictionary word is one edit away (otherwise the ordinary rules decide, unchanged);
+- the typed word starts no other word, dictionary or own (it may be half typed);
+- both words have 5+ letters (Aggressive: 4+);
+- the slip is one a finger makes: a letter too many or too few, two letters swapped, or a neighbouring key
+  (within `ContextualFixes.NEIGHBOUR_SQ_DIST`). A far key (`Shelton` for Sheldon) is only offered.
+  Aggressive accepts any changed letter.
+- Never at Cautious. The typed word is already unknown in every keyboard language before this is asked.
+
+A capitalised word after another word is allowed here (unlike dictionary fixes): the target itself is a
+name the user chose. The typed word stays tappable, left-most, so the swap can be refused from the strip,
+and Backspace undoes it as with any correction.
+
+## Measured (`OwnWordSlipEvalTest`)
+
+Starter pack as My words; 12,057 finger slips of its 5+ letter words that are not English words; 47,724
+German words absent from en.json as the stand-in for names typed on purpose.
+
+```
+strength     slips fixed   wrong word   foreign word swapped
+Cautious          0 %          0 %          0
+Balanced       75.8 %          0 %          0
+Aggressive     75.8 %          0 %          2 (agentin → agentId, loreley → Lorelei)
+```
+
+The 24 % not fixed are slips that start another word, sit one edit from an English word, or are one edit
+from two of the user's words; those stay offered on the strip as before.
+
+## Left as it was
+
+When Space comes before the strip has caught up with the last letter, only My corrections apply
+(`NlpManager.getAutoCommitCandidate`); this rule needs the dictionary and runs with the strip.
