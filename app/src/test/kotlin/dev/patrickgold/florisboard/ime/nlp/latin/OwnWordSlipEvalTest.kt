@@ -129,6 +129,10 @@ class OwnWordSlipEvalTest {
                 if (got == meant) fixed++ else wrong++
             }
             val swapped = mustStay.filter { decide(it, strength) != null }
+            // A plural of a My word is typed on purpose (review of PR #33: niahs → Niah).
+            val plurals = mine.filter { EvalKeyboard.typeable(it) }.map { it + "s" }.filter { it !in en && it !in mine }
+            val pluralsSwapped = plurals.filter { decide(it, strength) != null }
+            assertEquals(emptyList<String>(), pluralsSwapped, "$strength swapped plurals of My words")
             rows += "%-10s slips n=%d fixed %.1f %% wrong word %.2f %%   must-stay n=%d swapped %d (%.3f %%) %s"
                 .format(strength, slips.size, pct(fixed, slips.size), pct(wrong, slips.size), mustStay.size,
                     swapped.size, pct(swapped.size, mustStay.size), swapped.take(10).map { it to decide(it, strength) })

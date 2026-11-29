@@ -56,9 +56,14 @@ Fido, Lyla, …): 12,796 slips.
 
 ```
 strength     slips fixed   wrong word   foreign word swapped
-Balanced       73.2 %          0 %          0
-Aggressive     73.2 %          0 %          2 (unchanged)
+Balanced       72.9 %          0 %          0
+Aggressive     72.9 %          0 %          2 (unchanged)
 ```
 
 The 739 slips of 4-letter words alone: 221 fixed (30 %), 0 wrong, 0 foreign swapped. Most 4-letter slips sit
 one letter from an English word, so the ordinary rules keep deciding those, as before.
+
+A My word with an `s` on the end (Niahs, ChatGPTs, Xyloss) is its plural, typed on purpose, so it is only
+offered, never swapped. The first version stripped the s from 5+ letter words too (`chatgpts` → ChatGPT);
+the review of PR #33 caught it for Niahs. The eval now checks every My word plus s stays as typed. Cost: 40
+slips that are a doubled final s (`xyloss`) are offered instead of fixed (73.2 % → 72.9 %).

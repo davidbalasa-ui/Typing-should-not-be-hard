@@ -71,11 +71,26 @@ class OwnWordSlipGateTest {
     fun `short words say too little`() {
         assertNull(judge("kaz", own = listOf("kas"), myWords = setOf("kas")))
         assertNull(judge("kaz", own = listOf("kas"), myWords = setOf("kas"), strength = AutoCorrectStrength.AGGRESSIVE))
-        // Four letters are enough at Balanced too (David, 2026-11-29: "why not 4 letter words too?").
+        assertNull(judge("nia", own = listOf("niah"), myWords = setOf("niah")))
+    }
+
+    @Test
+    fun `four letters are enough`() {
+        // David, 2026-11-29: "why not 4 letter words too?"
         assertEquals("garth", judge("garh", own = listOf("garth"), myWords = setOf("garth")))
         assertEquals("niah", judge("niag", own = listOf("niah"), myWords = setOf("niah")))
-        assertNull(judge("nia", own = listOf("niah"), myWords = setOf("niah")))
-        assertEquals("garth", judge("garh", own = listOf("garth"), myWords = setOf("garth"), strength = AutoCorrectStrength.AGGRESSIVE))
+        assertEquals("niah", judge("niag", own = listOf("niah"), myWords = setOf("niah"), strength = AutoCorrectStrength.AGGRESSIVE))
+    }
+
+    @Test
+    fun `a plural of a My word is kept`() {
+        for (strength in listOf(AutoCorrectStrength.BALANCED, AutoCorrectStrength.AGGRESSIVE)) {
+            assertNull(judge("niahs", own = listOf("niah"), myWords = setOf("niah"), strength = strength))
+            assertNull(judge("lylas", own = listOf("lyla"), myWords = setOf("lyla"), strength = strength))
+            assertNull(judge("xyloss", own = listOf("xylos"), strength = strength))
+        }
+        // Any other letter on the end is still a slip.
+        assertEquals("niah", judge("niahj", own = listOf("niah"), myWords = setOf("niah")))
     }
 
     @Test

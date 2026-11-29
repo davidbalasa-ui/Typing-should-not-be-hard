@@ -25,6 +25,7 @@ package dev.patrickgold.florisboard.ime.nlp.latin
  * - **no dictionary word** is one edit away either (otherwise the ordinary rules decide, as before);
  * - the typed word **starts nothing** but that own word — otherwise it may be half typed;
  * - both words are long enough to say something ([Limits.minLength]); and
+ * - the typed word is not the own word plus an `s` (a plural is typed on purpose); and
  * - the slip is one a finger makes: a letter too many or too few, two letters swapped, or a neighbouring key
  *   ([ContextualFixes.NEIGHBOUR_SQ_DIST]). A changed letter far across the keyboard (`Shelton` for Sheldon)
  *   is more likely a different name and is only offered. At Aggressive any changed letter counts.
@@ -74,6 +75,8 @@ internal object OwnWordSlipGate {
         val fix = ownFixes.distinct().singleOrNull() ?: return null
         if (fix == typed || !isOnMyWords(fix)) return null
         if (typed.length < limits.minLength || fix.length < limits.minLength) return null
+        // The own word with an s on the end is its plural (Niahs, ChatGPTs), not a slip: offered, never swapped.
+        if (typed == fix + "s") return null
         return fix.takeIf { isFingerSlip(typed, it, limits.substitutionMustNeighbour, sqDistance) }
     }
 
