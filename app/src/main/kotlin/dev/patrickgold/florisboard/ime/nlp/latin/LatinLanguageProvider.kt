@@ -2015,6 +2015,8 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         if (mayCorrect) {
             currentCoroutineContext().ensureActive()
             val hadCandidatesBefore = out.isNotEmpty() // German restoration and/or prefix completions
+            // What the typed word starts, for [OwnWordSlipGate]: the own word it is a slip of may be one.
+            val keysBefore = out.keys.toList()
             val prevWord = previousWordOf(content, index)
             val bigrams = if (prevWord != null) bigramsFor(subtype) else NgramIndex.EMPTY
             val ctx = bigramContextScore(prevWord, bigrams)
@@ -2121,12 +2123,31 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                         margin = touchCorrections.topMargin,
                     )
                 }
+            // A slip in one of the user's own words (`xyloz` for Xylos): no dictionary word is near it, so
+            // nothing above can open the gate, yet the user's list says what was meant ([OwnWordSlipGate]).
+            val ownSlip = if (!allowAutoCommit && !contextBacked && autoCorrectOn && !slotClaimed && personalFixes.isNotEmpty()) {
+                val myWords = personalWordsFor(subtype)
+                val ownFolded = personalFixes.map { index.fold(it) }
+                OwnWordSlipGate.judge(
+                    typed = index.fold(word),
+                    ownFixes = ownFolded,
+                    isOnMyWords = { it in myWords },
+                    dictionaryHasNear = !distance1Empty,
+                    startsOthers = keysBefore.any { key -> ownFolded.none { it == index.fold(key) } },
+                    strength = prefs.correction.autoCorrectStrength.get(),
+                    sqDistance = KeyProximityInfo::normSqDistance,
+                )
+            } else {
+                null
+            }
             // Keep the exact typed word tappable, left-most, to bypass the auto-correction (issue #150) —
             // and also when nothing will be auto-committed but the word is clearly finished rather than
             // half-typed (no dictionary word extends it). Otherwise a word like "Dads", which is left alone
             // precisely because it looks deliberate, never appears in the strip at all, so there is nothing
             // to long-press to teach it (issue #241).
-            if (corrections.isNotEmpty() && (allowAutoCommit || contextBacked || !hadCandidatesBefore || shadow.offerFirst)) {
+            if (ownSlip != null ||
+                corrections.isNotEmpty() && (allowAutoCommit || contextBacked || !hadCandidatesBefore || shadow.offerFirst)
+            ) {
                 out.putIfAbsent(
                     word.lowercase(),
                     WordSuggestionCandidate(
@@ -2144,7 +2165,8 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                     WordSuggestionCandidate(
                         text = text,
                         confidence = USER_DICTIONARY_RANK_FREQ / 255.0,
-                        isEligibleForAutoCommit = allowAutoCommit && i == 0,
+                        isEligibleForAutoCommit = (allowAutoCommit && i == 0) ||
+                            (ownSlip != null && index.fold(correction) == ownSlip),
                         sourceProvider = this,
                         isLearned = true,
                     ),
