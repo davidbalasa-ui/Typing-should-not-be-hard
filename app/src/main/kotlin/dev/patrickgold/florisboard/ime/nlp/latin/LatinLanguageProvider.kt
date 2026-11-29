@@ -2158,19 +2158,26 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             // The user's own words go first among the corrections. They are not in the dictionary index,
             // so they carry no frequency of their own — they are ranked at the same band they occupy as
             // completions, which is what puts them ahead of a rare dictionary word one edit away.
+            var ownSlipTaken = false
             personalFixes.forEachIndexed { i, correction ->
                 val text = cased(correction)
-                out.putIfAbsent(
-                    text.lowercase(),
-                    WordSuggestionCandidate(
-                        text = text,
-                        confidence = USER_DICTIONARY_RANK_FREQ / 255.0,
-                        isEligibleForAutoCommit = (allowAutoCommit && i == 0) ||
-                            (ownSlip != null && index.fold(correction) == ownSlip),
-                        sourceProvider = this,
-                        isLearned = true,
-                    ),
+                // One bold candidate only: two spellings that fold alike (Zoë, zoe) are both the slip's word.
+                val isOwnSlip = ownSlip != null && !ownSlipTaken && index.fold(correction) == ownSlip
+                if (isOwnSlip) ownSlipTaken = true
+                val candidate = WordSuggestionCandidate(
+                    text = text,
+                    confidence = USER_DICTIONARY_RANK_FREQ / 255.0,
+                    isEligibleForAutoCommit = (allowAutoCommit && i == 0) || isOwnSlip,
+                    sourceProvider = this,
+                    isLearned = true,
                 )
+                if (isOwnSlip) {
+                    // `kasmyr` already offered Kasmyra as a completion, not eligible; this one replaces it in
+                    // place, or Space would find nothing to take.
+                    out[text.lowercase()] = candidate
+                } else {
+                    out.putIfAbsent(text.lowercase(), candidate)
+                }
             }
             val lead = corrections.firstOrNull()
             offers.forEach { correction ->
