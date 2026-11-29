@@ -71,7 +71,10 @@ class OwnWordSlipGateTest {
     fun `short words say too little`() {
         assertNull(judge("kaz", own = listOf("kas"), myWords = setOf("kas")))
         assertNull(judge("kaz", own = listOf("kas"), myWords = setOf("kas"), strength = AutoCorrectStrength.AGGRESSIVE))
-        assertNull(judge("garh", own = listOf("garth"), myWords = setOf("garth")))
+        // Four letters are enough at Balanced too (David, 2026-11-29: "why not 4 letter words too?").
+        assertEquals("garth", judge("garh", own = listOf("garth"), myWords = setOf("garth")))
+        assertEquals("niah", judge("niag", own = listOf("niah"), myWords = setOf("niah")))
+        assertNull(judge("nia", own = listOf("niah"), myWords = setOf("niah")))
         assertEquals("garth", judge("garh", own = listOf("garth"), myWords = setOf("garth"), strength = AutoCorrectStrength.AGGRESSIVE))
     }
 

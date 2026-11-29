@@ -22,7 +22,7 @@ import kotlin.test.assertTrue
  * exactly what the keyboard asks it.
  *
  * Two populations:
- * - **Slips**: every one-slip typo of a starter-pack word of 5+ letters a finger makes (a letter left out,
+ * - **Slips**: every one-slip typo of a starter-pack word of 4+ letters a finger makes (a letter left out,
  *   a neighbouring key added or put in its place, two letters swapped) that is not itself an English word.
  * - **Must stay**: German words absent from en.json, the stand-in for names and jargon the user types on
  *   purpose ([EvalKeyboard.isForeignStandIn]). Turning one into a My word is harm.
@@ -95,7 +95,7 @@ class OwnWordSlipEvalTest {
     }
 
     private val slips: List<Pair<String, String>> by lazy {
-        mine.filter { it.length >= 5 && EvalKeyboard.typeable(it) }.sorted().flatMap { w ->
+        mine.filter { it.length >= 4 && EvalKeyboard.typeable(it) }.sorted().flatMap { w ->
             fingerSlips(w).filter { it !in en && it !in mine }.map { it to w }
         }
     }

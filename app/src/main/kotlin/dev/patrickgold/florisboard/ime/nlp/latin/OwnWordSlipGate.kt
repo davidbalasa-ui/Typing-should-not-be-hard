@@ -41,7 +41,7 @@ internal object OwnWordSlipGate {
         val substitutionMustNeighbour: Boolean,
     )
 
-    val BALANCED = Limits(minLength = 5, substitutionMustNeighbour = true)
+    val BALANCED = Limits(minLength = 4, substitutionMustNeighbour = true)
     val AGGRESSIVE = Limits(minLength = 4, substitutionMustNeighbour = false)
 
     fun limitsFor(strength: AutoCorrectStrength): Limits? = when (strength) {
