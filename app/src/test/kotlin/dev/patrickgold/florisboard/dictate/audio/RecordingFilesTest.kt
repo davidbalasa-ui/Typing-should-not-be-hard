@@ -118,6 +118,16 @@ class RecordingFilesTest {
     }
 
     @Test
+    fun aLostRecordingNamesWhyWithADistinctCode() {
+        assertEquals("R1", RecordingLostReason.codeFor(null, recorderMissing = true, fileReturned = false))
+        assertEquals("R6", RecordingLostReason.codeFor(RecordingLostReason.FILE_REMOVED, false, false))
+        assertEquals("R8", RecordingLostReason.codeFor(null, recorderMissing = false, fileReturned = true))
+        val codes = RecordingLostReason.entries.map { it.code } +
+            listOf(RecordingLostReason.NO_RECORDER, RecordingLostReason.GONE_AFTER_STOP)
+        assertEquals(codes.size, codes.toSet().size)
+    }
+
+    @Test
     fun aSweepOfAMissingFolderDoesNothing() {
         assertEquals(0, RecordingFiles.sweep(File(dir, "absent")))
         assertNotEquals(RecordingFiles.next(dir), RecordingFiles.next(dir))

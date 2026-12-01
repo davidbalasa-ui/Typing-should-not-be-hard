@@ -336,4 +336,5 @@
     <string name="typebetter__entry_block_cd">{word} is never changed to {blocked}</string>
     <string name="typebetter__quick_add_taken">Already fixes another word, left as it is: {fixes}. Change it in the list below.</string>
     <string name="typebetter__quick_add_word_exists">{word} is already in My words.</string>
+    <string name="typebetter__recording_lost" comment="Error after a stop when a dictation of a few seconds or more was recorded but its audio was lost. %1$s is a short code like R6 that says why, for the user to report.">The recording was lost – please try again. (Code %1$s)</string>
 </resources>

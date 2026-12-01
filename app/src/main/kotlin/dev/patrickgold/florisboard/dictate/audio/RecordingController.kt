@@ -55,6 +55,16 @@ class RecordingController(private val context: Context) {
     @Volatile private var recording = false
     @Volatile private var paused = false
     @Volatile private var pcmBytes = 0L
+    /** Frames the WAV refused (a full disk), for [lostReason]. */
+    @Volatile private var writeFailures = 0
+
+    /**
+     * Why the last [stop] returned no file, or null when it returned one. Shown to the user as a short code
+     * beside "No recording detected", because the reason is otherwise only in a log nobody can read.
+     */
+    @Volatile internal var lostReason: RecordingLostReason? = null
+        private set
+
     /**
      * Samples handed to the pcmSink since [start], under [fileLock]: the clock a long-form cut position is
      * given in (see [rotate]). It counts what the sink was given, not what reached the file, so it stays the
@@ -123,6 +133,8 @@ class RecordingController(private val context: Context) {
         raf = out
         outputFile = file
         pcmBytes = 0
+        writeFailures = 0
+        lostReason = null
         capturedSamples = 0
         peak = 0
         paused = false
@@ -184,7 +196,9 @@ class RecordingController(private val context: Context) {
                     synchronized(fileLock) {
                         // Counted only once written: the header is built from this, and a frame lost to a
                         // full disk would otherwise be announced as data the file does not contain.
-                        runCatching { raf?.write(buf, 0, n) }.onSuccess { pcmBytes += n }
+                        runCatching { raf?.write(buf, 0, n) }
+                            .onSuccess { pcmBytes += n }
+                            .onFailure { writeFailures++ }
                         capturedSamples += n / 2
                     }
                     val framePeak = framePeak(buf, n)
@@ -370,6 +384,7 @@ class RecordingController(private val context: Context) {
         }
         outputFile = file
         pcmBytes = if (raf != null) tail?.size?.toLong() ?: 0L else 0L
+        writeFailures = 0
         segment
     }
 
@@ -378,7 +393,10 @@ class RecordingController(private val context: Context) {
      * recorder is always released.
      */
     fun stop(): File? {
-        if (!recording) return null
+        if (!recording) {
+            lostReason = RecordingLostReason.NOT_RECORDING
+            return null
+        }
         recording = false
         captureLost = null // nothing to rescue any more; a failing read must not reach the owner now
         // Logged here rather than by the owner because every stop path goes through this one method.
@@ -397,7 +415,10 @@ class RecordingController(private val context: Context) {
         thread = null
         if (stopped) runCatching { rec?.release() }
         return synchronized(fileLock) {
-            val out = raf ?: return@synchronized null
+            val out = raf ?: run {
+                lostReason = RecordingLostReason.NO_FILE
+                return@synchronized null
+            }
             raf = null
             val bytes = pcmBytes
             val file = outputFile
@@ -405,10 +426,22 @@ class RecordingController(private val context: Context) {
                 out.seek(0)
                 out.write(wavHeader(bytes))
                 out.close()
-                if (bytes > 0) file else { file?.delete(); null }
+                when {
+                    bytes <= 0 -> {
+                        lostReason = if (writeFailures > 0) RecordingLostReason.WRITE_FAILED else RecordingLostReason.NOTHING_CAPTURED
+                        file?.delete()
+                        null
+                    }
+                    file == null || !file.exists() -> {
+                        lostReason = RecordingLostReason.FILE_REMOVED
+                        null
+                    }
+                    else -> file
+                }
             } catch (_: Throwable) {
                 runCatching { out.close() }
                 file?.delete()
+                lostReason = RecordingLostReason.FINISH_FAILED
                 null
             }
         }
