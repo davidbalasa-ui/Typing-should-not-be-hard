@@ -72,3 +72,34 @@ internal object RecordingFiles {
         return deleted
     }
 }
+
+/** What a stop found instead of a recording. [code] is what the user sees and can report. */
+internal enum class RecordingLostReason(val code: String) {
+    /** Stop came after the recording had already ended (or never started). */
+    NOT_RECORDING("R2"),
+    /** The WAV was never opened, or a long-form cut could not reopen it. */
+    NO_FILE("R3"),
+    /** The microphone delivered no frames at all (or only while paused). */
+    NOTHING_CAPTURED("R4"),
+    /** Frames arrived but none could be written: storage full or unwritable. */
+    WRITE_FAILED("R5"),
+    /** The file was there to write, but something deleted it before the stop. */
+    FILE_REMOVED("R6"),
+    /** Writing the WAV header at the stop failed. */
+    FINISH_FAILED("R7");
+
+    companion object {
+        /** No recorder at the stop: the dictation had lost it before the stop arrived. */
+        const val NO_RECORDER = "R1"
+        /** The recorder handed back a file that was gone by the time it was checked. */
+        const val GONE_AFTER_STOP = "R8"
+
+        /** The code for a stop that found no usable recording. */
+        fun codeFor(reason: RecordingLostReason?, recorderMissing: Boolean, fileReturned: Boolean): String = when {
+            recorderMissing -> NO_RECORDER
+            reason != null -> reason.code
+            fileReturned -> GONE_AFTER_STOP
+            else -> "R0"
+        }
+    }
+}

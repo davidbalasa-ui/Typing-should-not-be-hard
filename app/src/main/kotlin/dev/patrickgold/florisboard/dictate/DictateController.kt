@@ -47,6 +47,7 @@ import dev.patrickgold.florisboard.dictate.audio.LiveSpeechSplitter
 import dev.patrickgold.florisboard.dictate.audio.SmartTurnModel
 import dev.patrickgold.florisboard.dictate.audio.Pcm16Resampler
 import dev.patrickgold.florisboard.dictate.audio.RecordingController
+import dev.patrickgold.florisboard.dictate.audio.RecordingLostReason
 import dev.patrickgold.florisboard.dictate.audio.SpeechGate
 import dev.patrickgold.florisboard.dictate.cloud.DictateCloud
 import dev.patrickgold.florisboard.dictate.cloud.DictateCloudApi
@@ -727,6 +728,8 @@ object DictateController {
 
     /** Cache file name for the merged audio when a continued interrupted recording is stitched together. */
     private const val MERGED_AUDIO_NAME = "dictate_merged.wav"
+    /** From this length on, a stop with no recording reports a lost recording rather than "speak longer". */
+    private const val LOST_RECORDING_MIN_SECONDS = 3L
     // Silence trimming (issue #232): cache file for the trimmed upload, plus the gap thresholds — a silence
     // gap longer than TRIM_MAX_SILENCE_MS is collapsed down to TRIM_KEEP_SILENCE_MS (a short pad on each
     // side of the cut); shorter, natural pauses are left untouched.
@@ -1706,6 +1709,21 @@ object DictateController {
         }
     }
 
+    /**
+     * What a stop that found no recording says. A short tap gets the old advice to speak longer; anything
+     * of a few seconds or more did capture speech that was then lost, so it says so with a code naming why
+     * ([RecordingLostReason]), which the user can pass on: the cause is otherwise only in a log they cannot read.
+     */
+    private fun noAudioMessage(context: Context, recorder: RecordingController?, file: File?, seconds: Long): String {
+        val code = RecordingLostReason.codeFor(recorder?.lostReason, recorderMissing = recorder == null, fileReturned = file != null)
+        Log.i(LATENCY_LOG_TAG, "phase=noAudio code=$code seconds=$seconds")
+        return if (seconds >= LOST_RECORDING_MIN_SECONDS) {
+            context.getString(R.string.typebetter__recording_lost, code)
+        } else {
+            context.getString(R.string.dictate__error_no_audio)
+        }
+    }
+
     /** Samples the recorder once for all UI consumers; the job ends itself with the recording state. */
     private fun startAudioLevelSampling() {
         audioLevelJob?.cancel()
@@ -1839,7 +1857,7 @@ object DictateController {
                 transcribe(context, carry, carryOverSeconds, forceLocal = forceLocal, latencyTrace = latencyTrace)
             } else {
                 carry?.delete()
-                _state.value = UiState.Error(context.getString(R.string.dictate__error_no_audio))
+                _state.value = UiState.Error(noAudioMessage(context, activeRecorder, audioFile, recordedSeconds))
             }
             return
         }

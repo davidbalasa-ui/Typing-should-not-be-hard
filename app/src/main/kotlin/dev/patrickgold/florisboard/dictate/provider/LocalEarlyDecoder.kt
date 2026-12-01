@@ -29,9 +29,9 @@ import java.util.concurrent.TimeUnit
  * ([SpeechWindowPlanner]) and decodes each window on its own thread the moment it is full. By the stop,
  * everything up to the last window is already text.
  *
- * Only recordings longer than one decode's worth (28 s for Whisper) are answered from here. A shorter one
- * was always a single quick pass over the whole clip, and stays exactly that: same transcript as before.
- * Past that length the old path cut the audio at pauses too, so windows change nothing there but speed.
+ * Whisper answers from here only past one decode's worth (28 s): a shorter clip was always a single quick
+ * pass and stays exactly that. Parakeet answers past one window ([earlyAfterSeconds]), because its decode
+ * grows with the audio and its two-minute limit otherwise left every ordinary dictation for after the stop.
  *
  * It sees exactly what goes into the WAV (the recorder hands its sink the same frames it writes, and
  * neither gets the frames of a pause), so its text is a transcript of that file. It never replaces the
@@ -80,8 +80,10 @@ class LocalEarlyDecoder(
     /** Windows the planner closed that are not decoded yet, oldest first. */
     private val pending = ArrayDeque<SpeechWindowPlanner.Window>()
 
-    /** At or below this much audio the normal single pass is used; see [work]. */
-    private val singlePassSamples = maxSegmentSeconds.toLong() * AudioDecode.TARGET_SAMPLE_RATE
+    /** At or below this much audio the normal single pass is used; see [work] and [earlyAfterSeconds]. */
+    private val singlePassSamples =
+        earlyAfterSeconds(LocalModelCatalog.kindOf(modelDir.name), maxSegmentSeconds).toLong() *
+            AudioDecode.TARGET_SAMPLE_RATE
     /** Audio kept while no window is open: one maximal VAD segment, its pads and a margin. */
     private val retainSamples = (maxSegmentSeconds + 5).toLong() * AudioDecode.TARGET_SAMPLE_RATE +
         LocalTranscriptionProvider.PAD_SAMPLES
@@ -271,6 +273,19 @@ class LocalEarlyDecoder(
          * the work after the stop to about one window, and is still several sentences of context.
          */
         const val TARGET_SECONDS = 12
+
+        /**
+         * From how many seconds of recording on this decoder answers instead of one pass after the stop.
+         *
+         * Whisper pads every decode to a full 30 s window, so below its limit one pass costs the same as
+         * one window and windows would only add seams: it waits for its own limit, as before. A NeMo
+         * transducer (Parakeet) costs in proportion to the audio and its limit is two minutes, so waiting
+         * for that left every ordinary dictation to be decoded whole after the stop (David, 2026-12-01:
+         * "why is Parakeet not transcribing as I talk"). It starts after one window instead, so only the
+         * last sentence or two is left at the stop.
+         */
+        internal fun earlyAfterSeconds(kind: LocalModelKind, maxSegmentSeconds: Int): Int =
+            if (kind == LocalModelKind.NEMO_TRANSDUCER) minOf(TARGET_SECONDS, maxSegmentSeconds) else maxSegmentSeconds
         private const val DEFAULT_MAX_SEGMENT_SECONDS = 28
         private const val POLL_MS = 250L
         private val END = FloatArray(0)
