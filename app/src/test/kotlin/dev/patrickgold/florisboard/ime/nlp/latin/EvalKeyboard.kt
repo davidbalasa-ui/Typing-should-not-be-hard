@@ -109,9 +109,21 @@ internal object EvalKeyboard {
         "teh" to "the", "wich" to "which",
     )
 
+    /**
+     * Two English words run together that the upstream word list held as words, taken out of `en.json`
+     * (TypeBetter, 2026-12-01, docs/decisions/2026-12-01-missing-space-split.md). Like [ENGLISH_TYPOS], a
+     * word here is English with a space missing, never a foreign word to protect, even where German has it
+     * (`bein`, `doa`): the German harm samples leave them out, as they did while en.json held them.
+     */
+    val RUN_TOGETHERS: Set<String> = setOf(
+        "ofthe", "inthe", "anda", "ofa", "fora", "itis", "ona", "alot", "aswell", "andi", "ata", "atleast",
+        "iam", "howto", "ofcourse", "eachother", "iknow", "upa", "seta", "noone", "infront", "infact",
+        "thankyou", "tous", "asif", "ifa", "doa", "incase", "beto", "everytime",
+    )
+
     /** [word] as a stand-in for a correctly typed unknown word: not English, and not an English typo. */
     fun isForeignStandIn(word: String, en: Map<String, Int>): Boolean =
-        word !in en && word.lowercase() !in ENGLISH_TYPOS
+        word !in en && word.lowercase() !in ENGLISH_TYPOS && word.lowercase() !in RUN_TOGETHERS
 
     /** `{"word": 231, …}` into a map. Hand-parsed to keep the test off the serialization runtime. */
     fun readDict(name: String): Map<String, Int> = parseDict(dictFile(name).readText())

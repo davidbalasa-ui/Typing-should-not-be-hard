@@ -886,14 +886,17 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             val content = editorInstance.activeContent
             val before = content.textBeforeSelection.removeSuffix(content.composingText).trimEnd()
             val previous = before.takeLastWhile { DictFold.isWordChar(it) || it == '\'' }
-            if (previous.isNotEmpty()) {
-                nlpManager.learnWordPair(previous, picked)
+            // A missing-space split ("is made") is two words: the previous word pairs with its first, and
+            // the next word with its last.
+            val pickedWords = picked.split(' ').filter { it.isNotEmpty() }
+            if (previous.isNotEmpty() && pickedWords.isNotEmpty()) {
+                nlpManager.learnWordPair(previous, pickedWords.first())
             }
             // A picked word is a finished word, so the *next* one pairs with it. Without this the chain
             // broke at every tap: `lastTypedWord` still held the word before the pick, the anchor guard
             // in [offerFinishedWordForLearning] then failed against text that no longer ends in it, and
             // the pair was silently dropped rather than recorded wrongly.
-            lastTypedWord = picked
+            lastTypedWord = pickedWords.lastOrNull() ?: picked
         }
         // A picked word was chosen, not slipped: never judged again ([lookBackAtWordBefore]).
         wordLeftAsTyped = null
