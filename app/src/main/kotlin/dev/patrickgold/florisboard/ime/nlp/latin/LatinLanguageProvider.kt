@@ -2358,8 +2358,10 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                     val canonical = index.canonical[reading.word] ?: reading.word
                     val text = if (canonical.startsWith("i'")) "I" + canonical.substring(1) else cased(canonical)
                     // A capitalised word nothing knows, mid-sentence, is most often a name: offered only.
+                    // …and a word the keyboard has learned from the user is theirs, never swapped.
                     val eligible = reading.autoCommit && autoCorrectOn && !(wantCapitalized && prevWord != null) &&
-                        out.values.none { it.isEligibleForAutoCommit }
+                        out.values.none { it.isEligibleForAutoCommit } &&
+                        learnedSnapshot?.scoreOfKey(folded)?.let { it > 0.0 } != true
                     if (eligible || !out.containsKey(text.lowercase())) {
                         out.remove(text.lowercase())
                         // The typed word stays tappable, left-most (issue #150).

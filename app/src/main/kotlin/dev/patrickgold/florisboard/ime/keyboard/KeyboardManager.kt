@@ -1722,6 +1722,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         editorInstance.autoSpace.setInactive()
         editorInstance.phantomSpace.setInactive()
         editorInstance.replaceTextBeforeCursor(at.length, "$inserted ")
+        // The new word moved with the fix (`Ill` → I'll is one longer), so it can still be judged next Space.
+        if (wordLeftAsTyped != null) wordLeftAsTypedEnd += fixed.length - anchor.length
         pendingAutoCorrection = AutoCorrection(
             inserted = inserted, replaced = "$anchor ${at.next}", typedWord = anchor, fixedWord = fixed,
         )
