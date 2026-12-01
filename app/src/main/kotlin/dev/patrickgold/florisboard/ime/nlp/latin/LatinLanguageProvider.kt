@@ -1420,7 +1420,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         val verdict = if (index.lang == ContextualFixes.LANG) {
             val pairs = bigramsFor(subtype)
             val folded = index.fold(trimmed)
-            val near = EditDistance.edits1(folded, index.alphabet).maxOfOrNull { index.freq[it] ?: 0 } ?: 0
+            val near = EditDistance.nearestKnownFrequency(folded, index.alphabet, index.freq)
             MissingSpaceGate.judge(
                 typed = folded,
                 freqOf = { index.freq[it] },
@@ -1437,7 +1437,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             val rest = suggestions.filter { !it.equals(split, ignoreCase = true) }
             val first = verdict.autoCommit || verdict.contested || !verdict.nearWordCompetes || rest.isEmpty()
             val ordered = if (first) listOf(split) + rest else listOf(rest.first(), split) + rest.drop(1)
-            return SpellingResult.typo(ordered.take(maxSuggestionCount.coerceAtLeast(2)).toTypedArray())
+            return SpellingResult.typo(ordered.take(maxSuggestionCount.coerceAtLeast(1)).toTypedArray())
         }
         return SpellingResult.typo(suggestions.toTypedArray())
     }
@@ -2160,7 +2160,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                     typed = index.fold(word),
                     freqOf = { index.freq[it] },
                     pairCount = { pairs.countOf(it) },
-                    nearWordFreq = if (distance1Empty) 0 else stringReading.words.maxOfOrNull { index.freq[index.fold(it)] ?: 0 } ?: 0,
+                    nearWordFreq = EditDistance.nearestKnownFrequency(index.fold(word), index.alphabet, index.freq),
                     // What the typed word starts, the user's own words counting as everyday words.
                     topCompletionFreq = keysBefore.maxOfOrNull { key ->
                         val c = out[key] as? WordSuggestionCandidate
@@ -2171,13 +2171,21 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             } else {
                 null
             }
+            // The taps read an everyday word clearly (`withour`: the r sits beside the t of `without`): that
+            // reading stands, and the split is only offered. A rarer reading (`tothe` as `tithe`) does not.
+            val tapsDecide = topTouchCost != null &&
+                AutoCommitGate.allows(topTouchCost, word.length, prefs.correction.autoCorrectStrength.get()) &&
+                (touchCorrections?.words?.firstOrNull()?.let { index.freq[index.fold(it)] } ?: 0) >=
+                MissingSpaceGate.TAP_READING_FREQ
             val shoutedOrName = (wantCapitalized && prevWord != null) ||
                 (word.length > 1 && word.all { !it.isLetter() || it.isUpperCase() })
             val splitAuto = missingSpace != null && missingSpace.autoCommit && autoCorrectOn && !slotClaimed &&
-                !shoutedOrName
+                !shoutedOrName && !tapsDecide
             // The split took Space, or it is as likely as the one-word fix: either way no other fix is swapped.
-            val splitHolds = splitAuto || missingSpace?.contested == true ||
-                (missingSpace?.autoCommit == true && autoCorrectOn && !slotClaimed)
+            val splitHolds = !tapsDecide && (
+                splitAuto || missingSpace?.contested == true ||
+                    (missingSpace?.autoCommit == true && autoCorrectOn && !slotClaimed)
+                )
             val allowAutoCommit = autoCorrectOn && !slotClaimed && !splitHolds && when {
                 // Decoded from the taps: act only when the fingers really were near that key. This replaces
                 // the `hadCandidatesBefore` gate, which suppressed 2.7 % of otherwise correct fixes merely
@@ -2531,10 +2539,20 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         // Two words with the space left out (`highschool`) are not a new word: learned, it would become
         // known and the split would never be offered again ([MissingSpaceGate]). A run-together the user
         // took back from a split (trustedByUser) is kept, like any undone correction.
-        val runTogether = !slip && !trustedByUser && !ourPromotedWord && index.lang == ContextualFixes.LANG && run {
-            val pairs = bigramsFor(subtype)
-            MissingSpaceGate.splits(folded, { index.freq[it] }, { pairs.countOf(it) }).isNotEmpty()
-        }
+        // Only where the split is a real fix (Space takes it, or it holds the one-word fixes back), and never
+        // for a capitalised word, which is most likely a name (`Sowell` is not "so well").
+        val runTogether = !slip && !trustedByUser && !ourPromotedWord && index.lang == ContextualFixes.LANG &&
+            trimmed.firstOrNull()?.isUpperCase() != true && run {
+                val pairs = bigramsFor(subtype)
+                MissingSpaceGate.judge(
+                    typed = folded,
+                    freqOf = { index.freq[it] },
+                    pairCount = { pairs.countOf(it) },
+                    nearWordFreq = EditDistance.nearestKnownFrequency(folded, index.alphabet, index.freq),
+                    topCompletionFreq = prefixIndexFor(subtype)?.let { topCompletionFreqOf(folded, it) } ?: 0,
+                    strength = prefs.correction.autoCorrectStrength.get(),
+                )?.let { it.autoCommit || it.contested } == true
+            }
         val mayLearn = WordLearningGate.shouldLearn(
             enabled = true,
             isPrivateField = false,

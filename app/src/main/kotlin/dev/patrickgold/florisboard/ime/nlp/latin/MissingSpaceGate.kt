@@ -35,8 +35,9 @@ package dev.patrickgold.florisboard.ime.nlp.latin
  * - the best cut is well ahead of the next ([RUNNER_UP_RATIO]), so the keyboard is not guessing;
  * - when an everyday word is also one edit away (`tothe` is one letter from `tithe`, `canyou` from
  *   `canyon`), the pair has to be very common ([Limits.pairCountWithNearWord]); and
- * - a one-letter half (`a`, `i`) needs a common pair *and* no dictionary word one edit away: `iwant` could
- *   be `want`, `ineed` could be `indeed`, so those are offered, not swapped.
+ * - a one-letter half (`a`, `i`) needs a common pair, and a very common one when an everyday word is one
+ *   edit away ([Limits.pairCountSingleLetterWithNearWord]): `alot` is "a lot", not `slot`, but `ineed`
+ *   could be `indeed`, so that one is offered, not swapped.
  *
  * Never swapped at Cautious. English only: the pair table is English. The typed word has already been
  * judged unknown in every keyboard language and in the user's own words before this is asked. Measured in
@@ -69,19 +70,37 @@ internal object MissingSpaceGate {
         val pairCountWithNearWord: Long,
         /** Pair count needed when one half is a single letter. */
         val pairCountSingleLetter: Long,
+        /**
+         * Pair count needed when one half is a single letter *and* an everyday word is one edit away: only
+         * pairs written all the time ("a lot", "I know", "I want") beat `slot`, `know` and `want` there.
+         */
+        val pairCountSingleLetterWithNearWord: Long,
     ) {
         /** A pair this common is never beaten by a one-word fix: if it is not swapped, nothing is. */
         val contestedPairCount: Long get() = minOf(pairCountWithNearWord, pairCountSingleLetter)
     }
 
-    val BALANCED = Limits(commonPartFreq = 252, pairCountWithNearWord = 500, pairCountSingleLetter = 300)
-    val AGGRESSIVE = Limits(commonPartFreq = 250, pairCountWithNearWord = 300, pairCountSingleLetter = 200)
+    val BALANCED = Limits(
+        commonPartFreq = 252, pairCountWithNearWord = 500, pairCountSingleLetter = 300,
+        pairCountSingleLetterWithNearWord = 1500,
+    )
+    val AGGRESSIVE = Limits(
+        commonPartFreq = 250, pairCountWithNearWord = 300, pairCountSingleLetter = 200,
+        pairCountSingleLetterWithNearWord = 1000,
+    )
 
     fun limitsFor(strength: AutoCorrectStrength): Limits? = when (strength) {
         AutoCorrectStrength.CAUTIOUS -> null
         AutoCorrectStrength.BALANCED -> BALANCED
         AutoCorrectStrength.AGGRESSIVE -> AGGRESSIVE
     }
+
+    /**
+     * A word the taps read cleanly (within the tap budget, [AutoCommitGate.allows]) wins over the split when
+     * it is at least this common (`without` for `withour`, `today` for `tosay`); a rarer one (`tithe` for
+     * `tothe`, `canyon` for `canyou`) does not.
+     */
+    const val TAP_READING_FREQ = 230
 
     /** Shortest typed word Space may split. */
     const val MIN_AUTO_LENGTH = 4
@@ -170,7 +189,10 @@ internal object MissingSpaceGate {
             maxOf(leftFreq, rightFreq) >= limits.commonPartFreq &&
             runnerUp * RUNNER_UP_RATIO <= best.count &&
             (!hasNearWord || best.count >= limits.pairCountWithNearWord) &&
-            (!singleLetter || (!hasNearWord && best.count >= limits.pairCountSingleLetter))
+            (
+                !singleLetter ||
+                    best.count >= if (hasNearWord) limits.pairCountSingleLetterWithNearWord else limits.pairCountSingleLetter
+                )
         return Verdict(
             best, auto, contested = !auto && best.count >= limits.contestedPairCount, nearWordCompetes = hasNearWord,
         )

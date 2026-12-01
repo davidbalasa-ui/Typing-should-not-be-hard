@@ -21,8 +21,8 @@ import kotlin.test.assertTrue
 
 /**
  * Two words typed without the space between them ([MissingSpaceGate]), measured on the shipped en.json and
- * en_bigrams.txt with the shipping string reader ([CorrectionReaders.byString]) saying whether a dictionary
- * word is one edit away, the way the keyboard asks it.
+ * en_bigrams.txt, with [EditDistance.nearestKnownFrequency] saying how common the nearest dictionary word is,
+ * the way the keyboard asks it.
  *
  * Populations:
  * - **Run together**: every pair in the word-pair table whose two words joined are not a word in English or
@@ -45,18 +45,8 @@ class MissingSpaceEvalTest {
     private val de: Set<String> by lazy { EvalKeyboard.readDict("de.json").keys.mapTo(HashSet()) { it.lowercase() } }
     private val sorted by lazy { en.keys.filter { EvalKeyboard.typeable(it) }.sorted().toTypedArray() }
     private val alphabet by lazy { en.keys.flatMapTo(HashSet()) { it.asIterable() } }
-    private val prefixIndex by lazy { TouchBeamDecoder.PrefixIndex(sorted) }
     private val bigramText by lazy { EvalKeyboard.dictFile("en_bigrams.txt").readText() }
     private val pairs by lazy { NgramIndex.parse(bigramText) }
-
-    private val layout = EvalKeyboard.layout
-    private val sqDistance: (Char, Char) -> Float? = { a, b ->
-        if (a == b) 0f else {
-            val ia = layout.indexOf(a)
-            val ib = layout.indexOf(b)
-            if (ia < 0 || ib < 0) null else layout.sqDistanceBetween(ia, ib)
-        }
-    }
 
     /** The most common longer dictionary word [typed] starts, 0 when none. */
     private fun topCompletionFreq(typed: String): Int {
@@ -70,10 +60,7 @@ class MissingSpaceEvalTest {
     }
 
     /** The most common dictionary word one edit from [typed], 0 when none — as the provider reads it. */
-    private fun nearWordFreq(typed: String): Int {
-        val reading = CorrectionReaders.byString(typed, en, alphabet, prefixIndex, sqDistance, { 0.0 }, allowDistance2 = false)
-        return if (reading.distance1Empty) 0 else reading.words.maxOfOrNull { en[it] ?: 0 } ?: 0
-    }
+    private fun nearWordFreq(typed: String): Int = EditDistance.nearestKnownFrequency(typed, alphabet, en)
 
     private fun decide(typed: String, strength: AutoCorrectStrength = AutoCorrectStrength.BALANCED) =
         MissingSpaceGate.judge(
@@ -96,7 +83,13 @@ class MissingSpaceEvalTest {
             "thisis" to "this is", "itwas" to "it was", "havebeen" to "have been", "goingto" to "going to",
             "letme" to "let me", "atleast" to "at least", "wouldbe" to "would be", "doesnot" to "does not",
             "andthe" to "and the", "fromthe" to "from the", "isnot" to "is not", "weare" to "we are",
+            "alot" to "a lot", "aswell" to "as well", "thankyou" to "thank you", "noone" to "no one",
+            "eachother" to "each other", "infact" to "in fact", "ofcourse" to "of course", "iknow" to "i know",
         )
+        // Reached in the app only when the word is unknown: en.json held some of these as words until
+        // 2026-12-01 (see docs/decisions/2026-12-01-missing-space-split.md).
+        val known = cases.keys.filter { it in en }
+        assertTrue(known.isEmpty(), "in en.json, so never split: $known")
         val failed = cases.filter { (typed, meant) ->
             val v = decide(typed)
             v == null || v.split.text != meant || !v.autoCommit
@@ -106,10 +99,12 @@ class MissingSpaceEvalTest {
 
     @Test
     fun `a split that could also be a one-word fix is offered first and nothing is swapped`() {
-        // `iwant` could be `want`, `ineed` could be `indeed`: both stay as typed, "I want" offered first.
-        for (typed in listOf("iwant", "ineed")) {
+        // `ineed` could be `indeed`: it stays as typed, "I need" offered first. "a lot" and "I know" are
+        // written so often that they beat `slot` and `know`.
+        for (typed in listOf("alot", "iknow")) assertTrue(decide(typed)?.autoCommit == true, typed)
+        for (typed in listOf("ineed")) {
             val v = assertNotNull(decide(typed))
-            assertTrue(v.split.left == "i", "$typed: $v")
+            assertTrue(v.split.left.length == 1, "$typed: $v")
             assertFalse(v.autoCommit, "$typed: $v")
             assertTrue(v.contested, "$typed: $v")
         }
