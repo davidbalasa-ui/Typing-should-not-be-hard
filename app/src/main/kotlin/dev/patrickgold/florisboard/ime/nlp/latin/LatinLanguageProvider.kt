@@ -690,6 +690,14 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                 ?: ContextualFixes.SoundIndex(index.freq).also { cache[index.lang] = index.freq to it }
         }
 
+    private val contractionIndexByLang = guardedByLock { mutableMapOf<String, Pair<Map<String, Int>, SpellingSlips.ContractionIndex>>() }
+
+    private suspend fun contractionIndexFor(index: LowerIndex): SpellingSlips.ContractionIndex =
+        contractionIndexByLang.withLock { cache ->
+            cache[index.lang]?.takeIf { it.first === index.freq }?.second
+                ?: SpellingSlips.ContractionIndex(index.freq).also { cache[index.lang] = index.freq to it }
+        }
+
     /** Puts [candidate] at [position] in the strip order (clamped to the end), keeping the rest in order. */
     private fun insertAt(
         out: LinkedHashMap<String, SuggestionCandidate>,
@@ -795,6 +803,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                 trigramsByLang.withLock { it.clear() }
                 prefixIndexByLang.withLock { it.clear() }
                 soundIndexByLang.withLock { it.clear() }
+                contractionIndexByLang.withLock { it.clear() }
             }
         }
     }
@@ -2316,6 +2325,55 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                             sourceProvider = this,
                         )
                         insertAt(out, at++, text.lowercase(), candidate)
+                    }
+                }
+            }
+
+            // Two spelling slips the tap gate cannot judge (TypeBetter, [SpellingSlips]): a contraction with
+            // its apostrophe left out and one finger slip (`shpuldnt` → shouldn't), and one vowel written for
+            // another the way the word sounds (`sentance` → sentence), where the finger hit exactly the key it
+            // meant, so the taps' distance says nothing. English only, never past a fix of the user's own.
+            if (index.lang == ContextualFixes.LANG && personalFixes.isEmpty()) {
+                currentCoroutineContext().ensureActive()
+                val folded = index.fold(word)
+                val strength = prefs.correction.autoCorrectStrength.get()
+                val contractions = contractionIndexFor(index)
+                val reading = SpellingSlips.contractionSlip(
+                    typed = folded,
+                    index = contractions,
+                    sqDistance = KeyProximityInfo::normSqDistance,
+                    strength = strength,
+                    nearOtherWord = !distance1Empty && EditDistance.edits1(folded, index.alphabet)
+                        .any { it != folded && it in index.freq && it !in contractions.aliases },
+                ) ?: SpellingSlips.vowelSlip(
+                    typed = folded,
+                    freq = index.freq,
+                    strength = strength,
+                    othersWouldCommit = out.values.any { it.isEligibleForAutoCommit },
+                    isPrefixOfWord = hadCandidatesBefore,
+                )
+                if (reading != null) {
+                    val canonical = index.canonical[reading.word] ?: reading.word
+                    val text = if (canonical.startsWith("i'")) "I" + canonical.substring(1) else cased(canonical)
+                    // A capitalised word nothing knows, mid-sentence, is most often a name: offered only.
+                    val eligible = reading.autoCommit && autoCorrectOn && !(wantCapitalized && prevWord != null) &&
+                        out.values.none { it.isEligibleForAutoCommit }
+                    if (eligible || !out.containsKey(text.lowercase())) {
+                        out.remove(text.lowercase())
+                        // The typed word stays tappable, left-most (issue #150).
+                        val typed = out.remove(word.lowercase()) ?: WordSuggestionCandidate(
+                            text = word, confidence = 1.0, isEligibleForAutoCommit = false, sourceProvider = this,
+                        )
+                        insertAt(out, 0, word.lowercase(), typed)
+                        insertAt(
+                            out, 1, text.lowercase(),
+                            WordSuggestionCandidate(
+                                text = text,
+                                confidence = (index.freq[reading.word] ?: 0) / 255.0,
+                                isEligibleForAutoCommit = eligible,
+                                sourceProvider = this,
+                            ),
+                        )
                     }
                 }
             }
