@@ -62,7 +62,7 @@ class RecordingController(private val context: Context) {
      * Why the last [stop] returned no file, or null when it returned one. Shown to the user as a short code
      * beside "No recording detected", because the reason is otherwise only in a log nobody can read.
      */
-    @Volatile var lostReason: RecordingLostReason? = null
+    @Volatile internal var lostReason: RecordingLostReason? = null
         private set
 
     /**
@@ -384,6 +384,7 @@ class RecordingController(private val context: Context) {
         }
         outputFile = file
         pcmBytes = if (raf != null) tail?.size?.toLong() ?: 0L else 0L
+        writeFailures = 0
         segment
     }
 

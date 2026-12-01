@@ -16,6 +16,11 @@ below 28 s a window costs as much as the whole clip and would only add seams.
 from names (wrong either way, and what My words fixes), the only difference was "tonight" written
 "to night" at one cut. My words and My corrections still run on the whole text at the stop.
 
+Windows hold only the speech the Silero VAD finds (with 0.2 s pads), as Whisper past 28 s always has;
+a very quiet or isolated word the VAD rejects is not decoded. If the early decoder finds no speech at all,
+the stop falls back to the old single pass. An overlapping transcription on a different model (a resend)
+makes the two take turns with the recognizer, which costs time, not text.
+
 **Lost recording.** A stop that finds no recording after 3 s or more now says "The recording was lost –
 please try again. (Code Rn)" instead of "please speak a little longer", with a code saying why (see
 `RecordingLostReason`), so a report from the phone names the cause.
