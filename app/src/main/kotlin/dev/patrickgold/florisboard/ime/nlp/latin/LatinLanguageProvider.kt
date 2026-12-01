@@ -655,6 +655,21 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                 ?: ContextualFixes.SoundIndex(index.freq).also { cache[index.lang] = index.freq to it }
         }
 
+    /**
+     * How the two words of a missing-space split ([MissingSpaceGate]) are written: each the way the dictionary
+     * spells it (`I`, `York`), and the pair in the typed word's case — `Ismade` is "Is made", `ISMADE` is
+     * "IS MADE".
+     */
+    private fun splitText(left: String, right: String, typed: String, index: LowerIndex): String {
+        fun spelled(part: String) = standaloneCapitalizationIn(part, index.lang) ?: index.canonical[part] ?: part
+        val joined = "${spelled(left)} ${spelled(right)}"
+        return when {
+            typed.length > 1 && typed.all { !it.isLetter() || it.isUpperCase() } -> joined.uppercase()
+            typed.first().isUpperCase() -> joined.replaceFirstChar { it.uppercaseChar() }
+            else -> joined
+        }
+    }
+
     /** Puts [candidate] at [position] in the strip order (clamped to the end), keeping the rest in order. */
     private fun insertAt(
         out: LinkedHashMap<String, SuggestionCandidate>,
@@ -1382,6 +1397,18 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             trimmed, index, prefixIndexFor(subtype), maxSuggestionCount, allowDistance2 = true,
             bigramContextScore(prevWord, bigrams),
         )
+        // Two words with the space left out (`ismade`): the split goes first in the red-underline menu too.
+        val split = if (index.lang == ContextualFixes.LANG) {
+            val pairs = bigramsFor(subtype)
+            MissingSpaceGate.splits(index.fold(trimmed), { index.freq[it] }, { pairs.countOf(it) })
+                .firstOrNull()?.let { splitText(it.left, it.right, trimmed, index) }
+        } else {
+            null
+        }
+        if (split != null) {
+            val rest = suggestions.filter { !it.equals(split, ignoreCase = true) }
+            return SpellingResult.typo((listOf(split) + rest).take(maxSuggestionCount.coerceAtLeast(1)).toTypedArray())
+        }
         return SpellingResult.typo(suggestions.toTypedArray())
     }
 
@@ -2093,7 +2120,34 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             // never committed — it is only drawn bold, which is a lie about what Space is going to take.
             // The dictionary fixes below already follow this rule against the personal ones.
             val slotClaimed = out.values.any { it.isEligibleForAutoCommit }
-            val allowAutoCommit = autoCorrectOn && !slotClaimed && when {
+            // Two words typed without the space between them (TypeBetter): `ismade` is "is made", not
+            // `made` or `image` ([MissingSpaceGate]). English only, where the word-pair table is. Never
+            // past a fix of the user's own; a capitalised word after another word (most likely a name) and
+            // a word in capitals are only offered.
+            val missingSpace = if (index.lang == ContextualFixes.LANG) {
+                val pairs = if (prevWord != null) bigrams else bigramsFor(subtype)
+                MissingSpaceGate.judge(
+                    typed = index.fold(word),
+                    freqOf = { index.freq[it] },
+                    pairCount = { pairs.countOf(it) },
+                    nearWordFreq = if (distance1Empty) 0 else stringReading.words.maxOfOrNull { index.freq[index.fold(it)] ?: 0 } ?: 0,
+                    // What the typed word starts, the user's own words counting as everyday words.
+                    topCompletionFreq = keysBefore.maxOfOrNull { key ->
+                        val c = out[key] as? WordSuggestionCandidate
+                        if (c?.isLearned == true) Int.MAX_VALUE else index.freq[index.fold(c?.text?.toString() ?: key)] ?: Int.MAX_VALUE
+                    } ?: 0,
+                    strength = prefs.correction.autoCorrectStrength.get(),
+                )?.takeIf { personalFixes.isEmpty() }
+            } else {
+                null
+            }
+            val shoutedOrName = (wantCapitalized && prevWord != null) ||
+                (word.length > 1 && word.all { !it.isLetter() || it.isUpperCase() })
+            val splitAuto = missingSpace != null && missingSpace.autoCommit && autoCorrectOn && !slotClaimed &&
+                !shoutedOrName
+            // The split took Space, or it is as likely as the one-word fix: either way no other fix is swapped.
+            val splitHolds = splitAuto || missingSpace?.contested == true
+            val allowAutoCommit = autoCorrectOn && !slotClaimed && !splitHolds && when {
                 // Decoded from the taps: act only when the fingers really were near that key. This replaces
                 // the `hadCandidatesBefore` gate, which suppressed 2.7 % of otherwise correct fixes merely
                 // because the typo prefixed some dictionary word — while a bare "a correction exists" rule
@@ -2109,7 +2163,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             // (`words wotj` → `with`). Measured on English only, in `ContextSlipEvalTest`. The evidence is
             // about the dictionary lead alone, so it never makes a personal or learned fix eligible, and a
             // capitalised word after another word is most likely a name, so it is only offered.
-            val contextBacked = !allowAutoCommit && autoCorrectOn && !slotClaimed && topTouchCost != null &&
+            val contextBacked = !allowAutoCommit && autoCorrectOn && !slotClaimed && !splitHolds && topTouchCost != null &&
                 index.lang == ContextualFixes.LANG && prevWord != null && !wantCapitalized &&
                 touchCorrections != null && touchCorrections.words.isNotEmpty() && run {
                     val lead = index.fold(touchCorrections.words.first())
@@ -2216,6 +2270,30 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                 }
             }
 
+            // The split goes right behind the typed word, which stays tappable left-most (issue #150) — or
+            // right behind the fix Space is going to take, when there is one, so the bold word keeps its place.
+            if (missingSpace != null) {
+                val split = missingSpace.split
+                val text = splitText(split.left, split.right, word, index)
+                val key = text.lowercase()
+                out.remove(key)
+                val typedKey = word.lowercase()
+                val typed = out.remove(typedKey) ?: WordSuggestionCandidate(
+                    text = word, confidence = 1.0, isEligibleForAutoCommit = false, sourceProvider = this,
+                )
+                insertAt(out, 0, typedKey, typed)
+                val bold = out.keys.indexOfFirst { out[it]?.isEligibleForAutoCommit == true }
+                insertAt(
+                    out, if (bold >= 0) bold + 1 else 1, key,
+                    WordSuggestionCandidate(
+                        text = text,
+                        confidence = 1.0,
+                        isEligibleForAutoCommit = splitAuto,
+                        sourceProvider = this,
+                    ),
+                )
+            }
+
             // Sound-alike spellings (TypeBetter): the consonants right and the vowels wrong, `siezers` for
             // seizures — three edits away, so neither reader above can reach it. Offered right behind the
             // first fix; swapped in on Space only where nothing else would be (see [ContextualFixes]).
@@ -2226,7 +2304,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                     index = soundIndexFor(index),
                     freq = index.freq,
                     strength = prefs.correction.autoCorrectStrength.get(),
-                    othersWouldCommit = out.values.any { it.isEligibleForAutoCommit },
+                    othersWouldCommit = splitHolds || out.values.any { it.isEligibleForAutoCommit },
                     distance1Empty = distance1Empty,
                 )
                 if (reading.words.isNotEmpty()) {

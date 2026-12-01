@@ -1,0 +1,48 @@
+# Two words typed without a space are split
+
+David, 2026-11-30, with a screenshot of "Let me know when a decision ismade": "When words are stuck together
+because its missing a space it doesn't get fixed." Then: "I don't want individual fixes, want real concrete
+fixes." So this is one general rule for any two words, not a list of pairs.
+
+## Cause
+
+Every reader the keyboard had looked for one word near the typed one. `ismade` is two letters from `made`,
+`image`, `shade`, `spade` and `slade`, so those were offered (the red-underline menu in the screenshot is
+TypeBetter's own spell checker, `FlorisSpellCheckerService` → `LatinLanguageProvider.spell`) and nothing was
+swapped. Nothing anywhere tried cutting the word in two.
+
+## Decision (`MissingSpaceGate`)
+
+For an English word the keyboard does not know (not in any keyboard language, not on My words, not learned),
+try every cut into two dictionary words (one-letter halves only `a` and `I`) and look the pair up in the
+shipped word-pair table `en_bigrams.txt` (150,000 pairs). The most common pair wins.
+
+- **Offered** right behind the typed word (or behind the bold fix, when there is one) whenever the table
+  has the pair, and first in the red-underline menu. A cut the table has never seen (`silver quill`,
+  `twin haven`, `ni ah`) is not offered: those are names and compound words meant as one.
+- **Swapped in on Space** (Balanced) when the word has 4+ letters, one half is an everyday word (frequency
+  252+: `is`, `the`, `to`, `you`), the pair is 4x more common than the next cut, the word does not start an
+  everyday word (`therefor` → therefore), an everyday word one edit away needs a pair seen 500+ times
+  (`tothe` vs `tithe`), and a one-letter half needs 300+ and no everyday word one edit away (`iwant` could be
+  `want`). Rare words one edit away or started by the typed word (`lemme`, `wearer`, below frequency 170)
+  do not compete. Aggressive: 250 / 300 / 200. Cautious: offered only.
+- **Contested**: when the pair is common (300+ at Balanced) but not swapped, no one-word fix is swapped
+  either (`ineed` is "I need" or `indeed`): both are offered, the split first.
+- A capitalised word after another word (most likely a name) and a word in capitals are only offered.
+  The split keeps the typed case (`Ismade` → "Is made") and the dictionary's spelling (`I`, `York`).
+- A fix of the user's own (My words one edit away) always wins over a split.
+- Backspace right after takes it back, like any correction; two undos offer "Don't fix" (Never change).
+- A picked split pairs its first word with the word before it for learning, and its last with the next.
+
+## Measured (`MissingSpaceEvalTest`, Balanced)
+
+- 143,865 run-together pairs from the table: the right split offered for 98.9 %, swapped on Space for
+  70.8 % (79.2 % of real uses, weighted by how often the pair is written).
+- 55,696 one-letter typos of the 20,000 most common words: split instead of fixed 0.02 % (`byan` →
+  "by an", not Bryan), one-word fix held back 0.02 %.
+- 47,681 German words as stand-ins for names and jargon: 0.06 % split.
+- David's starter pack (108 names and game words not in en.json): 0 split, none offered.
+- Outside the committed test, 41,173 real English words that en.json lacks (wordfreq list): 152 split
+  (0.37 %), most of them run-togethers people do mean as two words (`forthe`, `ifyou`, `eventhough`,
+  `goodmorning`); about 40 genuine rare words (`albumin`, `befit`, `flagon`, `winsome`). Backspace and
+  "Don't fix" cover those.
