@@ -18,8 +18,11 @@ try every cut into two dictionary words (one-letter halves only `a` and `I`) and
 shipped word-pair table `en_bigrams.txt` (150,000 pairs). The most common pair wins.
 
 - **Offered** right behind the typed word (or behind the bold fix, when there is one) whenever the table
-  has the pair, and first in the red-underline menu. A cut the table has never seen (`silver quill`,
-  `twin haven`, `ni ah`) is not offered: those are names and compound words meant as one.
+  has the pair, and first in the red-underline menu. A weak split beside an everyday word one edit away
+  (`ofice`: office, "of ice") goes behind that fix, in the strip and in the menu. A cut the table has never
+  seen (`silver quill`, `twin haven`, `ni ah`) is not offered: those are names and compound words meant as
+  one. A word that starts an everyday word (`thei` → their, `toget`, `therefor`) is not split or offered at
+  all: it is most likely that word, half typed.
 - **Swapped in on Space** (Balanced) when the word has 4+ letters, one half is an everyday word (frequency
   252+: `is`, `the`, `to`, `you`), the pair is 4x more common than the next cut, the word does not start an
   everyday word (`therefor` → therefore), an everyday word one edit away needs a pair seen 500+ times
@@ -29,17 +32,22 @@ shipped word-pair table `en_bigrams.txt` (150,000 pairs). The most common pair w
 - **Contested**: when the pair is common (300+ at Balanced) but not swapped, no one-word fix is swapped
   either (`ineed` is "I need" or `indeed`): both are offered, the split first.
 - A capitalised word after another word (most likely a name) and a word in capitals are only offered.
-  The split keeps the typed case (`Ismade` → "Is made") and the dictionary's spelling (`I`, `York`).
-- A fix of the user's own (My words one edit away) always wins over a split.
+  Such a demoted strong split still stops a one-word fix from being swapped (`CANYOU` is not `Canyon`).
+  The split keeps the typed case (`Ismade` → "Is made") and writes English `i` as `I`; en.json has no
+  capitalised words, so `newyork` gives "new york".
+- A fix of the user's own (My words one edit away) always wins: the split is then only offered.
+- A run-together left as typed is not learned as a new word (it would become known and never be split
+  again); one the user took back from a split by Backspace is learned, like any undone correction.
+  Run-togethers learned before this change stay learned. Long-pressing a split does not add it to My words.
 - Backspace right after takes it back, like any correction; two undos offer "Don't fix" (Never change).
 - A picked split pairs its first word with the word before it for learning, and its last with the next.
 
 ## Measured (`MissingSpaceEvalTest`, Balanced)
 
-- 143,865 run-together pairs from the table: the right split offered for 98.9 %, swapped on Space for
+- 143,865 run-together pairs from the table: the right split offered for 98.4 %, swapped on Space for
   70.8 % (79.2 % of real uses, weighted by how often the pair is written).
 - 55,696 one-letter typos of the 20,000 most common words: split instead of fixed 0.02 % (`byan` →
-  "by an", not Bryan), one-word fix held back 0.02 %.
+  "by an", not Bryan), one-word fix held back 0.02 %, split shown ahead of the fix 0.04 %.
 - 47,681 German words as stand-ins for names and jargon: 0.06 % split.
 - David's starter pack (108 names and game words not in en.json): 0 split, none offered.
 - Outside the committed test, 41,173 real English words that en.json lacks (wordfreq list): 152 split

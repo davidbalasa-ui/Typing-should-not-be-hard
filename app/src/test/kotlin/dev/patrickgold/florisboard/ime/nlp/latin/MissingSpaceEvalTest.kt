@@ -116,10 +116,20 @@ class MissingSpaceEvalTest {
     }
 
     @Test
-    fun `a word that starts a longer one is not split`() {
-        // therefor → therefore (one of the English typos taken out of en.json), not "there for".
-        val v = decide("therefor")
-        assertTrue(v == null || (!v.autoCommit && !v.contested), "therefor: $v")
+    fun `a word that starts an everyday word is not split, not even offered`() {
+        // therefor → therefore (one of the English typos taken out of en.json), not "there for"; a half-typed
+        // `their`, `together` or `another` keeps its completions.
+        for (typed in listOf("therefor", "thei", "toget", "anot", "befor")) assertNull(decide(typed), typed)
+        // A rare longer word does not count: `weare` starts only `wearer`.
+        assertEquals("we are", decide("weare")?.split?.text)
+    }
+
+    @Test
+    fun `a weak split beside an everyday one-edit fix goes behind it`() {
+        // `ofice`: office is one letter away, "of ice" is rare as a pair.
+        val v = assertNotNull(decide("ofice"))
+        assertFalse(v.autoCommit || v.contested, "ofice: $v")
+        assertTrue(v.nearWordCompetes, "ofice: $v")
     }
 
     @Test
@@ -196,14 +206,18 @@ class MissingSpaceEvalTest {
             }
             val typoSwaps = typos.filter { (t, _) -> swapped(t, strength) }
             val typoBlocked = typos.filter { (t, _) -> decide(t, strength)?.contested == true }
+            // Shown ahead of the one-word fix (strip slot 1, first in the spell-check menu).
+            val typoLed = typos.filter { (t, _) ->
+                decide(t, strength)?.let { it.autoCommit || it.contested || !it.nearWordCompetes } == true
+            }
             val foreign = mustStay.filter { swapped(it, strength) }
             val pack = starterPack.filter { swapped(it, strength) }
             rows += ("%-10s run-together n=%d offered %.1f %% split on Space %.1f %% (%.1f %% of uses) | " +
-                "typos n=%d split instead %.2f %% %s, held %.2f %% | german n=%d split %.2f %% %s | starter pack n=%d split %d")
+                "typos n=%d split instead %.2f %% %s, held %.2f %%, split shown first %.2f %% %s | german n=%d split %.2f %% %s | starter pack n=%d split %d")
                 .format(
                     strength, runTogether.size, pct(offered, runTogether.size), pct(fixed, runTogether.size),
                     pct(fixedUses, allUses), typos.size, pct(typoSwaps.size, typos.size), typoSwaps.take(6),
-                    pct(typoBlocked.size, typos.size), mustStay.size, pct(foreign.size, mustStay.size), foreign.take(6),
+                    pct(typoBlocked.size, typos.size), pct(typoLed.size, typos.size), typoLed.take(6), mustStay.size, pct(foreign.size, mustStay.size), foreign.take(6),
                     starterPack.size, pack.size,
                 )
             assertTrue(pack.isEmpty(), rows.last())
@@ -217,6 +231,7 @@ class MissingSpaceEvalTest {
                     assertTrue(pct(fixedUses, allUses) >= 65.0, rows.last())
                     assertTrue(pct(typoSwaps.size, typos.size) <= 0.1, rows.last())
                     assertTrue(pct(typoBlocked.size, typos.size) <= 0.1, rows.last())
+                    assertTrue(pct(typoLed.size, typos.size) <= 0.3, rows.last())
                     assertTrue(pct(foreign.size, mustStay.size) <= 0.1, rows.last())
                 }
                 AutoCorrectStrength.AGGRESSIVE -> {

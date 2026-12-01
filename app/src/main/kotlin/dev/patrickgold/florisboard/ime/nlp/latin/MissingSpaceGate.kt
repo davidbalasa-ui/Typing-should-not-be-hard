@@ -20,9 +20,10 @@ package dev.patrickgold.florisboard.ime.nlp.latin
  * both halves are dictionary words, and ask the English word-pair table (`en_bigrams.txt`) whether people
  * actually write that pair.
  *
- * **Offered** (right behind the typed word) whenever the pair is in the table. A cut the table has never
- * seen (`silver quill`, `twin haven`, `ni ah`) is not offered at all: most of those are names and compound
- * words the user meant as one, and the rest are noise.
+ * **Offered** (right behind the typed word, or behind the first fix when an everyday word is one edit away
+ * and the split is not swapped or held) whenever the pair is in the table and the typed word does not start
+ * an everyday word. A cut the table has never seen (`silver quill`, `twin haven`, `ni ah`) is not offered
+ * at all: most of those are names and compound words the user meant as one, and the rest are noise.
  *
  * **Swapped in on Space** only when all of this holds ([Limits]):
  * - the typed word has at least four letters and does not start an everyday word (a half-typed word, or a
@@ -53,7 +54,13 @@ internal object MissingSpaceGate {
      * other fix may be swapped in either (`iwant` is "I want" or `want`; `ineed` is "I need" or `indeed`):
      * both are offered, the split first, and the word stands as typed until the user picks.
      */
-    data class Verdict(val split: Split, val autoCommit: Boolean, val contested: Boolean = false)
+    data class Verdict(
+        val split: Split,
+        val autoCommit: Boolean,
+        val contested: Boolean = false,
+        /** An everyday word is one edit away: a split not swapped or held goes behind that fix. */
+        val nearWordCompetes: Boolean = false,
+    )
 
     data class Limits(
         /** The more common half needs at least this dictionary frequency. */
@@ -145,23 +152,27 @@ internal object MissingSpaceGate {
         // little against a pair as common as "let me" or "we are"; an everyday one (`therefore` for
         // `therefor`, `indeed` for `ineed`) does.
         val hasNearWord = nearWordFreq >= COMPETING_WORD_FREQ
-        val startsOthers = topCompletionFreq >= COMPETING_WORD_FREQ
+        // A word that starts an everyday word is most likely that word, half typed (`thei` → their, `toget`
+        // → together) or missing its end (`therefor`): no split is offered at all, so the completions and
+        // the fix keep their places.
+        if (topCompletionFreq >= COMPETING_WORD_FREQ) return null
         val all = splits(typed, freqOf, pairCount)
         val best = all.firstOrNull() ?: return null
-        // A word that starts a longer one is more likely that word unfinished (`therefor`): never contested.
         val limits = limitsFor(strength) ?: return Verdict(
-            best, autoCommit = false, contested = !startsOthers && best.count >= BALANCED.contestedPairCount,
+            best, autoCommit = false, contested = best.count >= BALANCED.contestedPairCount,
+            nearWordCompetes = hasNearWord,
         )
         val runnerUp = all.getOrNull(1)?.count ?: 0L
         val leftFreq = freqOf(best.left) ?: 0
         val rightFreq = freqOf(best.right) ?: 0
         val singleLetter = best.left.length == 1 || best.right.length == 1
         val auto = typed.length >= MIN_AUTO_LENGTH &&
-            !startsOthers &&
             maxOf(leftFreq, rightFreq) >= limits.commonPartFreq &&
             runnerUp * RUNNER_UP_RATIO <= best.count &&
             (!hasNearWord || best.count >= limits.pairCountWithNearWord) &&
             (!singleLetter || (!hasNearWord && best.count >= limits.pairCountSingleLetter))
-        return Verdict(best, auto, contested = !auto && !startsOthers && best.count >= limits.contestedPairCount)
+        return Verdict(
+            best, auto, contested = !auto && best.count >= limits.contestedPairCount, nearWordCompetes = hasNearWord,
+        )
     }
 }

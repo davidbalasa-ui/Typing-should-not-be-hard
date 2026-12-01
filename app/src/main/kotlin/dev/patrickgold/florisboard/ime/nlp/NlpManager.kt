@@ -543,7 +543,8 @@ class NlpManager(context: Context) {
      */
     fun addToUserDictionary(subtype: Subtype, candidate: SuggestionCandidate): AddToDictionaryResult {
         val word = candidate.text.toString().trim()
-        if (word.isEmpty()) return AddToDictionaryResult.UNAVAILABLE
+        // Two words ("is made", a missing-space split) are not a word to keep.
+        if (word.isEmpty() || word.any { it.isWhitespace() }) return AddToDictionaryResult.UNAVAILABLE
         val dao = DictionaryManager.default().florisUserDictionaryDao()
             ?: return AddToDictionaryResult.UNAVAILABLE // the personal dictionary is switched off
         val locale = subtype.primaryLocale
