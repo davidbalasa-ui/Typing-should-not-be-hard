@@ -690,6 +690,14 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                 ?: ContextualFixes.SoundIndex(index.freq).also { cache[index.lang] = index.freq to it }
         }
 
+    private val contractionIndexByLang = guardedByLock { mutableMapOf<String, Pair<Map<String, Int>, SpellingSlips.ContractionIndex>>() }
+
+    private suspend fun contractionIndexFor(index: LowerIndex): SpellingSlips.ContractionIndex =
+        contractionIndexByLang.withLock { cache ->
+            cache[index.lang]?.takeIf { it.first === index.freq }?.second
+                ?: SpellingSlips.ContractionIndex(index.freq).also { cache[index.lang] = index.freq to it }
+        }
+
     /** Puts [candidate] at [position] in the strip order (clamped to the end), keeping the rest in order. */
     private fun insertAt(
         out: LinkedHashMap<String, SuggestionCandidate>,
@@ -795,6 +803,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                 trigramsByLang.withLock { it.clear() }
                 prefixIndexByLang.withLock { it.clear() }
                 soundIndexByLang.withLock { it.clear() }
+                contractionIndexByLang.withLock { it.clear() }
             }
         }
     }
@@ -1444,6 +1453,38 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
      */
     override fun standaloneCapitalization(word: String, subtype: Subtype): String? =
         standaloneCapitalizationIn(word, subtype.primaryLocale.language)
+
+    /**
+     * TypeBetter: [word] judged again once [next] is finished after it ([NextWordCheck]). English only, and
+     * never a word of the user's own (My words, learned words), one another keyboard language knows, or a
+     * capitalised word after another word (most likely a name). Same Auto-correct strength as Space.
+     */
+    override suspend fun nextWordFix(subtype: Subtype, before: String?, word: String, next: String): String? {
+        if (!prefs.suggestion.autoCorrect.get()) return null
+        val index = lowerIndexFor(subtype)
+        if (index.lang != ContextualFixes.LANG) return null
+        if (!isDictionaryJudgeable(word) || word.drop(1).any { it.isUpperCase() }) return null
+        if (before != null && word.first().isUpperCase()) return null
+        val folded = index.fold(word)
+        if (folded !in index.freq) return null
+        val bigrams = bigramsFor(subtype)
+        val reading = NextWordCheck.judge(
+            before = before?.let { index.fold(it) },
+            typed = folded,
+            next = index.fold(next.replace('’', '\'')),
+            freq = index.freq,
+            model = realWordModelFor(index.freq),
+            bigramCount = { bigrams.countOf(it) },
+            continuations = { bigrams.continuationsAfter(it) },
+            sqDistance = KeyProximityInfo::normSqDistance,
+            strength = prefs.correction.autoCorrectStrength.get(),
+        ) ?: return null
+        // The user's own words, checked only on a hit: the judge is cheap, these may read a database or build
+        // another language's index, and Space waits for this.
+        if (learnedSnapshotFor(subtype)?.scoreOfKey(folded)?.let { it > 0.0 } == true) return null
+        if (isInUserDictionary(word, subtype) || isWordInAnotherLanguage(word, subtype)) return null
+        return NextWordCheck.written(index.canonical[reading] ?: reading, word)
+    }
 
     /**
      * The composing region, widened to keep an e-mail or web address in one piece (issue #318).
@@ -2286,6 +2327,59 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                             sourceProvider = this,
                         )
                         insertAt(out, at++, text.lowercase(), candidate)
+                    }
+                }
+            }
+
+            // Two spelling slips the tap gate cannot judge (TypeBetter, [SpellingSlips]): a contraction with
+            // its apostrophe left out and one finger slip (`shpuldnt` → shouldn't), and one vowel written for
+            // another the way the word sounds (`sentance` → sentence), where the finger hit exactly the key it
+            // meant, so the taps' distance says nothing. English only, never past a fix of the user's own.
+            if (index.lang == ContextualFixes.LANG && personalFixes.isEmpty()) {
+                currentCoroutineContext().ensureActive()
+                val folded = index.fold(word)
+                val strength = prefs.correction.autoCorrectStrength.get()
+                val contractions = contractionIndexFor(index)
+                val reading = SpellingSlips.contractionSlip(
+                    typed = folded,
+                    index = contractions,
+                    sqDistance = KeyProximityInfo::normSqDistance,
+                    strength = strength,
+                    nearOtherWord = !distance1Empty && EditDistance.edits1(folded, index.alphabet)
+                        .any { it != folded && it in index.freq && it !in contractions.aliases },
+                ) ?: SpellingSlips.vowelSlip(
+                    typed = folded,
+                    freq = index.freq,
+                    strength = strength,
+                    othersWouldCommit = out.values.any { it.isEligibleForAutoCommit },
+                    isPrefixOfWord = hadCandidatesBefore,
+                )
+                if (reading != null) {
+                    val canonical = index.canonical[reading.word] ?: reading.word
+                    val text = if (canonical.startsWith("i'")) "I" + canonical.substring(1) else cased(canonical)
+                    // A capitalised word nothing knows, mid-sentence, is most often a name: offered only.
+                    // …and a word the keyboard has learned from the user is theirs, never swapped.
+                    val eligible = reading.autoCommit && autoCorrectOn && !(wantCapitalized && prevWord != null) &&
+                        out.values.none { it.isEligibleForAutoCommit } &&
+                        learnedSnapshot?.scoreOfKey(folded)?.let { it > 0.0 } != true
+                    if (eligible || !out.containsKey(text.lowercase())) {
+                        out.remove(text.lowercase())
+                        // The typed word stays tappable, left-most (issue #150).
+                        val typed = out.remove(word.lowercase()) ?: WordSuggestionCandidate(
+                            text = word, confidence = 1.0, isEligibleForAutoCommit = false, sourceProvider = this,
+                        )
+                        insertAt(out, 0, word.lowercase(), typed)
+                        // Offered only: behind whatever Space is going to take, so that stays where it was.
+                        val swapAt = out.values.indexOfFirst { it.isEligibleForAutoCommit }
+                        insertAt(
+                            out, if (eligible || swapAt < 0) 1 else swapAt + 1, text.lowercase(),
+                            WordSuggestionCandidate(
+                                text = text,
+                                confidence = (index.freq[reading.word] ?: 0) / 255.0,
+                                isEligibleForAutoCommit = eligible,
+                                sourceProvider = this,
+                            ),
+                        )
                     }
                 }
             }

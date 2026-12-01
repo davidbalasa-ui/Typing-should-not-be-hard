@@ -262,6 +262,15 @@ interface SuggestionProvider : NlpProvider {
      */
     fun standaloneCapitalization(word: String, subtype: Subtype): String? = null
 
+    /**
+     * TypeBetter: what [word], left as typed by the last Space, should have been now that [next] is
+     * finished after it ([before] is the word in front of it, null at the start of a sentence), written
+     * as it should stand in the text, or null to leave it. `Ill do` → I'll, `Jt is` → It.
+     *
+     * Default null, so a provider without an opinion changes nothing.
+     */
+    suspend fun nextWordFix(subtype: Subtype, before: String?, word: String, next: String): String? = null
+
     val forcesSuggestionOn
         get() = false
 

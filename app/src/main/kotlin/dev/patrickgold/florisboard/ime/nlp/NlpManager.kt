@@ -76,6 +76,9 @@ private const val USER_DICTIONARY_FREQ = 255
 // Long enough for a lookup in a loaded word list, short enough not to be felt.
 private const val AUTO_COMMIT_NOW_BUDGET_MS = 120L
 
+/** How long Space waits for [NlpManager.nextWordFixNow]; past it the word before stands, as before. */
+private const val NEXT_WORD_FIX_BUDGET_MS = 60L
+
 /**
  * Whether the word provider should be asked at all, given the user's "Display suggestions" switch and
  * whether the active provider insists (issue #297).
@@ -570,6 +573,31 @@ class NlpManager(context: Context) {
             null
         } catch (e: Exception) {
             flogError { "TypeBetter: suggestions for Space failed, keeping the word as typed: $e" }
+            null
+        }
+    }
+
+    /**
+     * TypeBetter: what [word], which the last Space left as typed, should be now that [next] has been
+     * finished after it ([SuggestionProvider.nextWordFix]), or null to leave it. [before] is the word in
+     * front of it, null at the start of a sentence. Asked on Space, so it gets [NEXT_WORD_FIX_BUDGET_MS] and
+     * no more; the work runs off the typing thread and is only waited for.
+     */
+    fun nextWordFixNow(before: String?, word: String, next: String): String? {
+        if (!prefs.suggestion.autoCorrect.get()) return null
+        if (com.typebetter.keyboard.VerbatimField.isVerbatim(editorInstance.activeInfo.base.privateImeOptions)) return null
+        if (keyboardManager.activeState.keyVariation == KeyVariation.PASSWORD) return null
+        val subtype = subtypeManager.activeSubtype
+        return try {
+            val job = scope.async { getSuggestionProvider(subtype).nextWordFix(subtype, before, word, next) }
+            runBlocking { withTimeoutOrNull(NEXT_WORD_FIX_BUDGET_MS) { job.await() } }
+                .also { if (it == null) job.cancel() }
+                // "Don't fix" (Never change) is the user's word on this exact swap, here as at Space.
+                ?.takeUnless { PersonalWords.rules.value.isBlocked(word, it) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            null
+        } catch (e: Exception) {
+            flogError { "TypeBetter: next-word check failed, keeping the word as typed: $e" }
             null
         }
     }
