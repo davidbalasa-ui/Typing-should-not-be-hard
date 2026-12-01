@@ -63,6 +63,7 @@ import dev.patrickgold.florisboard.ime.nlp.SuggestionCandidate
 import dev.patrickgold.florisboard.ime.nlp.WordOrigin
 import dev.patrickgold.florisboard.ime.nlp.WordSuggestionCandidate
 import dev.patrickgold.florisboard.ime.nlp.latin.DictFold
+import dev.patrickgold.florisboard.ime.nlp.latin.NextWordCheck
 import dev.patrickgold.florisboard.ime.nlp.latin.TouchTrace
 import dev.patrickgold.florisboard.ime.nlp.latin.WordLearningGate
 import dev.patrickgold.florisboard.ime.nlp.math.MathSuggestionCandidate
@@ -113,6 +114,9 @@ import org.florisboard.lib.kotlin.collectLatestIn
 
 /** How much of an expanded snippet must still stand before the cursor for the backspace undo (issue #283). */
 private const val TAIL_MATCH_LENGTH = 120
+
+/** How much text [KeyboardManager.lookBackAtWordBefore] reads: three words and their spaces, with room. */
+private const val LOOK_BACK_CHARS = 96
 
 /**
  * Whether a keystroke belongs to an open in-keyboard search rather than to the app's text field.
@@ -734,6 +738,13 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     private var lastTypedWord: String? = null
 
     /**
+     * TypeBetter: the last word Space or punctuation left exactly as it was typed (no correction, every letter
+     * a tap), for [lookBackAtWordBefore] once the word after it is finished. Self-validating like
+     * [lastTypedWord]: it is only acted on when the text still ends in it and the one word after it.
+     */
+    private var wordLeftAsTyped: String? = null
+
+    /**
      * Everything that has to happen when a word ends: apply the correction the strip had marked, or —
      * when there is none — offer the word to the vocabulary, and drop the tap evidence either way.
      *
@@ -764,9 +775,11 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         if (candidate != null) {
             commitAutoCorrection(candidate)
             lastTypedWord = null
+            wordLeftAsTyped = null
         } else {
             lastWordCorrection = null
             offerFinishedWordForLearning()
+            wordLeftAsTyped = lastTypedWord?.toString()
         }
         TouchTrace.reset() // word boundary (issue #242)
         return candidate
@@ -878,6 +891,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             // the pair was silently dropped rather than recorded wrongly.
             lastTypedWord = picked
         }
+        // A picked word was chosen, not slipped: never judged again ([lookBackAtWordBefore]).
+        wordLeftAsTyped = null
         // The composing word is being replaced wholesale, so its tap evidence no longer describes what is
         // in the editor (issue #242).
         TouchTrace.reset()
@@ -1095,6 +1110,12 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val fromGlide: Boolean = false,
         /** TypeBetter: a My correction made to a glided word, which has no space after it yet. */
         val glidedFix: Boolean = false,
+        /**
+         * TypeBetter: for a word fixed once the next one was typed ([lookBackAtWordBefore]), where [inserted]
+         * and [replaced] span both words: the word as typed and as fixed, which is what an undo learns from.
+         */
+        val typedWord: String? = null,
+        val fixedWord: String? = null,
     )
 
     /**
@@ -1221,7 +1242,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // was intended* (issue #318). It counts double, and it bypasses the slip reasoning, which would
         // otherwise reject it for certain — a word restored from a correction is one cheap edit from a
         // dictionary word by construction, which is exactly what that reasoning treats as a typo.
-        val restored = correction.replaced.trim()
+        val restored = correction.typedWord ?: correction.replaced.trim()
         if (correction.glidedFix) keepAsGlided = restored
         // A glide shortened to the decoder's other choice (`needed` → `need`) is not a rejected
         // correction: no rule was applied, and the restored word was never typed, so nothing is learned.
@@ -1239,7 +1260,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // Nothing is recorded in incognito mode or a password field, same as the "+ word" offer.
         if (restored.isNotEmpty() && !activeState.isIncognitoMode && activeState.keyVariation != KeyVariation.PASSWORD) {
             // With word learning off, the undo is not counted or saved (the keyboard remembers nothing typed).
-            PersonalWords.onCorrectionUndone(restored, correction.inserted.trim(), remember = prefs.wordLearningIsOn)
+            PersonalWords.onCorrectionUndone(
+                restored, correction.fixedWord ?: correction.inserted.trim(), remember = prefs.wordLearningIsOn,
+            )
         }
         if (restored.isNotEmpty()) {
             nlpManager.learnFinishedWord(
@@ -1623,6 +1646,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // Read while the word is still composing; applied below, once the correction path has had its
         // say and declined (issue #333).
         val standaloneCapitalization = pendingStandaloneCapitalization()
+        // The word before this one, if Space left it as typed: judged again below, once this one stands.
+        val wordBefore = wordLeftAsTyped
         val candidate = endOfWord()
         if (candidate == null) {
             applyStandaloneCapitalization(standaloneCapitalization)
@@ -1657,6 +1682,33 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                 candidate != null) { /* Do nothing */ } else {
             editorInstance.commitText(KeyCode.SPACE.toChar().toString())
         }
+        lookBackAtWordBefore(wordBefore)
+    }
+
+    /**
+     * TypeBetter: the word before the one Space just ended, judged again now that the word after it is
+     * known ([NlpManager.nextWordFixNow], `Ill do` → I'll do, `Jt is` → It is). Only a word Space left as
+     * typed ([wordLeftAsTyped]), only when the text ends in exactly that word, one space, the new word and
+     * the space just written, and never with a selection. The text is read from the editor itself, not
+     * from the cached content, which lags behind the commits above. Arms the same one-keystroke undo as any
+     * silent correction: Backspace right after puts the word back as it was typed.
+     */
+    private fun lookBackAtWordBefore(anchor: String?) {
+        if (anchor.isNullOrEmpty()) return
+        if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return
+        if (editorInstance.activeContent.selection.isSelectionMode) return
+        val text = editorInstance.textBeforeCursorFromEditor(LOOK_BACK_CHARS) ?: return
+        val at = NextWordCheck.locate(text, anchor) ?: return
+        val fixed = nlpManager.nextWordFixNow(at.before, anchor, at.next) ?: return
+        if (fixed == anchor) return
+        val inserted = "$fixed ${at.next}"
+        editorInstance.autoSpace.setInactive()
+        editorInstance.phantomSpace.setInactive()
+        editorInstance.replaceTextBeforeCursor(at.length, "$inserted ")
+        pendingAutoCorrection = AutoCorrection(
+            inserted = inserted, replaced = "$anchor ${at.next}", typedWord = anchor, fixedWord = fixed,
+        )
+        // [lastWordCorrection] stays as it was: it is about the word Space just ended, which still ends the text.
     }
 
     /**

@@ -1446,6 +1446,36 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         standaloneCapitalizationIn(word, subtype.primaryLocale.language)
 
     /**
+     * TypeBetter: [word] judged again once [next] is finished after it ([NextWordCheck]). English only, and
+     * never a word of the user's own (My words, learned words), one another keyboard language knows, or a
+     * capitalised word after another word (most likely a name). Same Auto-correct strength as Space.
+     */
+    override suspend fun nextWordFix(subtype: Subtype, before: String?, word: String, next: String): String? {
+        if (!prefs.suggestion.autoCorrect.get()) return null
+        val index = lowerIndexFor(subtype)
+        if (index.lang != ContextualFixes.LANG) return null
+        if (!isDictionaryJudgeable(word) || word.drop(1).any { it.isUpperCase() }) return null
+        if (before != null && word.first().isUpperCase()) return null
+        val folded = index.fold(word)
+        if (folded !in index.freq) return null
+        if (learnedSnapshotFor(subtype)?.scoreOfKey(folded)?.let { it > 0.0 } == true) return null
+        if (isInUserDictionary(word, subtype) || isWordInAnotherLanguage(word, subtype)) return null
+        val bigrams = bigramsFor(subtype)
+        val reading = NextWordCheck.judge(
+            before = before?.let { index.fold(it) },
+            typed = folded,
+            next = index.fold(next.replace('’', '\'')),
+            freq = index.freq,
+            model = realWordModelFor(index.freq),
+            bigramCount = { bigrams.countOf(it) },
+            continuations = { bigrams.continuationsAfter(it) },
+            sqDistance = KeyProximityInfo::normSqDistance,
+            strength = prefs.correction.autoCorrectStrength.get(),
+        ) ?: return null
+        return NextWordCheck.written(index.canonical[reading] ?: reading, word)
+    }
+
+    /**
      * The composing region, widened to keep an e-mail or web address in one piece (issue #318).
      *
      * The break iterator does the work it always did; [WordRun.runStart] then asks how far left the run
