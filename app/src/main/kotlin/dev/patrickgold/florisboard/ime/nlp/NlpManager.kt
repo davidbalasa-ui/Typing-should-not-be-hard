@@ -45,10 +45,13 @@ import dev.patrickgold.florisboard.ime.text.key.KeyVariation
 import dev.patrickgold.florisboard.keyboardManager
 import dev.patrickgold.florisboard.lib.util.NetworkUtils
 import dev.patrickgold.florisboard.subtypeManager
+import dev.patrickgold.florisboard.lib.devtools.flogError
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -68,6 +71,10 @@ private const val BLANK_STR_PATTERN = "^\\s*$"
 // Frequency stored for a word learned from the suggestion strip (issue #241) — the maximum, matching what
 // the user dictionary settings screen assigns to a hand-added word.
 private const val USER_DICTIONARY_FREQ = 255
+
+// How long Space waits for a word's suggestions when the strip has not caught up with it (TypeBetter).
+// Long enough for a lookup in a loaded word list, short enough not to be felt.
+private const val AUTO_COMMIT_NOW_BUDGET_MS = 120L
 
 /**
  * Whether the word provider should be asked at all, given the user's "Display suggestions" switch and
@@ -524,10 +531,36 @@ class NlpManager(context: Context) {
             if (forWord == typed) return null
         }
         // TypeBetter: the strip is not this word's: Space came before its suggestions did (fast typing,
-        // a slow first lookup), or it holds a glide's alternatives. My corrections need no dictionary, so
-        // they are asked directly rather than dropped: "Naya" must become "Niah" every time, not only when
-        // the strip happened to be in time.
+        // a slow first lookup), or it holds a glide's alternatives. Work this word's suggestions out now,
+        // within a budget, so a fast typist gets the same fixes as a slow one (`didnt` → `didn't`, `cam` →
+        // `can`); only past the budget does the word stand. My corrections need no dictionary, so they are
+        // asked directly either way: "Naya" must become "Niah" every time.
+        autoCommitComputedNow(typed)?.let { return it }
         return com.typebetter.keyboard.TypeBetterSuggestions.personalFixNow(typed, prefs.suggestion.autoCorrect.get())
+    }
+
+    /**
+     * The candidate Space may swap in for [typed], computed now rather than read from the strip, or null
+     * when it cannot be had within [AUTO_COMMIT_NOW_BUDGET_MS] (the word then stands, as before). The work
+     * runs off the typing thread and is only waited for, so a slow first dictionary load can never hold
+     * Space longer than the budget.
+     */
+    private fun autoCommitComputedNow(typed: String): SuggestionCandidate? {
+        if (!prefs.suggestion.autoCorrect.get()) return null
+        val content = editorInstance.activeContent
+        if (content.composingText.toString() != typed || typed.isEmpty()) return null
+        val subtype = subtypeManager.activeSubtype
+        return try {
+            val job = scope.async { computeSuggestions(subtype, content) }
+            runBlocking { withTimeoutOrNull(AUTO_COMMIT_NOW_BUDGET_MS) { job.await() } }
+                ?.firstOrNull { it.isEligibleForAutoCommit }
+                .also { if (it == null) job.cancel() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            null
+        } catch (e: Exception) {
+            flogError { "TypeBetter: suggestions for Space failed, keeping the word as typed: $e" }
+            null
+        }
     }
 
     /** Outcome of [addToUserDictionary], so the caller knows what (if anything) to tell the user. */

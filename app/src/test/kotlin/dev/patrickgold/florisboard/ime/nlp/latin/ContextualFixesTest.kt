@@ -36,6 +36,7 @@ class ContextualFixesTest {
         }
         val bigrams: NgramIndex by lazy { NgramIndex.parse(EvalKeyboard.dictFile("en_bigrams.txt").readText()) }
         val sound: ContextualFixes.SoundIndex by lazy { ContextualFixes.SoundIndex(freq) }
+        val model: RealWordModel by lazy { RealWordModel(freq) }
 
         fun sq(a: Char, b: Char): Float? {
             val layout = EvalKeyboard.layout
@@ -46,7 +47,7 @@ class ContextualFixesTest {
         }
 
         fun fix(prev: String?, typed: String, strength: AutoCorrectStrength = AutoCorrectStrength.BALANCED) =
-            ContextualFixes.realWordFix(typed, prev, freq, { bigrams.countOf(it) }, ::sq, strength)
+            ContextualFixes.realWordFix(typed, prev, freq, model, { bigrams.countOf(it) }, { bigrams.continuationsAfter(it) }, ::sq, strength)
 
         fun sounds(typed: String, distance1Empty: Boolean = true, othersWouldCommit: Boolean = false,
                    strength: AutoCorrectStrength = AutoCorrectStrength.BALANCED) =
@@ -87,8 +88,8 @@ class ContextualFixesTest {
     fun aWordTheContextHasSeenIsLeftAlone() {
         // "a seizure" is in the table, so whatever is rare about a word, the table vouching for it wins.
         val table = NgramIndex.parse("responsible dor\t1\nresponsible for\t1018\n")
-        assertNull(ContextualFixes.realWordFix("dor", "responsible", freq, { table.countOf(it) }, ::sq,
-            AutoCorrectStrength.AGGRESSIVE))
+        assertNull(ContextualFixes.realWordFix("dor", "responsible", freq, model, { table.countOf(it) },
+            { table.continuationsAfter(it) }, ::sq, AutoCorrectStrength.AGGRESSIVE))
     }
 
     @Test
@@ -98,8 +99,11 @@ class ContextualFixesTest {
 
     @Test
     fun commonWordsAreNeverTouched() {
-        // A word at or above RARE_MAX_FREQ is a word, however unlikely the pair.
-        for (w in listOf("door", "for", "the", "was", "not")) assertNull(fix("responsible", w), w)
+        // A word at or above COMMON_TYPED_FREQ is a word, however unlikely the pair.
+        for (w in listOf("for", "the", "was", "not", "has", "had")) {
+            assertTrue((freq[w] ?: 0) >= ContextualFixes.COMMON_TYPED_FREQ, w)
+            assertNull(fix("responsible", w), w)
+        }
     }
 
     @Test
@@ -107,17 +111,23 @@ class ContextualFixesTest {
         // q and p are a keyboard apart: no finger lands on one for the other.
         val table = NgramIndex.parse("xx pat\t500\n")
         val f = mapOf("qat" to 100, "pat" to 250)
-        assertNull(ContextualFixes.realWordFix("qat", "xx", f, { table.countOf(it) }, ::sq,
-            AutoCorrectStrength.AGGRESSIVE))
+        assertNull(ContextualFixes.realWordFix("qat", "xx", f, RealWordModel(f), { table.countOf(it) },
+            { table.continuationsAfter(it) }, ::sq, AutoCorrectStrength.AGGRESSIVE))
     }
 
     /**
-     * Harm: every rare dictionary word typed correctly after twenty common words. Many such pairs are not
-     * English at all, so this over-counts; it is a ceiling, not an estimate.
+     * Harm: every dictionary word the rule may judge, typed correctly after twenty common words. Most such
+     * pairs are not English at all (`the alm`, `my phs`, `to ntc`), so this over-counts badly; it is a
+     * ceiling, not an estimate. The estimate is the held-out measurement in RealWordEvalTest (0.19 % of
+     * correctly typed words in pairs the table never saw, none in pairs it did).
+     *
+     * The ceiling rose on purpose on 2026-12-01 (1 % → under 5 %): the rule now judges words up to
+     * COMMON_TYPED_FREQ, not only those under 170, because `cam` and `ans` were missed
+     * (docs/decisions/2026-12-01-real-word-slips-and-apostrophes.md).
      */
     @Test
     fun harmStaysUnderBudget() {
-        val rare = freq.filter { (w, f) -> f < ContextualFixes.RARE_MAX_FREQ && w.all { it in 'a'..'z' } }.keys
+        val rare = freq.filter { (w, f) -> f < ContextualFixes.COMMON_TYPED_FREQ && w.all { it in 'a'..'z' } }.keys
         var offered = 0
         var swapped = 0
         var total = 0
@@ -130,8 +140,8 @@ class ContextualFixesTest {
         val swapPct = 100.0 * swapped / total
         val offerPct = 100.0 * offered / total
         println("real-word fix: $total pairs, offered ${"%.2f".format(offerPct)} %, swapped ${"%.2f".format(swapPct)} %")
-        assertTrue(swapPct < 1.0, "BALANCED swaps $swapPct % of correctly typed rare words")
-        assertTrue(offerPct < 1.5, "offers on $offerPct % of correctly typed rare words")
+        assertTrue(swapPct < 5.0, "BALANCED swaps $swapPct % of correctly typed rare words")
+        assertTrue(offerPct < 10.0, "offers on $offerPct % of correctly typed rare words")
     }
 
     /** Benefit: a common word after a word it often follows, with one key slipped onto a rare word. */
@@ -141,12 +151,12 @@ class ContextualFixesTest {
         var fixed = 0
         for ((w, f) in freq) {
             if (f < 200 || !w.all { it in 'a'..'z' }) continue
-            val prevs = COMMON_PREVIOUS.filter { bigrams.countOf("$it $w") >= ContextualFixes.AUTO_MIN_CONTEXT }
+            val prevs = COMMON_PREVIOUS.filter { bigrams.countOf("$it $w") >= 50L }
             if (prevs.isEmpty()) continue
             for (i in w.indices) for (c in EvalKeyboard.neighbours[w[i]].orEmpty()) {
                 val typo = w.substring(0, i) + c + w.substring(i + 1)
                 val tf = freq[typo] ?: continue
-                if (tf >= ContextualFixes.RARE_MAX_FREQ) continue
+                if (tf >= ContextualFixes.COMMON_TYPED_FREQ) continue
                 for (p in prevs) {
                     total++
                     val r = fix(p, typo)
@@ -246,25 +256,28 @@ class ContextualFixesTest {
     }
 
     @Test
-    fun safeContractionsHaveExactlyOneApostropheForm() {
-        // The provider offers a form only when it is more frequent than the bare spelling, so count those.
-        val bad = ContextualFixes.SAFE_CONTRACTIONS.filter { bare ->
-            val bareFreq = freq[bare] ?: 0
-            (1 until bare.length).count { i ->
-                val form = freq[bare.substring(0, i) + "'" + bare.substring(i)]
-                form != null && form > bareFreq
-            } != 1
+    fun bareContractionsAreSwappedAnywhere() {
+        // Not words anyone means: swapped with no context at all (the start of a sentence).
+        for ((bare, form) in listOf("didnt" to "didn't", "dont" to "don't", "youre" to "you're", "thats" to "that's")) {
+            assertTrue(contraction(bare, form, null), bare)
         }
-        // With no single form the keyboard swaps nothing, so a listed word that fails here is dead weight.
-        assertTrue(bad.isEmpty(), "contractions without exactly one apostrophe form in en.json: $bad")
     }
 
     @Test
-    fun ambiguousContractionsAreNeverSwapped() {
-        val words = listOf("ill", "well", "were", "its", "lets", "hell", "shell", "wed", "shed", "id", "hed")
-        val listed = words.filter { it in ContextualFixes.SAFE_CONTRACTIONS }
-        assertTrue(listed.isEmpty(), "real words in the swap list: $listed")
+    fun realWordsThatAreAlsoContractionsFollowTheContext() {
+        assertTrue(contraction("ill", "i'll", "think"))
+        assertFalse(contraction("ill", "i'll", "very"))
+        assertFalse(contraction("were", "we're", "we"))
+        assertFalse(contraction("its", "it's", "of"))
+        assertFalse(contraction("well", "we'll", null))
+        // A plural is a plural, whatever the possessive's context.
+        assertFalse(contraction("states", "state's", "the"))
     }
+
+    private fun contraction(bare: String, form: String, prev: String?) = ContextualFixes.mayRestoreContraction(
+        bare, form, prev, freq, model, { bigrams.countOf(it) }, { bigrams.continuationsAfter(it) },
+        AutoCorrectStrength.BALANCED,
+    )
 
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────────
 
