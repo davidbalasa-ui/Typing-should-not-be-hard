@@ -584,7 +584,11 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             val word = before.takeLastWhile { DictFold.isWordChar(it) || it == '\'' || it == '’' }
             if (word.isEmpty()) break
             before = before.dropLast(word.length)
-            val folded = index.fold(word.replace('’', '\''))
+            // A closing quote or a plural possessive (`‘no’`, `the dogs’`) ends the word: the apostrophe
+            // at its end is punctuation, and keeping it makes a word no table knows.
+            val bare = word.replace('’', '\'').trimEnd('\'')
+            if (bare.isEmpty()) break
+            val folded = index.fold(bare)
             if (folded.isEmpty()) break
             out.add(folded)
         }

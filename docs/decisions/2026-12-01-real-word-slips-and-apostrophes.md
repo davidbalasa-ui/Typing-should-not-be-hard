@@ -32,7 +32,8 @@ word's followers that fell below the table's cut-off estimated from how many dif
   endings of one word (`denies`/`denied`) are not slips.
 - **Apostrophes** (`ContextualFixes.mayRestoreContraction`): the hand-kept list is gone. Any bare spelling with
   exactly one more common apostrophe form is swapped when that form is e^2 (7×) likelier after the previous
-  word, at every strength as the old list was; always when the bare spelling is not a word. `'s` forms only when the apostrophe
+  word, at every strength as the old list was (so Cautious now also takes `think ill` → I'll, which the
+  old list never did); always when the bare spelling is not a word. `'s` forms only when the apostrophe
   form is the more common spelling (`thats`, `todays`; not `states`, `years`). So `think ill` → I'll, but
   `very ill`, `we were`, `of its` and a sentence that opens with `Well` stay.
 - **Space before the strip** (`NlpManager.getAutoCommitCandidate`): when the strip is not the typed word's,
@@ -61,6 +62,8 @@ ceiling under 5 %. David's starter-pack words: the model alone would take 5 of 1
 Review (blind, 2026-12-01) found `sour lime` → like and `salty lime` → like: an unknown previous word leaves
 only the word list, which favours the common neighbour. Kept on purpose: measured over every pair after a
 rarer word, that costs 0.14 % of correctly typed words and fixes 71 % of slips; Backspace undoes it.
+The 0.14 % hides the table for pairs it does hold; previous words it never had are rarer still, so the
+real figure there is probably somewhat higher.
 
 ## Not done
 
