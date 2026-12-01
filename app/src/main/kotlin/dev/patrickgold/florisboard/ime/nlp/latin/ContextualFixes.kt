@@ -33,19 +33,34 @@ internal object ContextualFixes {
 
     // ── Real-word fix ────────────────────────────────────────────────────────────────────────────
 
-    /** A typed word this common or more is a word, whatever the context says. */
-    const val RARE_MAX_FREQ = 170
+    /**
+     * A typed word this common or more is taken as meant, whatever the context says. Below it, a word is
+     * judged against its one-key neighbours by [RealWordModel] (TypeBetter, 2026-12-01: `cam` 204 and
+     * `ans` 175 were left alone under the old cap of 170). `has`/`had`, `it`/`if`, `in`/`on` sit above it:
+     * both readings are everyday words and one previous word cannot tell them apart.
+     */
+    const val COMMON_TYPED_FREQ = 230
 
-    /** How much more common the replacement must be than the typed word (en.json's 0–255 scale). */
-    const val SUGGEST_FREQ_GAP = 40
+    /** A replacement must be at least this common to be offered or swapped in; rarer is corpus noise. */
+    const val MIN_REPLACEMENT_FREQ = AutoCommitGate.MIN_FREQ
 
-    /** How often the previous word must have been followed by the replacement in the bigram table. */
-    const val SUGGEST_MIN_CONTEXT = 30L
+    /**
+     * How many times likelier (as a natural log) the neighbour must be than the typed word, after the
+     * previous word, before it is offered in the strip (e^3 ≈ 20×).
+     */
+    const val OFFER_GAIN = 3.0
 
-    /** The stricter bar for swapping it in on Space at [AutoCorrectStrength.BALANCED]. */
-    const val AUTO_RARE_MAX_FREQ = 150
-    const val AUTO_FREQ_GAP = 50
-    const val AUTO_MIN_CONTEXT = 50L
+    /**
+     * The bar for swapping it in on Space at [AutoCorrectStrength.BALANCED]: e^6 ≈ 400× when the table
+     * knows the previous word, e^4.5 ≈ 90× when it does not (only the word list speaks then, and it can
+     * only say how common each word is: `typed cam` → `can`, 150× as common). Measured in RealWordEvalTest.
+     */
+    const val AUTO_GAIN_KNOWN = 6.0
+    const val AUTO_GAIN_UNKNOWN = 4.5
+
+    /** The same at [AutoCorrectStrength.AGGRESSIVE]. */
+    const val AGGRESSIVE_GAIN_KNOWN = 4.5
+    const val AGGRESSIVE_GAIN_UNKNOWN = 3.5
 
     /**
      * Squared key-width distance within which two keys count as neighbours. KeyProximityInfo divides both
@@ -57,29 +72,35 @@ internal object ContextualFixes {
     class Fix(val word: String, val autoCommit: Boolean)
 
     /**
-     * The more likely word [typed] (folded, lowercase) was meant to be after [prev], or null.
+     * The more likely word [typed] (folded, lowercase, a dictionary word) was meant to be after [prev], or
+     * null. A noisy-channel choice: every word one neighbouring key away is scored by [model] after [prev],
+     * and the best one wins only when it beats the typed word by [OFFER_GAIN] (shown) or the strength's
+     * auto gain (swapped on Space).
      *
-     * [freq] is the dictionary, [bigramCount] the raw count of `"prev word"`, [sqDistance] the key
-     * geometry (null when a key is unknown, which rules the substitution out). Only single substitutions
-     * of a neighbouring key are considered: that is the slip a finger makes, and the one where the typed
-     * word carries no evidence that it was meant.
+     * [bigramCount] is the raw count of a pair key (see [RealWordModel.pairCount]), [continuations] what the
+     * table knows about [prev]'s followers, [sqDistance] the key geometry (null when a key is unknown, which
+     * rules the substitution out). The typed word is never touched when the table has *ever* seen it after
+     * [prev], or when it and the neighbour are two spellings or two endings of one word (see [isVariant]).
      */
     fun realWordFix(
         typed: String,
         prev: String?,
         freq: Map<String, Int>,
+        model: RealWordModel,
         bigramCount: (String) -> Long,
+        continuations: (String) -> NgramIndex.Continuations,
         sqDistance: (Char, Char) -> Float?,
         strength: AutoCorrectStrength,
     ): Fix? {
         if (prev == null || typed.length < 2 || typed.any { !it.isLetter() }) return null
         val typedFreq = freq[typed] ?: return null
-        if (typedFreq >= RARE_MAX_FREQ) return null
-        if (bigramCount("$prev $typed") > 0L) return null
+        if (typedFreq >= COMMON_TYPED_FREQ) return null
+        if (RealWordModel.pairCount(bigramCount, prev, typed) > 0L) return null
 
+        val after = RealWordModel.after(continuations, prev)
+        val typedScore = model.logP(typed, 0L, after)
         var best: String? = null
-        var bestCount = 0L
-        var bestFreq = 0
+        var bestScore = Double.NEGATIVE_INFINITY
         val chars = typed.toCharArray()
         for (i in chars.indices) {
             val original = chars[i]
@@ -90,42 +111,81 @@ internal object ContextualFixes {
                 chars[i] = c
                 val cand = String(chars)
                 chars[i] = original
-                val candFreq = freq[cand] ?: continue
-                if (candFreq < typedFreq + SUGGEST_FREQ_GAP) continue
-                val n = bigramCount("$prev $cand")
-                if (n < SUGGEST_MIN_CONTEXT) continue
-                if (n > bestCount || (n == bestCount && cand < (best ?: cand))) {
+                if ((freq[cand] ?: 0) < MIN_REPLACEMENT_FREQ) continue
+                if (isVariant(typed, cand, i)) continue
+                val score = model.logP(cand, RealWordModel.pairCount(bigramCount, prev, cand), after)
+                if (score > bestScore || (score == bestScore && cand < (best ?: cand))) {
                     best = cand
-                    bestCount = n
-                    bestFreq = candFreq
+                    bestScore = score
                 }
             }
         }
         val word = best ?: return null
+        val gain = bestScore - typedScore
+        if (gain < OFFER_GAIN) return null
+        val known = after.total > 0L
         val auto = when (strength) {
             AutoCorrectStrength.CAUTIOUS -> false
-            AutoCorrectStrength.BALANCED -> typedFreq < AUTO_RARE_MAX_FREQ &&
-                bestFreq >= typedFreq + AUTO_FREQ_GAP && bestCount >= AUTO_MIN_CONTEXT &&
-                bestFreq >= AutoCommitGate.MIN_FREQ
-            AutoCorrectStrength.AGGRESSIVE -> bestFreq >= AutoCommitGate.MIN_FREQ
+            AutoCorrectStrength.BALANCED -> gain >= if (known) AUTO_GAIN_KNOWN else AUTO_GAIN_UNKNOWN
+            AutoCorrectStrength.AGGRESSIVE -> gain >= if (known) AGGRESSIVE_GAIN_KNOWN else AGGRESSIVE_GAIN_UNKNOWN
         }
         return Fix(word, auto)
     }
 
+    /**
+     * Two words that differ at [at] only as two spellings or two forms of one word: `s`/`z`
+     * (`apologised`/`apologized`) or a different ending on a stem of four letters or more (`denies`/`denied`,
+     * `employers`/`employees`). Both are written on purpose, and one previous word cannot say which.
+     */
+    fun isVariant(typed: String, cand: String, at: Int): Boolean {
+        val a = typed[at]
+        val b = cand[at]
+        if ((a == 's' && b == 'z') || (a == 'z' && b == 's')) return true
+        return at >= 4 && at >= typed.length - 2
+    }
+
     // ── Contractions ─────────────────────────────────────────────────────────────────────────────
 
+    /** The endings that make a contraction rather than a possessive. */
+    private val CONTRACTION_ENDINGS = listOf("n't", "'re", "'ve", "'ll", "'m", "'d")
+
     /**
-     * English contractions typed without the apostrophe that may be fixed on Space: the bare spelling is
-     * not a word anyone writes on purpose. Words that are also ordinary words (`ill`, `well`, `were`,
-     * `its`, `lets`, `hell`, `shell`, `wed`, `shed`, `id`, `hed`) are deliberately absent: they are offered,
-     * never swapped. The provider still requires the dictionary to hold exactly one apostrophe form.
+     * How many times likelier (natural log) the apostrophe form must be than the bare spelling, after the
+     * previous word, to be swapped in on Space (e^2 ≈ 7×), at every strength, as the hand-kept list was:
+     * leaving the apostrophe out is the commonest way to type a contraction on a phone, and Cautious
+     * should not leave `Dont` at the start of a sentence. Measured in RealWordEvalTest.
      */
-    val SAFE_CONTRACTIONS: Set<String> = setOf(
-        "im", "ive", "dont", "doesnt", "didnt", "isnt", "wasnt", "arent", "werent", "hasnt", "havent",
-        "hadnt", "couldnt", "wouldnt", "shouldnt", "mustnt", "neednt", "cant", "wont", "aint",
-        "youre", "theyre", "youve", "theyve", "weve", "youll", "theyll", "shouldve", "wouldve", "couldve",
-        "thats", "whats", "theres", "heres", "wheres", "whos", "hows", "hes", "shes",
-    )
+    const val CONTRACTION_GAIN = 2.0
+
+    /**
+     * Whether [bare] (folded, typed without an apostrophe) may be swapped for [form] (folded, from the
+     * dictionary, one apostrophe added) on Space, English only.
+     *
+     * Every contraction qualifies (`didnt`, `youre`, `ill`, `were`, …), and a `'s` form when it is
+     * the more common spelling of the two (`thats`, `todays`, not `states` or `years`, which are plurals far
+     * more often than possessives). A bare spelling the dictionary does not have is always swapped. One that
+     * it has is swapped only when [model] finds the apostrophe form clearly likelier after [prev] (null at
+     * the start of a sentence, which leaves the word list to decide): `think ill` → `think I'll`, but `very ill`,
+     * `we were` and a sentence opening `Well` stay as typed. (`its`/`it's` are equally common, so the
+     * keyboard only offers that one.)
+     */
+    fun mayRestoreContraction(
+        bare: String,
+        form: String,
+        prev: String?,
+        freq: Map<String, Int>,
+        model: RealWordModel,
+        bigramCount: (String) -> Long,
+        continuations: (String) -> NgramIndex.Continuations,
+    ): Boolean {
+        val formFreq = freq[form] ?: return false
+        val bareFreq = freq[bare] ?: return true
+        if (CONTRACTION_ENDINGS.none { form.endsWith(it) } && formFreq < bareFreq) return false
+        val after = if (prev != null) RealWordModel.after(continuations, prev) else NgramIndex.Continuations.NONE
+        fun score(w: String) = model.logP(w, if (prev != null) RealWordModel.pairCount(bigramCount, prev, w) else 0L, after)
+        val gain = score(form) - score(bare)
+        return gain >= CONTRACTION_GAIN
+    }
 
     // ── Sound-alike fallback ─────────────────────────────────────────────────────────────────────
 
