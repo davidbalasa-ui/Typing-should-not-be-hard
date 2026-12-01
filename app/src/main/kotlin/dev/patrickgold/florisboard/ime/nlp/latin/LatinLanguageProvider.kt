@@ -2539,10 +2539,11 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         // Two words with the space left out (`highschool`) are not a new word: learned, it would become
         // known and the split would never be offered again ([MissingSpaceGate]). A run-together the user
         // took back from a split (trustedByUser) is kept, like any undone correction.
-        // Only where the split is a real fix (Space takes it, or it holds the one-word fixes back), and never
-        // for a capitalised word, which is most likely a name (`Sowell` is not "so well").
-        val runTogether = !slip && !trustedByUser && !ourPromotedWord && index.lang == ContextualFixes.LANG &&
-            trimmed.firstOrNull()?.isUpperCase() != true && run {
+        // Only where the split is a real fix (Space takes it, or it holds the one-word fixes back). A capital
+        // may be a name (`Sowell` is not "so well") or only the start of a sentence (`Thankyou`), so a
+        // capitalised word is kept from learning only when its pair is written all the time.
+        val capitalised = trimmed.firstOrNull()?.isUpperCase() == true
+        val runTogether = !slip && !trustedByUser && !ourPromotedWord && index.lang == ContextualFixes.LANG && run {
                 val pairs = bigramsFor(subtype)
                 MissingSpaceGate.judge(
                     typed = folded,
@@ -2551,7 +2552,10 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                     nearWordFreq = EditDistance.nearestKnownFrequency(folded, index.alphabet, index.freq),
                     topCompletionFreq = prefixIndexFor(subtype)?.let { topCompletionFreqOf(folded, it) } ?: 0,
                     strength = prefs.correction.autoCorrectStrength.get(),
-                )?.let { it.autoCommit || it.contested } == true
+                )?.let {
+                    (it.autoCommit || it.contested) &&
+                        (!capitalised || it.split.count >= MissingSpaceGate.BALANCED.pairCountWithNearWord)
+                } == true
             }
         val mayLearn = WordLearningGate.shouldLearn(
             enabled = true,

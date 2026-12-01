@@ -40,27 +40,30 @@ shipped word-pair table `en_bigrams.txt` (150,000 pairs). The most common pair w
 - A fix of the user's own (My words one edit away) always wins: the split is then only offered.
 - A run-together left as typed is not learned as a new word when its split is a real fix (swapped or
   holding the one-word fixes back): learned, it would become known and never be split again. A capitalised
-  word is still learned (`Sowell` is a name), and one the user took back from a split by Backspace is
+  one is kept from learning only when its pair is written 500+ times (`Thankyou`, `Alot`); a rarer one may
+  be a name and is learned (`Sowell`), and one the user took back from a split by Backspace is
   learned, like any undone correction. Run-togethers learned before this change stay learned. Long-pressing a split does not add it to My words.
 - Backspace right after takes it back, like any correction; two undos offer "Don't fix" (Never change).
 - A picked split pairs its first word with the word before it for learning, and its last with the next.
 
 ## en.json held run-togethers as words
 
-The subtitle corpus behind `en.json` gave 49 run-togethers a frequency, so the keyboard took them for words
-and never fixed them: ofthe, inthe, ina, asa, isa, anda, ofa, fora, itis, toa, ona, alot, bea, aswell,
-andi, ata, upto, atleast, iam, howto, nota, aman, ofcourse, bein, soi, forme, eachother, iknow, upa, ora,
-seta, noone, infront, ita, asi, infact, ido, thankyou, tous, asif, ifa, doa, incase, beto, doi, mei, thani,
-alli, everytime. They were removed (as the 22 misspellings were on 2026-11-24). Chosen by listing every
-en.json word whose best cut is a pair seen 200+ times with an everyday half, then keeping by hand the real
-words among them (maybe, area, onto, anew, todo, togo, goto, tome, hera, ahold, atone, therein, ...).
+The subtitle corpus behind `en.json` gave run-togethers a frequency, so the keyboard took them for words and
+never fixed them. 30 were removed (as the 22 misspellings were on 2026-11-24): ofthe, inthe, anda, ofa,
+fora, itis, ona, alot, aswell, andi, ata, atleast, iam, howto, ofcourse, eachother, iknow, upa, seta, noone,
+infront, infact, thankyou, tous, asif, ifa, doa, incase, beto, everytime. Chosen by listing every en.json
+word whose best cut is a pair seen 200+ times with an everyday half, keeping by hand the real words (maybe,
+area, onto, anew, todo, togo, goto, tome, ahold, atone, therein, ...), and keeping the short ones that start
+an everyday word (ina, isa, asa, bein, nota, forme, upto, ...): the split is not offered for those (they may
+be half typed), so removed they would only have been "fixed" to an unrelated word (`bein` → vein). The test
+populations treat the 30 as English, not as foreign stand-ins (`EvalKeyboard.RUN_TOGETHERS`).
 
 ## Measured (`MissingSpaceEvalTest`, Balanced)
 
-- 143,912 run-together pairs from the table: the right split offered for 98.4 %, swapped on Space for
-  70.8 % (80.4 % of real uses, weighted by how often the pair is written).
+- 143,895 run-together pairs from the table: the right split offered for 98.4 %, swapped on Space for
+  70.8 % (81.1 % of real uses, weighted by how often the pair is written).
 - 55,696 one-letter typos of the 20,000 most common words: split instead of fixed 0.02 % (`byan` →
-  "by an", not Bryan), one-word fix held back 0.03 %, split shown ahead of the fix 0.06 %.
+  "by an", not Bryan), one-word fix held back 0.03 %, split shown ahead of the fix 0.05 %.
 - 47,681 German words as stand-ins for names and jargon: 0.06 % split.
 - David's starter pack (108 names and game words not in en.json): 0 split, none offered.
 - Outside the committed test, 41,173 real English words that en.json lacks (wordfreq list): 152 split

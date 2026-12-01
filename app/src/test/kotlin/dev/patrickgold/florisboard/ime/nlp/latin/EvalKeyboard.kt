@@ -116,10 +116,9 @@ internal object EvalKeyboard {
      * (`bein`, `doa`): the German harm samples leave them out, as they did while en.json held them.
      */
     val RUN_TOGETHERS: Set<String> = setOf(
-        "ofthe", "inthe", "ina", "asa", "isa", "anda", "ofa", "fora", "itis", "toa", "ona", "alot", "bea",
-        "aswell", "andi", "ata", "upto", "atleast", "iam", "howto", "nota", "aman", "ofcourse", "bein", "soi",
-        "forme", "eachother", "iknow", "upa", "ora", "seta", "noone", "infront", "ita", "asi", "infact", "ido",
-        "thankyou", "tous", "asif", "ifa", "doa", "incase", "beto", "doi", "mei", "thani", "alli", "everytime",
+        "ofthe", "inthe", "anda", "ofa", "fora", "itis", "ona", "alot", "aswell", "andi", "ata", "atleast",
+        "iam", "howto", "ofcourse", "eachother", "iknow", "upa", "seta", "noone", "infront", "infact",
+        "thankyou", "tous", "asif", "ifa", "doa", "incase", "beto", "everytime",
     )
 
     /** [word] as a stand-in for a correctly typed unknown word: not English, and not an English typo. */
