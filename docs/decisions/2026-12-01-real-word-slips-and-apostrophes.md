@@ -32,12 +32,13 @@ word's followers that fell below the table's cut-off estimated from how many dif
   endings of one word (`denies`/`denied`) are not slips.
 - **Apostrophes** (`ContextualFixes.mayRestoreContraction`): the hand-kept list is gone. Any bare spelling with
   exactly one more common apostrophe form is swapped when that form is e^2 (7×) likelier after the previous
-  word (e^3 at Cautious); always when the bare spelling is not a word. `'s` forms only when the apostrophe
+  word, at every strength as the old list was; always when the bare spelling is not a word. `'s` forms only when the apostrophe
   form is the more common spelling (`thats`, `todays`; not `states`, `years`). So `think ill` → I'll, but
   `very ill`, `we were`, `of its` and a sentence that opens with `Well` stay.
 - **Space before the strip** (`NlpManager.getAutoCommitCandidate`): when the strip is not the typed word's,
   the word's suggestions are worked out then, off the typing thread, and Space waits up to 120 ms for them.
-  Past that the word stands as before. My corrections still apply either way.
+  Past that the word stands as before. My corrections still apply either way. Not after a glide: the glided
+  word was chosen by the glide, so it is not run through the typing corrections.
 
 ## Measured (`RealWordEvalTest`, shipped en.json and bigram table)
 
@@ -48,6 +49,7 @@ tested); pairs seen 30 times or fewer; weighted by how often they occur.
                                            wrong swaps (typed right)   slips onto real words fixed
 real-word, table knows the previous word        0.19 %                       57.7 %
 real-word, previous word unknown                0.33 %                       66.4 %
+  …of which after rarer words (freq < 225)      0.14 %                       71.4 %
 apostrophes (83,214 contractions)               0 of 264 real words          93.6 % restored
 ```
 
@@ -55,6 +57,10 @@ Pairs the table has seen are never changed (0 of all of them). The old ceiling t
 common words, mostly not English) went from 1 % to 4.6 % because far more words are judged now; it stays as a
 ceiling under 5 %. David's starter-pack words: the model alone would take 5 of 148 (`eben`, `grog`, `hp`, `mcp`,
 `tsx`); in the keyboard they are My words, which no correction touches.
+
+Review (blind, 2026-12-01) found `sour lime` → like and `salty lime` → like: an unknown previous word leaves
+only the word list, which favours the common neighbour. Kept on purpose: measured over every pair after a
+rarer word, that costs 0.14 % of correctly typed words and fixes 71 % of slips; Backspace undoes it.
 
 ## Not done
 

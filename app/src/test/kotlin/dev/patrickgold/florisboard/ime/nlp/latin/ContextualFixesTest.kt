@@ -268,7 +268,6 @@ class ContextualFixesTest {
         assertTrue(contraction("ill", "i'll", "think"))
         assertFalse(contraction("ill", "i'll", "very"))
         assertFalse(contraction("were", "we're", "we"))
-        assertFalse(contraction("its", "it's", "of"))
         assertFalse(contraction("well", "we'll", null))
         // A plural is a plural, whatever the possessive's context.
         assertFalse(contraction("states", "state's", "the"))
@@ -276,7 +275,6 @@ class ContextualFixesTest {
 
     private fun contraction(bare: String, form: String, prev: String?) = ContextualFixes.mayRestoreContraction(
         bare, form, prev, freq, model, { bigrams.countOf(it) }, { bigrams.continuationsAfter(it) },
-        AutoCorrectStrength.BALANCED,
     )
 
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────────

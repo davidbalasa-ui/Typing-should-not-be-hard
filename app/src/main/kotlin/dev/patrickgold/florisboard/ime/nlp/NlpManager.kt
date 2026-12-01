@@ -366,6 +366,7 @@ class NlpManager(context: Context) {
             holdNextSuggest = false
             return
         }
+        stripIsDirect = false
         val reqTime = SystemClock.uptimeMillis()
         val word = content.composingText.toString()
         suggestJob?.cancel()
@@ -387,6 +388,14 @@ class NlpManager(context: Context) {
      */
     @Volatile
     private var suggestionsWord: String? = null
+
+    /**
+     * True while the strip holds a list handed over by [suggestDirectly] (a glide's alternatives) rather
+     * than one computed for typed letters. The glided word was chosen by the glide, so Space must not run
+     * the typing corrections on it ([autoCommitComputedNow]); typing again or a clear ends it.
+     */
+    @Volatile
+    private var stripIsDirect: Boolean = false
 
     /**
      * The candidates for a keyboard-internal field (issue #424) — the translate bar or one of the searches —
@@ -496,6 +505,7 @@ class NlpManager(context: Context) {
         }
         val reqTime = SystemClock.uptimeMillis()
         holdNextSuggest = holdNext
+        stripIsDirect = true
         runBlocking {
             suggestionsWord = null
             internalSuggestions = reqTime to if (wanted) suggestions else emptyList()
@@ -503,6 +513,7 @@ class NlpManager(context: Context) {
     }
 
     fun clearSuggestions() {
+        stripIsDirect = false
         val reqTime = SystemClock.uptimeMillis()
         runBlocking {
             suggestionsWord = null
@@ -546,7 +557,7 @@ class NlpManager(context: Context) {
      * Space longer than the budget.
      */
     private fun autoCommitComputedNow(typed: String): SuggestionCandidate? {
-        if (!prefs.suggestion.autoCorrect.get()) return null
+        if (!prefs.suggestion.autoCorrect.get() || stripIsDirect) return null
         val content = editorInstance.activeContent
         if (content.composingText.toString() != typed || typed.isEmpty()) return null
         val subtype = subtypeManager.activeSubtype

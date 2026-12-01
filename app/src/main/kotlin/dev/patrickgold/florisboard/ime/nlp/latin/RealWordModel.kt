@@ -51,9 +51,23 @@ internal class RealWordModel(private val freq: Map<String, Int>) {
          * has both that and U+2019 (`so i'll`, `i don’t`), so a word with one is looked up both ways.
          */
         fun pairCount(bigramCount: (String) -> Long, prev: String, word: String): Long {
-            val plain = bigramCount("$prev $word")
-            return if ('\'' in word) plain + bigramCount("$prev ${word.replace('\'', '’')}") else plain
+            var n = 0L
+            for (p in spellings(prev)) for (w in spellings(word)) n += bigramCount("$p $w")
+            return n
         }
+
+        /** What the table knows about the words after [prev], over both apostrophe spellings of it. */
+        fun after(continuations: (String) -> NgramIndex.Continuations, prev: String): NgramIndex.Continuations {
+            val all = spellings(prev).map(continuations).filter { it.types > 0 }
+            return when (all.size) {
+                0 -> NgramIndex.Continuations.NONE
+                1 -> all[0]
+                else -> NgramIndex.Continuations(all.sumOf { it.total }, all.sumOf { it.types })
+            }
+        }
+
+        private fun spellings(w: String): List<String> =
+            if ('\'' in w) listOf(w, w.replace('\'', '’')) else listOf(w)
     }
 
     private val logZ: Double = run {

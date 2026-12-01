@@ -97,7 +97,7 @@ internal object ContextualFixes {
         if (typedFreq >= COMMON_TYPED_FREQ) return null
         if (RealWordModel.pairCount(bigramCount, prev, typed) > 0L) return null
 
-        val after = continuations(prev)
+        val after = RealWordModel.after(continuations, prev)
         val typedScore = model.logP(typed, 0L, after)
         var best: String? = null
         var bestScore = Double.NEGATIVE_INFINITY
@@ -151,23 +151,23 @@ internal object ContextualFixes {
 
     /**
      * How many times likelier (natural log) the apostrophe form must be than the bare spelling, after the
-     * previous word, to be swapped in on Space (e^2 ≈ 7×; e^3 at [AutoCorrectStrength.CAUTIOUS]). Leaving
-     * the apostrophe out is the commonest way to type a contraction on a phone, so the bar is far lower
-     * than for a slipped key. Measured in RealWordEvalTest.
+     * previous word, to be swapped in on Space (e^2 ≈ 7×), at every strength, as the hand-kept list was:
+     * leaving the apostrophe out is the commonest way to type a contraction on a phone, and Cautious
+     * should not leave `Dont` at the start of a sentence. Measured in RealWordEvalTest.
      */
     const val CONTRACTION_GAIN = 2.0
-    const val CAUTIOUS_CONTRACTION_GAIN = 3.0
 
     /**
      * Whether [bare] (folded, typed without an apostrophe) may be swapped for [form] (folded, from the
      * dictionary, one apostrophe added) on Space, English only.
      *
-     * Every contraction qualifies (`didnt`, `youre`, `ill`, `were`, `its`, …), and a `'s` form when it is
+     * Every contraction qualifies (`didnt`, `youre`, `ill`, `were`, …), and a `'s` form when it is
      * the more common spelling of the two (`thats`, `todays`, not `states` or `years`, which are plurals far
      * more often than possessives). A bare spelling the dictionary does not have is always swapped. One that
      * it has is swapped only when [model] finds the apostrophe form clearly likelier after [prev] (null at
      * the start of a sentence, which leaves the word list to decide): `think ill` → `think I'll`, but `very ill`,
-     * `we were`, `of its` and a sentence opening `Well` stay as typed.
+     * `we were` and a sentence opening `Well` stay as typed. (`its`/`it's` are equally common, so the
+     * keyboard only offers that one.)
      */
     fun mayRestoreContraction(
         bare: String,
@@ -177,15 +177,14 @@ internal object ContextualFixes {
         model: RealWordModel,
         bigramCount: (String) -> Long,
         continuations: (String) -> NgramIndex.Continuations,
-        strength: AutoCorrectStrength,
     ): Boolean {
         val formFreq = freq[form] ?: return false
         val bareFreq = freq[bare] ?: return true
         if (CONTRACTION_ENDINGS.none { form.endsWith(it) } && formFreq < bareFreq) return false
-        val after = if (prev != null) continuations(prev) else NgramIndex.Continuations.NONE
+        val after = if (prev != null) RealWordModel.after(continuations, prev) else NgramIndex.Continuations.NONE
         fun score(w: String) = model.logP(w, if (prev != null) RealWordModel.pairCount(bigramCount, prev, w) else 0L, after)
         val gain = score(form) - score(bare)
-        return gain >= if (strength == AutoCorrectStrength.CAUTIOUS) CAUTIOUS_CONTRACTION_GAIN else CONTRACTION_GAIN
+        return gain >= CONTRACTION_GAIN
     }
 
     // ── Sound-alike fallback ─────────────────────────────────────────────────────────────────────

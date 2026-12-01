@@ -580,10 +580,11 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         val out = ArrayList<String>(n)
         while (out.size < n) {
             before = before.trimEnd()
-            val word = before.takeLastWhile { DictFold.isWordChar(it) || it == '\'' }
+            // A typographic apostrophe (don’t) is part of the word too, written the word list's way.
+            val word = before.takeLastWhile { DictFold.isWordChar(it) || it == '\'' || it == '’' }
             if (word.isEmpty()) break
             before = before.dropLast(word.length)
-            val folded = index.fold(word)
+            val folded = index.fold(word.replace('’', '\''))
             if (folded.isEmpty()) break
             out.add(folded)
         }
@@ -617,7 +618,6 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             model = realWordModelFor(index.freq),
             bigramCount = { bigrams.countOf(it) },
             continuations = { bigrams.continuationsAfter(it) },
-            strength = prefs.correction.autoCorrectStrength.get(),
         )
     }
 
@@ -1706,7 +1706,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             // "its" are exactly as common as the contractions they would be rewritten into.
             //
             // English is the exception, decided by how likely each spelling is after the previous word:
-            // `didnt`, `youre`, `thats` are swapped anywhere, `ill`, `well`, `were`, `its` only where the
+            // `didnt`, `youre`, `thats` are swapped anywhere, `ill`, `well`, `id`, `lets` only where the
             // contraction is far the likelier reading (`think ill` → `I'll`, but `very ill` and a sentence that
             // opens with `Well` stay). TypeBetter, [ContextualFixes.mayRestoreContraction].
             val autoCommitKey = forms.keys.singleOrNull()?.takeIf {
