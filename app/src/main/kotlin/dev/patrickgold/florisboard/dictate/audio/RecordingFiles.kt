@@ -44,6 +44,13 @@ internal object RecordingFiles {
     fun next(dir: File, nowMillis: Long = System.currentTimeMillis()): File =
         File(dir, "$PREFIX${nowMillis}_${sequence.incrementAndGet()}$SUFFIX")
 
+    /**
+     * A fresh file for a long-form segment cut. Numbered process-wide rather than per recorder: a recorder
+     * is built for every dictation, so a per-recorder count named the next dictation's first cut after the
+     * previous one's, the same clash as above.
+     */
+    fun nextSegment(dir: File): File = File(dir, "dictate_seg_${sequence.incrementAndGet()}.wav")
+
     /** Whether [file] is a recording this object named (or the legacy shared one). */
     fun isRecording(file: File): Boolean = file.name == LEGACY_NAME ||
         (file.name.startsWith(PREFIX) && file.name.endsWith(SUFFIX))

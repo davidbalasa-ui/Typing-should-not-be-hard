@@ -46,7 +46,6 @@ class RecordingController(private val context: Context) {
     // Serializes handing [record] over — between a [swapSource] installing a new recorder and a [stop]
     // taking the current one away — so a swap that finishes after a stop can never leak a live mic.
     private val sourceLock = Any()
-    private var segmentSeq = 0
     /** The source the running capture was acquired with; the fallback when a swap cannot be routed. */
     @Volatile private var activeSource = MediaRecorder.AudioSource.MIC
     private var bufferSize = 0
@@ -350,7 +349,7 @@ class RecordingController(private val context: Context) {
             if (tail != null) old.setLength(WAV_HEADER_SIZE + bytes)
             old.close()
             if (bytes > 0 && base != null) {
-                val seg = File(context.cacheDir, "dictate_seg_${segmentSeq++}.wav")
+                val seg = RecordingFiles.nextSegment(context.cacheDir)
                 seg.delete()
                 if (base.renameTo(seg)) seg else null
             } else null

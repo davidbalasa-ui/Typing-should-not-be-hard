@@ -109,6 +109,15 @@ class RecordingFilesTest {
     }
 
     @Test
+    fun segmentCutsNeverReuseAnEarlierDictationsName() {
+        // One recorder per dictation used to restart its count, so dictation 2's first cut was named like
+        // dictation 1's first cut.
+        val names = (1..20).map { RecordingFiles.nextSegment(dir).name }
+        assertEquals(names.size, names.toSet().size)
+        names.forEach { assertFalse(RecordingFiles.isRecording(File(dir, it)), it) }
+    }
+
+    @Test
     fun aSweepOfAMissingFolderDoesNothing() {
         assertEquals(0, RecordingFiles.sweep(File(dir, "absent")))
         assertNotEquals(RecordingFiles.next(dir), RecordingFiles.next(dir))

@@ -19,8 +19,8 @@ vendored sherpa-onnx 1.13.3 (desktop replay with the app's model files), and the
 speech in all of it. The engines were never the problem.
 
 **Decision.** Each recording gets its own file (`RecordingFiles.next`), so a late cleanup can only delete
-its own. Leftovers that no dictation claimed are swept after six hours, never one a resend chip, a running
-transcription or an interrupted recording still holds. Long-form cuts keep the recording's own name.
+its own. Leftovers are swept once they are six hours old (a recording being written is never that old), and
+never the file a resend chip holds; interrupted recordings and history live outside the cache folder. Long-form cuts keep the recording's own name, and segment files are numbered process-wide for the same reason.
 
 **Test.** `RecordingFilesTest`: a 25 s recording survives the previous dictation's cleanup landing
 halfway through it, and the same sequence with one shared name loses it.
