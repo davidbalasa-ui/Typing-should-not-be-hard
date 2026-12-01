@@ -744,6 +744,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      */
     private var wordLeftAsTyped: String? = null
 
+    /** Where the cursor stood right after [wordLeftAsTyped]: a cursor moved elsewhere since is a different text. */
+    private var wordLeftAsTypedEnd: Int = -1
+
     /**
      * Everything that has to happen when a word ends: apply the correction the strip had marked, or —
      * when there is none — offer the word to the vocabulary, and drop the tap evidence either way.
@@ -780,6 +783,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             lastWordCorrection = null
             offerFinishedWordForLearning()
             wordLeftAsTyped = lastTypedWord?.toString()
+            wordLeftAsTypedEnd = editorInstance.activeContent.selection.end
         }
         TouchTrace.reset() // word boundary (issue #242)
         return candidate
@@ -1222,7 +1226,14 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     private fun boundaryAfter(correction: AutoCorrection): String? {
         val content = editorInstance.activeContent
         if (content.selection.isSelectionMode) return null
-        return CorrectionUndo.boundaryAfter(content.textBeforeSelection, correction.inserted, TAIL_MATCH_LENGTH)
+        // A fix of the word before ([lookBackAtWordBefore]) was written straight to the editor and may change
+        // the length of the text, so the cached content can still read the old words: ask the editor.
+        val before = if (correction.typedWord != null) {
+            editorInstance.textBeforeCursorFromEditor(TAIL_MATCH_LENGTH + 1) ?: return null
+        } else {
+            content.textBeforeSelection
+        }
+        return CorrectionUndo.boundaryAfter(before, correction.inserted, TAIL_MATCH_LENGTH)
     }
 
     private fun undoAutoCorrection(): Boolean {
@@ -1646,8 +1657,12 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // Read while the word is still composing; applied below, once the correction path has had its
         // say and declined (issue #333).
         val standaloneCapitalization = pendingStandaloneCapitalization()
-        // The word before this one, if Space left it as typed: judged again below, once this one stands.
-        val wordBefore = wordLeftAsTyped
+        // The word before this one, if Space left it as typed and the cursor has only moved on by its space
+        // and this word since: judged again below, once this one stands.
+        val wordBefore = wordLeftAsTyped?.takeIf {
+            val content = editorInstance.activeContent
+            content.selection.end == wordLeftAsTypedEnd + 1 + content.composingText.length
+        }
         val candidate = endOfWord()
         if (candidate == null) {
             applyStandaloneCapitalization(standaloneCapitalization)
@@ -1682,7 +1697,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                 candidate != null) { /* Do nothing */ } else {
             editorInstance.commitText(KeyCode.SPACE.toChar().toString())
         }
-        lookBackAtWordBefore(wordBefore)
+        // Not when this Space already changed something (a fix of this word, or `i` → I): one Space, one
+        // change, so the one Backspace after it takes back exactly what it did.
+        if (candidate == null && standaloneCapitalization == null) lookBackAtWordBefore(wordBefore)
     }
 
     /**

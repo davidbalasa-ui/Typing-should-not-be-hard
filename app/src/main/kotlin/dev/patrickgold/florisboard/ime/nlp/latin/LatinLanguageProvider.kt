@@ -1467,8 +1467,6 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         if (before != null && word.first().isUpperCase()) return null
         val folded = index.fold(word)
         if (folded !in index.freq) return null
-        if (learnedSnapshotFor(subtype)?.scoreOfKey(folded)?.let { it > 0.0 } == true) return null
-        if (isInUserDictionary(word, subtype) || isWordInAnotherLanguage(word, subtype)) return null
         val bigrams = bigramsFor(subtype)
         val reading = NextWordCheck.judge(
             before = before?.let { index.fold(it) },
@@ -1481,6 +1479,10 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             sqDistance = KeyProximityInfo::normSqDistance,
             strength = prefs.correction.autoCorrectStrength.get(),
         ) ?: return null
+        // The user's own words, checked only on a hit: the judge is cheap, these may read a database or build
+        // another language's index, and Space waits for this.
+        if (learnedSnapshotFor(subtype)?.scoreOfKey(folded)?.let { it > 0.0 } == true) return null
+        if (isInUserDictionary(word, subtype) || isWordInAnotherLanguage(word, subtype)) return null
         return NextWordCheck.written(index.canonical[reading] ?: reading, word)
     }
 
@@ -2365,8 +2367,10 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                             text = word, confidence = 1.0, isEligibleForAutoCommit = false, sourceProvider = this,
                         )
                         insertAt(out, 0, word.lowercase(), typed)
+                        // Offered only: behind whatever Space is going to take, so that stays where it was.
+                        val swapAt = out.values.indexOfFirst { it.isEligibleForAutoCommit }
                         insertAt(
-                            out, 1, text.lowercase(),
+                            out, if (eligible || swapAt < 0) 1 else swapAt + 1, text.lowercase(),
                             WordSuggestionCandidate(
                                 text = text,
                                 confidence = (index.freq[reading.word] ?: 0) / 255.0,

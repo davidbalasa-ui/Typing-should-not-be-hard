@@ -190,6 +190,8 @@ internal object NextWordCheck {
         // The word in front, the way the provider reads its context: across spaces, but not across
         // punctuation, which starts a new sentence or clause as far as the tables are concerned.
         val trimmed = head.trimEnd()
+        // A new line starts afresh too: the last word of the line above is not this sentence's.
+        if ('\n' in head.substring(trimmed.length)) return Located(before = null, next = next, length = anchor.length + 1 + next.length + 1)
         val before = trimmed.takeLastWhile { isWordChar(it) }.replace('’', '\'').trimEnd('\'').takeIf { it.isNotEmpty() && it.first().isLetter() }
         return Located(before = before, next = next, length = anchor.length + 1 + next.length + 1)
     }

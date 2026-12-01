@@ -25,8 +25,9 @@ package dev.patrickgold.florisboard.ime.nlp.latin
  *   it. That gate is right about fingers and wrong about spelling: here the finger hit exactly the key
  *   the writer meant.
  *
- * Both are swapped on Space only when they are the one reading: [contractionSlip] when nothing else is one
- * edit away, [vowelSlip] when no other dictionary word is one vowel away either. Measured in
+ * Both are swapped on Space only when they are the one reading of their kind: [contractionSlip] when nothing
+ * else is one edit away, [vowelSlip] when no other dictionary word is one vowel away and nothing else is
+ * already being swapped in (another one-edit word the tap gate refused does not stop it). Measured in
  * `SpellingSlipEvalTest`, against German words the English list lacks (the stand-ins for names and jargon).
  */
 internal object SpellingSlips {

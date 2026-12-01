@@ -32,7 +32,11 @@ put back (`its` → it's, `ill` → I'll; a `'s` form only when it is the common
 - Only `word next` followed by the space just typed, with nothing in between; the text is read from the
   editor itself. Backspace right after puts the word back as typed and counts as an undo of that correction
   (learned, and "Don't fix" on the second time), like every silent correction.
-- Punctuation after the next word (`Ill do.`) does not trigger it; only Space does.
+- Punctuation after the next word (`Ill do.`) does not trigger it; only Space does. Not when that Space
+  already changed something (a fix of the new word, `i` → I), so one Backspace always takes back exactly
+  what one Space did. Not when the cursor has moved since the word was typed, and a new line counts as
+  a sentence start.
+- "Don't fix" (Never change) on the swap stops it, as at Space.
 
 ### 2. Apostrophe plus one finger slip (`SpellingSlips.contractionSlip`)
 

@@ -592,6 +592,8 @@ class NlpManager(context: Context) {
             val job = scope.async { getSuggestionProvider(subtype).nextWordFix(subtype, before, word, next) }
             runBlocking { withTimeoutOrNull(NEXT_WORD_FIX_BUDGET_MS) { job.await() } }
                 .also { if (it == null) job.cancel() }
+                // "Don't fix" (Never change) is the user's word on this exact swap, here as at Space.
+                ?.takeUnless { PersonalWords.rules.value.isBlocked(word, it) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             null
         } catch (e: Exception) {

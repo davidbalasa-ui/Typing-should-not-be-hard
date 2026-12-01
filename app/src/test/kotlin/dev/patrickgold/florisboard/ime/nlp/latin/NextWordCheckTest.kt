@@ -30,6 +30,7 @@ class NextWordCheckTest {
         assertNull(NextWordCheck.locate("Ill do ", "Ill")!!.before)
         assertNull(NextWordCheck.locate("Done. Ill do ", "Ill")!!.before)
         assertNull(NextWordCheck.locate("Ok, ill do ", "ill")!!.before)
+        assertNull(NextWordCheck.locate("Thanks\nill do ", "ill")!!.before, "a new line")
     }
 
     @Test
