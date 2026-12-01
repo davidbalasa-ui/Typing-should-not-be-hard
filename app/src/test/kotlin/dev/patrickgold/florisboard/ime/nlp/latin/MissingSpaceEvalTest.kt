@@ -135,6 +135,16 @@ class MissingSpaceEvalTest {
     }
 
     @Test
+    fun `the run-togethers taken out of en_json are split`() {
+        val stillWords = EvalKeyboard.RUN_TOGETHERS.filter { it in en }
+        assertTrue(stillWords.isEmpty(), "still in en.json: $stillWords")
+        // Those that start an everyday word (`bein` → being, `ina` → inability) are left to the completions.
+        val notOffered = EvalKeyboard.RUN_TOGETHERS
+            .filter { topCompletionFreq(it) < MissingSpaceGate.COMPETING_WORD_FREQ && decide(it) == null }
+        assertTrue(notOffered.isEmpty(), "no split offered: $notOffered")
+    }
+
+    @Test
     fun `cautious only offers`() {
         val v = assertNotNull(decide("ismade", AutoCorrectStrength.CAUTIOUS))
         assertEquals("is made", v.split.text)
