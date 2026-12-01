@@ -30,3 +30,5 @@ Neighbouring keys are those within 2.6 key-widths² (the row above and below on 
 **What changed.** `ContextualFixes.kt` (rules), `LatinLanguageProvider.suggest()` (wiring),
 `ContextualFixesTest.kt` (measurements). English only, because only English ships a bigram table and
 the vowel set is English.
+
+> Superseded in part on 2026-12-01: the real-word rule and the contraction list are replaced by a word-pair model, see [2026-12-01-real-word-slips-and-apostrophes.md](2026-12-01-real-word-slips-and-apostrophes.md).

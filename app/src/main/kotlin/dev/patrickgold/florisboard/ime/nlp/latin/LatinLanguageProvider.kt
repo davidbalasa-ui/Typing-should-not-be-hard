@@ -580,14 +580,49 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         val out = ArrayList<String>(n)
         while (out.size < n) {
             before = before.trimEnd()
-            val word = before.takeLastWhile { DictFold.isWordChar(it) || it == '\'' }
+            // A typographic apostrophe (don’t) is part of the word too, written the word list's way.
+            val word = before.takeLastWhile { DictFold.isWordChar(it) || it == '\'' || it == '’' }
             if (word.isEmpty()) break
             before = before.dropLast(word.length)
-            val folded = index.fold(word)
+            // A closing quote or a plural possessive (`‘no’`, `the dogs’`) ends the word: the apostrophe
+            // at its end is punctuation, and keeping it makes a word no table knows.
+            val bare = word.replace('’', '\'').trimEnd('\'')
+            if (bare.isEmpty()) break
+            val folded = index.fold(bare)
             if (folded.isEmpty()) break
             out.add(folded)
         }
         return out.asReversed()
+    }
+
+    /** [RealWordModel] for one word list, kept while that list is the one in use. */
+    @Volatile
+    private var realWordModelCache: Pair<Map<String, Int>, RealWordModel>? = null
+
+    private fun realWordModelFor(freq: Map<String, Int>): RealWordModel {
+        realWordModelCache?.let { (forFreq, model) -> if (forFreq === freq) return model }
+        return RealWordModel(freq).also { realWordModelCache = freq to it }
+    }
+
+    /** Whether English [typed] may be swapped for its apostrophe form [form] here. See [ContextualFixes.mayRestoreContraction]. */
+    private suspend fun englishContractionWanted(
+        typed: String,
+        form: String,
+        index: LowerIndex,
+        content: EditorContent,
+        subtype: Subtype,
+    ): Boolean {
+        val prevWord = previousWordOf(content, index)
+        val bigrams = if (prevWord != null) bigramsFor(subtype) else NgramIndex.EMPTY
+        return ContextualFixes.mayRestoreContraction(
+            bare = index.fold(typed),
+            form = index.fold(form),
+            prev = prevWord,
+            freq = index.freq,
+            model = realWordModelFor(index.freq),
+            bigramCount = { bigrams.countOf(it) },
+            continuations = { bigrams.continuationsAfter(it) },
+        )
     }
 
     /** The word right before the one being composed, folded — the context for the bigram model. */
@@ -686,6 +721,14 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         }
         return best
     }
+
+    private val contractionIndexByLang = guardedByLock { mutableMapOf<String, Pair<Map<String, Int>, SpellingSlips.ContractionIndex>>() }
+
+    private suspend fun contractionIndexFor(index: LowerIndex): SpellingSlips.ContractionIndex =
+        contractionIndexByLang.withLock { cache ->
+            cache[index.lang]?.takeIf { it.first === index.freq }?.second
+                ?: SpellingSlips.ContractionIndex(index.freq).also { cache[index.lang] = index.freq to it }
+        }
 
     /** Puts [candidate] at [position] in the strip order (clamped to the end), keeping the rest in order. */
     private fun insertAt(
@@ -792,6 +835,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                 trigramsByLang.withLock { it.clear() }
                 prefixIndexByLang.withLock { it.clear() }
                 soundIndexByLang.withLock { it.clear() }
+                contractionIndexByLang.withLock { it.clear() }
             }
         }
     }
@@ -1468,6 +1512,38 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         standaloneCapitalizationIn(word, subtype.primaryLocale.language)
 
     /**
+     * TypeBetter: [word] judged again once [next] is finished after it ([NextWordCheck]). English only, and
+     * never a word of the user's own (My words, learned words), one another keyboard language knows, or a
+     * capitalised word after another word (most likely a name). Same Auto-correct strength as Space.
+     */
+    override suspend fun nextWordFix(subtype: Subtype, before: String?, word: String, next: String): String? {
+        if (!prefs.suggestion.autoCorrect.get()) return null
+        val index = lowerIndexFor(subtype)
+        if (index.lang != ContextualFixes.LANG) return null
+        if (!isDictionaryJudgeable(word) || word.drop(1).any { it.isUpperCase() }) return null
+        if (before != null && word.first().isUpperCase()) return null
+        val folded = index.fold(word)
+        if (folded !in index.freq) return null
+        val bigrams = bigramsFor(subtype)
+        val reading = NextWordCheck.judge(
+            before = before?.let { index.fold(it) },
+            typed = folded,
+            next = index.fold(next.replace('’', '\'')),
+            freq = index.freq,
+            model = realWordModelFor(index.freq),
+            bigramCount = { bigrams.countOf(it) },
+            continuations = { bigrams.continuationsAfter(it) },
+            sqDistance = KeyProximityInfo::normSqDistance,
+            strength = prefs.correction.autoCorrectStrength.get(),
+        ) ?: return null
+        // The user's own words, checked only on a hit: the judge is cheap, these may read a database or build
+        // another language's index, and Space waits for this.
+        if (learnedSnapshotFor(subtype)?.scoreOfKey(folded)?.let { it > 0.0 } == true) return null
+        if (isInUserDictionary(word, subtype) || isWordInAnotherLanguage(word, subtype)) return null
+        return NextWordCheck.written(index.canonical[reading] ?: reading, word)
+    }
+
+    /**
      * The composing region, widened to keep an e-mail or web address in one piece (issue #318).
      *
      * The break iterator does the work it always did; [WordRun.runStart] then asks how far left the run
@@ -1678,8 +1754,9 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         // "im"→"I'm". The apostrophe-less form is often itself a dictionary word (so the generic correction
         // path below skips it), yet the apostrophe form is usually what was meant and more common. Offered at
         // the front of the strip as a tap suggestion — not auto-committed, so a genuine "ill"/"well" is never
-        // silently turned into "i'll"/"we'll". (English exception: a curated list of bare spellings nobody
-        // means, `dont`/`im`, is swapped — see [ContextualFixes.SAFE_CONTRACTIONS] and autoCommitKey below.)
+        // silently turned into "i'll"/"we'll". (English exception: swapped when the previous word makes the
+        // contraction clearly likelier — `didnt` always, `think ill` → `I'll`, never `very ill` — see
+        // [ContextualFixes.mayRestoreContraction] and autoCommitKey below.)
         //
         // French gets nothing at all out of that loop and needs the most: elisions are 4 % of everything
         // written in the language, and the word list holds 13 apostrophe entries in 68,605 words, because
@@ -1730,15 +1807,16 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             // ([ElisionEvidence.DOMINANCE]). Every other language stays tap-only, because "ill", "well" and
             // "its" are exactly as common as the contractions they would be rewritten into.
             //
-            // English is the exception for a curated list of contractions whose apostrophe-less spelling is
-            // not a word anyone means — `dont`, `doesnt`, `im` — while `ill`, `well`, `were`, `its`, `lets`,
-            // `hell`, `shell`, `wed`, `id` stay tap-only (TypeBetter, [ContextualFixes.SAFE_CONTRACTIONS]).
+            // English is the exception, decided by how likely each spelling is after the previous word:
+            // `didnt`, `youre`, `thats` are swapped anywhere, `ill`, `well`, `id`, `lets` only where the
+            // contraction is far the likelier reading (`think ill` → `I'll`, but `very ill` and a sentence that
+            // opens with `Well` stay). TypeBetter, [ContextualFixes.mayRestoreContraction].
             val autoCommitKey = forms.keys.singleOrNull()?.takeIf {
                 autoCorrectOn && (
                     (index.lang == ELISION_LANG &&
                         ElisionEvidence.mayReplace(corpus, ElisionEvidence.key(index.fold(word)), it)) ||
-                        (index.lang == ContextualFixes.LANG && index.fold(word) in ContextualFixes.SAFE_CONTRACTIONS &&
-                            !isInUserDictionary(word, subtype))
+                        (index.lang == ContextualFixes.LANG && !isInUserDictionary(word, subtype) &&
+                            englishContractionWanted(word, forms.getValue(it).second, index, content, subtype))
                     )
             }
             if (rebuilt || autoCommitKey != null) {
@@ -2376,6 +2454,59 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                     }
                 }
             }
+
+            // Two spelling slips the tap gate cannot judge (TypeBetter, [SpellingSlips]): a contraction with
+            // its apostrophe left out and one finger slip (`shpuldnt` → shouldn't), and one vowel written for
+            // another the way the word sounds (`sentance` → sentence), where the finger hit exactly the key it
+            // meant, so the taps' distance says nothing. English only, never past a fix of the user's own.
+            if (index.lang == ContextualFixes.LANG && personalFixes.isEmpty()) {
+                currentCoroutineContext().ensureActive()
+                val folded = index.fold(word)
+                val strength = prefs.correction.autoCorrectStrength.get()
+                val contractions = contractionIndexFor(index)
+                val reading = SpellingSlips.contractionSlip(
+                    typed = folded,
+                    index = contractions,
+                    sqDistance = KeyProximityInfo::normSqDistance,
+                    strength = strength,
+                    nearOtherWord = !distance1Empty && EditDistance.edits1(folded, index.alphabet)
+                        .any { it != folded && it in index.freq && it !in contractions.aliases },
+                ) ?: SpellingSlips.vowelSlip(
+                    typed = folded,
+                    freq = index.freq,
+                    strength = strength,
+                    othersWouldCommit = splitHolds || out.values.any { it.isEligibleForAutoCommit },
+                    isPrefixOfWord = hadCandidatesBefore,
+                )
+                if (reading != null) {
+                    val canonical = index.canonical[reading.word] ?: reading.word
+                    val text = if (canonical.startsWith("i'")) "I" + canonical.substring(1) else cased(canonical)
+                    // A capitalised word nothing knows, mid-sentence, is most often a name: offered only.
+                    // …and a word the keyboard has learned from the user is theirs, never swapped.
+                    val eligible = reading.autoCommit && autoCorrectOn && !(wantCapitalized && prevWord != null) &&
+                        !splitHolds && out.values.none { it.isEligibleForAutoCommit } &&
+                        learnedSnapshot?.scoreOfKey(folded)?.let { it > 0.0 } != true
+                    if (eligible || !out.containsKey(text.lowercase())) {
+                        out.remove(text.lowercase())
+                        // The typed word stays tappable, left-most (issue #150).
+                        val typed = out.remove(word.lowercase()) ?: WordSuggestionCandidate(
+                            text = word, confidence = 1.0, isEligibleForAutoCommit = false, sourceProvider = this,
+                        )
+                        insertAt(out, 0, word.lowercase(), typed)
+                        // Offered only: behind whatever Space is going to take, so that stays where it was.
+                        val swapAt = out.values.indexOfFirst { it.isEligibleForAutoCommit }
+                        insertAt(
+                            out, if (eligible || swapAt < 0) 1 else swapAt + 1, text.lowercase(),
+                            WordSuggestionCandidate(
+                                text = text,
+                                confidence = (index.freq[reading.word] ?: 0) / 255.0,
+                                isEligibleForAutoCommit = eligible,
+                                sourceProvider = this,
+                            ),
+                        )
+                    }
+                }
+            }
         }
 
         // A rare dictionary word that is one neighbouring key from a far more common word the previous word
@@ -2385,7 +2516,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         // Cheapest checks first: this runs on every keystroke, and most typed words are common.
         val realWordFolded = if (isKnown && index.lang == ContextualFixes.LANG && word.length >= 2) index.fold(word) else null
         val realWordFreq = realWordFolded?.let { index.freq[it] }
-        if (realWordFolded != null && realWordFreq != null && realWordFreq < ContextualFixes.RARE_MAX_FREQ &&
+        if (realWordFolded != null && realWordFreq != null && realWordFreq < ContextualFixes.COMMON_TYPED_FREQ &&
             isDictionaryJudgeable(word) && word.drop(1).none { it.isUpperCase() }
         ) {
             currentCoroutineContext().ensureActive()
@@ -2401,7 +2532,9 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                     typed = folded,
                     prev = prevWord,
                     freq = index.freq,
+                    model = realWordModelFor(index.freq),
                     bigramCount = { bigrams.countOf(it) },
+                    continuations = { bigrams.continuationsAfter(it) },
                     sqDistance = KeyProximityInfo::normSqDistance,
                     strength = prefs.correction.autoCorrectStrength.get(),
                 )

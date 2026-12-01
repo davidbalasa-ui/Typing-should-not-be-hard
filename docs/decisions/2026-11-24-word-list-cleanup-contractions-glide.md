@@ -26,3 +26,5 @@ and "I need swipe to type"):
 more common word through a classic slip (vowel swap, single/double consonant, vowel substitution), then
 reading the list by hand. Names and real words were left in (the review kept, for example, persson,
 micheal, focussed, benefitted, descendents). No outside word list was downloaded.
+
+> Superseded in part on 2026-12-01: the real-word rule and the contraction list are replaced by a word-pair model, see [2026-12-01-real-word-slips-and-apostrophes.md](2026-12-01-real-word-slips-and-apostrophes.md).

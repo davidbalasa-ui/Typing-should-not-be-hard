@@ -160,6 +160,31 @@ class NgramIndex private constructor(
         return total
     }
 
+    /**
+     * [totalAfter] and how many different words make it up, in one walk of the range: the two numbers a
+     * smoothed "how likely is this word after that one" needs ([RealWordModel]).
+     */
+    fun continuationsAfter(prefix: String): Continuations {
+        if (size == 0) return Continuations.NONE
+        val needle = "$prefix ".toByteArray(Charsets.UTF_8)
+        var i = lowerBound(needle)
+        var total = 0L
+        var types = 0
+        while (i < size && startsWith(i, needle)) {
+            total += counts[i]
+            types++
+            i++
+        }
+        return if (types == 0) Continuations.NONE else Continuations(total, types)
+    }
+
+    /** What the table knows about the words after one prefix: their summed count and how many there are. */
+    class Continuations(val total: Long, val types: Int) {
+        companion object {
+            val NONE = Continuations(0L, 0)
+        }
+    }
+
     /** Index of [needle], or -1. */
     private fun search(needle: ByteArray, len: Int): Int {
         var lo = 0

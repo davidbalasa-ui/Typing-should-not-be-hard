@@ -1655,7 +1655,8 @@ object DictateController {
                 recorder = RecordingController(appContext).also {
                     it.start(audioSource, pcmSink, onCaptureLost = { reason ->
                         onCaptureRouteLost(appContext, reason)
-                    }, startRequestedAt = startRequestedAt)
+                    }, startRequestedAt = startRequestedAt,
+                        keepFiles = setOfNotNull(retained?.file, inFlightAudio, carryOverAudio))
                 }
                 Log.i(
                     LATENCY_LOG_TAG,
