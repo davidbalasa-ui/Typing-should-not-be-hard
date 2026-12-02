@@ -2307,7 +2307,13 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                     strength = prefs.correction.autoCorrectStrength.get(),
                     leadFreq = index.freq[index.fold(touchCorrections.words.first())] ?: 0,
                     margin = touchCorrections.topMargin,
-                )
+                ) && run {
+                    // The word-pair table must not speak against it: no previous word, a previous word it
+                    // knows nothing after (a name), or one it has seen the lead follow. Cheapest first: the
+                    // total walks every pair that starts with the previous word.
+                    val lead = index.fold(touchCorrections.words.first())
+                    prevWord == null || bigrams.countOf("$prevWord $lead") > 0 || bigrams.totalAfter(prevWord) == 0L
+                }
             // A slip in one of the user's own words (`xyloz` for Xylos): no dictionary word is near it, so
             // nothing above can open the gate, yet the user's list says what was meant ([OwnWordSlipGate]).
             val ownSlip = if (!allowAutoCommit && !contextBacked && autoCorrectOn && !slotClaimed && personalFixes.isNotEmpty()) {
