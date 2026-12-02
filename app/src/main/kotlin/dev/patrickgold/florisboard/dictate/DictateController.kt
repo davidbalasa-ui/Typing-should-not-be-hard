@@ -1836,6 +1836,7 @@ object DictateController {
         val handedOverHistoryId = inFlightHistoryId
         val rescued = File(context.applicationContext.cacheDir, RESCUED_AUDIO_NAME)
         runCatching { audio.copyTo(rescued, overwrite = true) }.getOrElse { return }
+        val handedOverJob = transcribeJob
         cancelTranscription()
         // gate=false: this recording has already passed the silence gate once — running it again would
         // only spend the time twice, and a second opinion on the same audio is not the point here.
@@ -1843,6 +1844,8 @@ object DictateController {
             context, rescued, seconds, gate = false, forceLocal = true,
             adoptHistoryId = handedOverHistoryId,
         )
+        // Same dictation on the phone's model: a waiting second part (#39) now waits for this attempt.
+        if (handedOverJob != null) queuedSecondPart?.takeIf { it.owner === handedOverJob }?.owner = transcribeJob
     }
 
     private fun stopAndTranscribe(context: Context, forceLocal: Boolean = false) {
@@ -1925,6 +1928,10 @@ object DictateController {
         // Still no room: transcribe the two parts one after the other, in the order they were spoken. The
         // second waits for the first to finish (see [settleQueuedSecondPart]).
         val firstSeconds = carryOverSeconds.coerceIn(0L, recordedSeconds)
+        // One waiting at a time: an older one still waiting (its first part's engine ignored a cancel) is
+        // offered as an interrupted recording rather than written over.
+        queuedSecondPart?.let { parkSecondPart(context, it) }
+        // No owner yet: the transcription started next claims it (see [transcribe]).
         queuedSecondPart = QueuedPart(audioFile, (recordedSeconds - firstSeconds).coerceAtLeast(0L), forceLocal)
         transcribe(context, first, firstSeconds, forceLocal = forceLocal, latencyTrace = latencyTrace)
     }
@@ -1933,7 +1940,14 @@ object DictateController {
      * The second part of a continued dictation that could not be joined to the first (#39), waiting for the
      * first part's transcription to end. Null unless a continuation fell back to two transcriptions.
      */
-    private class QueuedPart(val file: File, val seconds: Long, val forceLocal: Boolean)
+    private class QueuedPart(val file: File, val seconds: Long, val forceLocal: Boolean) {
+        /**
+         * The transcription carrying the first part. Only it settles this part, so a later, unrelated
+         * dictation can never pick it up. Handed on when the same dictation moves to another attempt (a
+         * fallback provider, or the phone's own model).
+         */
+        var owner: Job? = null
+    }
 
     private var queuedSecondPart: QueuedPart? = null
 
@@ -1945,20 +1959,46 @@ object DictateController {
      */
     private fun settleQueuedSecondPart(
         context: Context,
+        owner: Job?,
         firstSucceeded: Boolean,
         recordFailed: suspend (File, Long) -> Unit,
     ) {
         val next = queuedSecondPart ?: return
+        if (next.owner !== owner) return
         queuedSecondPart = null
         if (!next.file.exists() || next.file.length() == 0L) return
-        if (firstSucceeded) {
+        // Transcribed only when nothing else has started meanwhile, so it is written right after its first part.
+        if (firstSucceeded && (transcribeJob == null || transcribeJob === owner)) {
             transcribe(context, next.file, next.seconds, forceLocal = next.forceLocal)
         } else {
-            scope.launch {
-                recordFailed(next.file, next.seconds)
-                if (next.file.exists()) next.file.delete()
-            }
+            parkSecondPart(context, next, recordFailed)
         }
+    }
+
+    /**
+     * Keeps a second part that cannot be transcribed now (#39). It is moved (a rename, which needs no room)
+     * into the interrupted-recording slot and offered with the usual "send it?" chip the next time the
+     * keyboard opens. If that slot is taken, it goes to History with its audio when History can hold it,
+     * and is otherwise left in place rather than deleted.
+     */
+    private fun parkSecondPart(
+        context: Context,
+        part: QueuedPart,
+        recordFailed: (suspend (File, Long) -> Unit)? = null,
+    ) {
+        if (queuedSecondPart === part) queuedSecondPart = null
+        if (!part.file.exists() || part.file.length() == 0L) return
+        val slot = interruptedAudioFile(context)
+        if (!slot.exists() && runCatching { part.file.renameTo(slot) }.getOrDefault(false)) {
+            scope.launch {
+                prefs.dictate.interruptedAudioSeconds.set(part.seconds)
+                prefs.dictate.interruptedAudioLive.set(false)
+                prefs.dictate.interruptedAudioPending.set(true)
+            }
+            return
+        }
+        if (recordFailed == null) return
+        scope.launch { recordFailed(part.file, part.seconds) }
     }
 
     /** Elapsed recorded seconds of a [UiState.Recording] (running + accumulated), else 0. */
@@ -2084,7 +2124,7 @@ object DictateController {
                 if (audioFile.exists()) audioFile.delete()
             }
             // A continued dictation's second part (#39) cannot go anywhere this one could not.
-            settleQueuedSecondPart(appContext, firstSucceeded = false, recordFailed = recordSecondPartFailed)
+            settleQueuedSecondPart(appContext, owner = null, firstSucceeded = false, recordFailed = recordSecondPartFailed)
         }
 
         if (apiKey.isBlank() && requiresKey(account)) {
@@ -2504,6 +2544,8 @@ object DictateController {
                     adoptHistoryId = pendingHistoryId, latencyTrace = latencyTrace, handedOver = handedOver,
                     fallbackAccount = h.account,
                 )
+                // Same dictation, new attempt: a waiting second part (#39) now waits for that one.
+                queuedSecondPart?.takeIf { it.owner === coroutineContext[Job] }?.owner = transcribeJob
             } catch (e: DictateApiException) {
                 outcome = "apiError"
                 // Diagnostics (#447): which failure it was. Provider error text never carries the transcript.
@@ -2587,17 +2629,18 @@ object DictateController {
                 }
                 logLatency(latencyTrace, "terminal:$outcome")
                 // A continued dictation that had to be sent in two parts (#39): the second goes once the
-                // first has ended, unless something newer (a fallback, a hand-over to the phone) has taken
-                // this dictation on, in which case that attempt settles it when it ends.
-                if (transcribeJob == null || transcribeJob === coroutineContext[Job]) {
-                    settleQueuedSecondPart(
-                        appContext,
-                        firstSucceeded = outcome == "success" || outcome == "noSpeech",
-                        recordFailed = recordSecondPartFailed,
-                    )
-                }
+                // first has ended. Only the attempt that owns it settles it; a fallback or a hand-over to the
+                // phone passes ownership on, so that attempt settles it when it ends.
+                settleQueuedSecondPart(
+                    appContext,
+                    owner = coroutineContext[Job],
+                    firstSucceeded = outcome == "success" || outcome == "noSpeech" || outcome == "promptEcho",
+                    recordFailed = recordSecondPartFailed,
+                )
             }
         }
+        // A second part queued just before this call (#39) belongs to this transcription.
+        queuedSecondPart?.takeIf { it.owner == null }?.owner = transcribeJob
         // The early decoder ends with this job however it ends, including a cancel before the job ever ran
         // (which skips its body and so the finish/cancel inside it).
         val launched = transcribeJob
@@ -2778,10 +2821,18 @@ object DictateController {
                 discardRetainedAudio()
                 return
             }
-            if (!edited) inField = lead + written
+            // The keyboard's field would not let the preview be swapped for the finished text (#39): the
+            // preview stays as it was rather than doubling, and the finished text is put where it can be had.
+            if (!landed && outputTarget != OutputTarget.OVERLAY && outputText.isNotEmpty()) {
+                copyToSystemClipboard(appContext, outputText)
+                Toast.makeText(appContext, R.string.typebetter__final_text_not_replaced, Toast.LENGTH_LONG).show()
+            }
+            if (!edited && landed) inField = lead + written
             // Not after an edit at the last moment: the user is in the middle of the text, and auto-enter
             // would send it.
-            if (prefs.dictate.autoEnter.get() && outputText.isNotEmpty() && !edited) outSink.performEnter()
+            if (prefs.dictate.autoEnter.get() && outputText.isNotEmpty() && !edited && queuedSecondPart == null) {
+                outSink.performEnter()
+            }
         } else {
             // Safety net (#214): for the floating button, optionally copy every dictation to the system
             // clipboard so nothing is lost if the accessibility insert is silently swallowed (the known
@@ -3758,7 +3809,8 @@ object DictateController {
         }
         // No auto-enter on an empty result (e.g. silence): don't fire a stray newline into the field (#124),
         // and none when nothing landed either (#278) — an Enter on a swallowed insert sends an empty message.
-        if (committed && prefs.dictate.autoEnter.get()) {
+        // Not while the second part of this dictation is still to come (#39): Enter would send half of it.
+        if (committed && prefs.dictate.autoEnter.get() && queuedSecondPart == null) {
             sink.performEnter()
         }
         return committed

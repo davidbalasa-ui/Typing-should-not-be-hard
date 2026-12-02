@@ -442,6 +442,9 @@ class RecordingController(private val context: Context) {
             val bytes = pcmBytes
             val file = outputFile
             try {
+                // Bytes a failed write left past the last whole frame are not audio (#39): cut them off, so
+                // the file is exactly header + data and can be extended later.
+                runCatching { out.setLength(WAV_HEADER_SIZE.toLong() + bytes) }
                 out.seek(0)
                 out.write(wavHeader(bytes))
                 out.close()

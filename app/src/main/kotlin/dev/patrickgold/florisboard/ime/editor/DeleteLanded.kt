@@ -25,27 +25,23 @@ object DeleteLanded {
     enum class Verdict { LANDED, NOT_LANDED, UNKNOWN }
 
     /**
-     * [before] and [after] are what the editor returned when asked for the [asked] characters before the
-     * cursor, before and after deleting [deleteBefore] of them; null when it could not be asked.
+     * [before] and [after] are what the editor returned when asked for the same number of characters before
+     * the cursor, before and after deleting [deleteBefore] of them; null when it could not be asked.
      */
-    fun verdict(before: String?, after: String?, deleteBefore: Int, asked: Int): Verdict {
+    fun verdict(before: String?, after: String?, deleteBefore: Int): Verdict {
         if (before == null || after == null) return Verdict.UNKNOWN
         // Nothing there to delete: nothing can be left behind to duplicate.
         if (deleteBefore <= 0 || before.isEmpty()) return Verdict.LANDED
         val expected = before.dropLast(deleteBefore)
-        // The window reached the start of the field, so lengths alone tell the two apart.
-        val sawWholeField = before.length < asked
-        if (sawWholeField) {
-            return when (after) {
-                expected -> Verdict.LANDED
-                before -> Verdict.NOT_LANDED
-                else -> Verdict.UNKNOWN
-            }
-        }
-        // A longer field: the window after a delete shows earlier text at its start, so only its end can be
-        // compared. Text that repeats itself (`hahaha…`) can look the same either way; that stays unknown.
+        // An editor may answer with less than was asked, so a short answer does not prove the field's start
+        // was seen. Text that repeats itself (`hahaha…`, `aaaa`) can look the same deleted or not, so only an
+        // unchanged window that could not also be the deleted one counts as not landed; that stays unknown.
         val looksUnchanged = after == before
+        // After a delete the window may start earlier in the field, so only its end can be compared.
         val looksDeleted = after.endsWith(expected)
+        if (expected.isEmpty()) {
+            return if (after.isEmpty()) Verdict.LANDED else if (looksUnchanged) Verdict.NOT_LANDED else Verdict.UNKNOWN
+        }
         return when {
             looksUnchanged && !looksDeleted -> Verdict.NOT_LANDED
             looksDeleted && !looksUnchanged -> Verdict.LANDED
