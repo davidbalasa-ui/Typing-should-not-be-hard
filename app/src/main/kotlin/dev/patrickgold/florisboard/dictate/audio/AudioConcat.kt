@@ -70,6 +70,55 @@ object AudioConcat {
         return output.exists() && output.length() > AudioWav.HEADER_SIZE
     }
 
+    /**
+     * Appends [segment]'s PCM onto the end of [target] in place and patches [target]'s header, returning
+     * true on success (issue #39). This is the low-storage fallback for [concat]: a fresh merged file needs
+     * room for both parts at once, while this needs room only for the part being added. On any failure
+     * [target] is cut back to exactly what it was, header untouched (the header is only rewritten once all
+     * of the new audio is on disk), so the first part of the dictation is never damaged. [segment] is
+     * never changed. Only a WAV whose `data` chunk runs to the end of the file can be extended this way,
+     * which is what [RecordingController] writes; anything else returns false untouched.
+     */
+    fun appendInPlace(target: File, segment: File): Boolean {
+        if (!target.exists() || !segment.exists()) return false
+        var originalLength = -1L
+        try {
+            RandomAccessFile(target, "rw").use { out ->
+                val head = parseWav(out) ?: return false
+                val length = out.length()
+                if (head.dataOffset + head.dataLength != length) return false
+                // A canonical header is 44 bytes with the data right after it. Rewrite only that layout, so a
+                // header with extra chunks is never overwritten into one that points at the wrong bytes.
+                if (head.dataOffset != AudioWav.HEADER_SIZE.toLong()) return false
+                val added = RandomAccessFile(segment, "r").use { input ->
+                    val tail = parseWav(input) ?: return false
+                    if (!tail.fmt.sameAs(head.fmt)) return false
+                    originalLength = length
+                    out.seek(length)
+                    input.seek(tail.dataOffset)
+                    copy(input, out, tail.dataLength)
+                }
+                if (added <= 0L) {
+                    out.setLength(length)
+                    return false
+                }
+                out.seek(0)
+                out.write(
+                    AudioWav.header(head.fmt.sampleRate, head.fmt.channels, head.fmt.bitsPerSample, head.dataLength + added),
+                )
+            }
+        } catch (_: Throwable) {
+            if (originalLength >= 0L) {
+                runCatching { RandomAccessFile(target, "rw").use { it.setLength(originalLength) } }
+            }
+            return false
+        }
+        return true
+    }
+
+    private fun WavFmt.sameAs(other: WavFmt): Boolean =
+        sampleRate == other.sampleRate && channels == other.channels && bitsPerSample == other.bitsPerSample
+
     private class ParsedWav(val fmt: WavFmt, val dataOffset: Long, val dataLength: Long)
 
     /** Parses a PCM WAV's `fmt `/`data` chunks, or returns null if [input] is not a usable WAV. */

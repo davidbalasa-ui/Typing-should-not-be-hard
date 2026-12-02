@@ -194,8 +194,7 @@ class ImeDictationSink(context: Context) : DictationSink {
         val shown = if (surface == PreviewSurface.AppFresh) "" else prevText
         if (shown == finalText) return true
         val cp = shown.commonPrefixWith(finalText).length
-        editorInstance.replaceTextBeforeCursor(shown.length - cp, finalText.substring(cp))
-        return true
+        return editorInstance.replaceTextBeforeCursor(shown.length - cp, finalText.substring(cp))
     }
 
     override fun clearDictationPreview(prevText: String) {

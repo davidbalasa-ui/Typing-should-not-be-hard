@@ -1201,7 +1201,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         TouchTrace.reset() // the word is gone, and with it its tap evidence (issue #242)
         editorInstance.autoSpace.setInactive()
         editorInstance.phantomSpace.setInactive()
-        editorInstance.replaceTextBeforeCursor(token.length, inserted)
+        // Not written (#39): the boundary is then typed as usual and nothing is armed to undo.
+        if (!editorInstance.replaceTextBeforeCursor(token.length, inserted)) return false
         pendingExpansion = SnippetExpansion(inserted = inserted, replaced = replaced)
         return true
     }
@@ -1245,10 +1246,11 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         lastWordCorrection = null
         if (cursorMovedSinceKeep()) return false
         val boundary = boundaryAfter(correction) ?: return false
-        editorInstance.replaceTextBeforeCursor(
-            correction.inserted.length + boundary.length,
-            correction.replaced + boundary,
-        )
+        if (!editorInstance.replaceTextBeforeCursor(
+                correction.inserted.length + boundary.length,
+                correction.replaced + boundary,
+            )
+        ) return false
         // The restored word is the user's own spelling again; nothing about the taps that produced it
         // still describes what is in the editor (issue #242).
         TouchTrace.reset()
@@ -1306,7 +1308,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val before = editorInstance.textBeforeCursorFromEditor(word.length + 1) ?: return false
         if (!before.endsWith(word)) return false
         if (before.length > word.length && before.first().isLetterOrDigit()) return false
-        editorInstance.replaceTextBeforeCursor(word.length, "")
+        if (!editorInstance.replaceTextBeforeCursor(word.length, "")) return false
         TouchTrace.reset()
         lastTypedWord = null
         return true
@@ -1322,8 +1324,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // longer than that would never match in full. Deleting past the cache is fine, that goes to the
         // editor itself.
         if (!content.textBeforeSelection.endsWith(expansion.inserted.takeLast(TAIL_MATCH_LENGTH))) return false
-        editorInstance.replaceTextBeforeCursor(expansion.inserted.length, expansion.replaced)
-        return true
+        return editorInstance.replaceTextBeforeCursor(expansion.inserted.length, expansion.replaced)
     }
 
     private fun revertPreviouslyAcceptedCandidate() {
@@ -1644,7 +1645,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // The editor has to still end in the word that was read before the boundary; if anything moved
         // in between, the safe thing is to leave the text exactly as the user left it.
         if (!editorInstance.activeContent.textBeforeSelection.endsWith(word)) return
-        editorInstance.replaceTextBeforeCursor(word.length, capitalized)
+        if (!editorInstance.replaceTextBeforeCursor(word.length, capitalized)) return
         pendingAutoCorrection = AutoCorrection(inserted = capitalized, replaced = word)
         lastWordCorrection = pendingAutoCorrection
     }
@@ -1724,7 +1725,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val inserted = "$fixed ${at.next}"
         editorInstance.autoSpace.setInactive()
         editorInstance.phantomSpace.setInactive()
-        editorInstance.replaceTextBeforeCursor(at.length, "$inserted ")
+        // Checked (#39): an editor that ignores the delete would otherwise get the fix written after the
+        // words it was meant to replace, and an undo armed for text that is not there.
+        if (!editorInstance.replaceTextBeforeCursor(at.length, "$inserted ")) return
         // The new word moved with the fix (`Ill` → I'll is one longer), so it can still be judged next Space.
         if (wordLeftAsTyped != null) wordLeftAsTypedEnd += fixed.length - anchor.length
         pendingAutoCorrection = AutoCorrection(

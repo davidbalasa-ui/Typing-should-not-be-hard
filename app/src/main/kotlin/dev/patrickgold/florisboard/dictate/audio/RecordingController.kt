@@ -57,6 +57,16 @@ class RecordingController(private val context: Context) {
     @Volatile private var pcmBytes = 0L
     /** Frames the WAV refused (a full disk), for [lostReason]. */
     @Volatile private var writeFailures = 0
+    /** Bytes of speech the WAV refused over the whole recording, across segment cuts (#39). */
+    @Volatile private var unsavedBytes = 0L
+
+    /**
+     * How much of this recording, in milliseconds, could not be written to its file (a full disk, #39). The
+     * live transcriber still hears it, but the file the dictation is transcribed from does not hold it, so
+     * the owner warns while recording and again at the stop: words spoken then may be missing. Counts the
+     * whole recording, segment cuts included; reset only by [start].
+     */
+    val unsavedMs: Long get() = unsavedBytes * 1000L / (SAMPLE_RATE * 2)
 
     /**
      * Why the last [stop] returned no file, or null when it returned one. Shown to the user as a short code
@@ -134,6 +144,7 @@ class RecordingController(private val context: Context) {
         outputFile = file
         pcmBytes = 0
         writeFailures = 0
+        unsavedBytes = 0
         lostReason = null
         capturedSamples = 0
         peak = 0
@@ -196,9 +207,17 @@ class RecordingController(private val context: Context) {
                     synchronized(fileLock) {
                         // Counted only once written: the header is built from this, and a frame lost to a
                         // full disk would otherwise be announced as data the file does not contain.
-                        runCatching { raf?.write(buf, 0, n) }
-                            .onSuccess { pcmBytes += n }
-                            .onFailure { writeFailures++ }
+                        val out = raf
+                        runCatching { out?.write(buf, 0, n) }
+                            .onSuccess { if (out != null) { pcmBytes += n } else { unsavedBytes += n } }
+                            .onFailure {
+                                writeFailures++
+                                unsavedBytes += n
+                                // A write that fails part-way has still moved the file pointer. Put it back
+                                // after the last whole frame, or the next frame that fits lands an odd number
+                                // of bytes off and every sample after it plays as noise (#39).
+                                runCatching { out?.seek(WAV_HEADER_SIZE.toLong() + pcmBytes) }
+                            }
                         capturedSamples += n / 2
                     }
                     val framePeak = framePeak(buf, n)
@@ -423,6 +442,9 @@ class RecordingController(private val context: Context) {
             val bytes = pcmBytes
             val file = outputFile
             try {
+                // Bytes a failed write left past the last whole frame are not audio (#39): cut them off, so
+                // the file is exactly header + data and can be extended later.
+                runCatching { out.setLength(WAV_HEADER_SIZE.toLong() + bytes) }
                 out.seek(0)
                 out.write(wavHeader(bytes))
                 out.close()

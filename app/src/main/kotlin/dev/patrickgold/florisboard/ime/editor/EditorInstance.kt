@@ -226,6 +226,11 @@ internal fun materializedSpaceSurvives(next: String, symbolsFollowingPhantomSpac
 class EditorInstance(context: Context) : AbstractEditorInstance(context) {
     companion object {
         private const val SPACE = " "
+        /** Characters read beyond a delete to check it landed (#39), so the field's start is usually in view. */
+        private const val DELETE_CHECK_EXTRA_CHARS = 64
+        /** How often, and how far apart, a delete the editor had not shown yet is looked for again (#39). */
+        private const val DELETE_LATE_CHECKS = 4
+        private const val DELETE_LATE_CHECK_MS = 50L
     }
 
     private val prefs by FlorisPreferenceStore
@@ -518,7 +523,8 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
             isPhantomSpaceActive -> super.commitText("$SPACE$text")
             // No `deletePreviousSpace` on this path, so the removal and the commit are batched into one
             // edit by hand — an emoji or a symbol behind an accepted candidate must not flash a space.
-            isDropMaterializedSpace -> replaceTextBeforeCursor(1, text)
+            // If the space could not be taken back, the text still goes in: the character typed is not lost.
+            isDropMaterializedSpace -> replaceTextBeforeCursor(1, text) || super.commitText(text)
             else -> super.commitText(text)
         }
     }
@@ -540,16 +546,71 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
      *    instead of flashing character-by-character;
      *  - a typed snippet trigger (issue #283), so the shortcut turns into its text without the composing
      *    region and the auto-space logic ever seeing a half-written word.
+     *
+     * Returns false when nothing could be written now (#39): no connection, or an editor that did not show
+     * the delete. In the second case the text may still be written shortly after, once the delete shows up
+     * and the text before the cursor is exactly what it left; a caller must not arm anything that assumes
+     * the replacement happened.
      */
     fun replaceTextBeforeCursor(deleteBefore: Int, text: String): Boolean {
         val ic = currentInputConnection() ?: return false
         ic.beginBatchEdit()
         ic.finishComposingText()
-        if (deleteBefore > 0) ic.deleteSurroundingText(deleteBefore, 0)
+        if (deleteBefore > 0) {
+            // The delete is checked before the new text is written (#39). An editor may accept the request
+            // and ignore it, and writing on regardless left the old text in place with the new text after
+            // it: a duplicate. The editor answers questions in order, after the edits sent ahead of them.
+            val asked = deleteBefore + DELETE_CHECK_EXTRA_CHARS
+            val canAsk = !activeInfo.isRawInputEditor
+            fun readBefore(): String? = if (canAsk) ic.getTextBeforeCursor(asked, 0)?.toString() else null
+            val before = readBefore()
+            ic.deleteSurroundingText(deleteBefore, 0)
+            if (DeleteLanded.verdict(before, readBefore(), deleteBefore) == DeleteLanded.Verdict.NOT_LANDED) {
+                // Some editors (Compose fields among them) apply a batch only when it ends, so close it and
+                // look again. Still not there: the new text is held back rather than doubled, and written
+                // once the delete shows up after all, so a late editor loses nothing either.
+                ic.endBatchEdit()
+                updateLastCommitPosition()
+                if (DeleteLanded.verdict(before, readBefore(), deleteBefore) != DeleteLanded.Verdict.NOT_LANDED) {
+                    if (text.isNotEmpty()) ic.commitText(text, 1)
+                    updateLastCommitPosition()
+                    return true
+                }
+                if (text.isNotEmpty() && before != null) writeWhenDeleteLands(ic, before, deleteBefore, asked, text)
+                return false
+            }
+        }
         if (text.isNotEmpty()) ic.commitText(text, 1)
         ic.endBatchEdit()
         updateLastCommitPosition()
         return true
+    }
+
+    /**
+     * The late half of [replaceTextBeforeCursor] (#39): an editor that had not yet shown the delete is asked
+     * again a little later, and [text] is written only once the text before the cursor is exactly what the
+     * delete leaves. If the user has typed meanwhile, or the delete never happens, nothing is written.
+     */
+    private fun writeWhenDeleteLands(
+        ic: android.view.inputmethod.InputConnection,
+        before: String, deleteBefore: Int, asked: Int, text: String) {
+        val expected = before.dropLast(deleteBefore)
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var tries = 0
+        lateinit var check: Runnable
+        check = Runnable {
+            if (currentInputConnection() !== ic) return@Runnable
+            val now = ic.getTextBeforeCursor(asked, 0)?.toString() ?: return@Runnable
+            if (now == before) {
+                if (++tries < DELETE_LATE_CHECKS) handler.postDelayed(check, DELETE_LATE_CHECK_MS)
+                return@Runnable
+            }
+            if (now.endsWith(expected) && (expected.isNotEmpty() || now.isEmpty())) {
+                ic.commitText(text, 1)
+                updateLastCommitPosition()
+            }
+        }
+        handler.postDelayed(check, DELETE_LATE_CHECK_MS)
     }
 
     /**
