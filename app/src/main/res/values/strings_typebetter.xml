@@ -337,4 +337,6 @@
     <string name="typebetter__quick_add_taken">Already fixes another word, left as it is: {fixes}. Change it in the list below.</string>
     <string name="typebetter__quick_add_word_exists">{word} is already in My words.</string>
     <string name="typebetter__recording_lost" comment="Error after a stop when a dictation of a few seconds or more was recorded but its audio was lost. %1$s is a short code like R6 that says why, for the user to report.">The recording was lost – please try again. (Code %1$s)</string>
+    <string name="typebetter__storage_full_while_recording" comment="Shown once while dictating, as soon as the phone runs out of storage and the recording stops being saved (#39).">Your phone is out of storage, so this recording is no longer being saved. Stop now to keep what you said so far, then free up some space.</string>
+    <string name="typebetter__storage_full_words_missing" comment="Shown after a stop when part of the recording could not be saved because storage ran out (#39). %1$d is a number of seconds.">Storage ran out while you spoke: about %1$d s of this recording could not be saved, so some words may be missing. Free up some space before your next dictation.</string>
 </resources>

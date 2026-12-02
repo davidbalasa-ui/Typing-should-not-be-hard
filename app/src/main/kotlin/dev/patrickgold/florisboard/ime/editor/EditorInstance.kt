@@ -226,6 +226,8 @@ internal fun materializedSpaceSurvives(next: String, symbolsFollowingPhantomSpac
 class EditorInstance(context: Context) : AbstractEditorInstance(context) {
     companion object {
         private const val SPACE = " "
+        /** Characters read beyond a delete to check it landed (#39), so the field's start is usually in view. */
+        private const val DELETE_CHECK_EXTRA_CHARS = 64
     }
 
     private val prefs by FlorisPreferenceStore
@@ -518,7 +520,8 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
             isPhantomSpaceActive -> super.commitText("$SPACE$text")
             // No `deletePreviousSpace` on this path, so the removal and the commit are batched into one
             // edit by hand — an emoji or a symbol behind an accepted candidate must not flash a space.
-            isDropMaterializedSpace -> replaceTextBeforeCursor(1, text)
+            // If the space could not be taken back, the text still goes in: the character typed is not lost.
+            isDropMaterializedSpace -> replaceTextBeforeCursor(1, text) || super.commitText(text)
             else -> super.commitText(text)
         }
     }
@@ -545,7 +548,30 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
         val ic = currentInputConnection() ?: return false
         ic.beginBatchEdit()
         ic.finishComposingText()
-        if (deleteBefore > 0) ic.deleteSurroundingText(deleteBefore, 0)
+        if (deleteBefore > 0) {
+            // The delete is checked before the new text is written (#39). An editor may accept the request
+            // and ignore it, and writing on regardless left the old text in place with the new text after
+            // it: a duplicate. The editor answers questions in order, after the edits sent ahead of them.
+            val asked = deleteBefore + DELETE_CHECK_EXTRA_CHARS
+            val canAsk = !activeInfo.isRawInputEditor
+            fun readBefore(): String? = if (canAsk) ic.getTextBeforeCursor(asked, 0)?.toString() else null
+            val before = readBefore()
+            val accepted = ic.deleteSurroundingText(deleteBefore, 0)
+            var verdict = DeleteLanded.verdict(before, readBefore(), deleteBefore, asked)
+            if (!accepted && verdict != DeleteLanded.Verdict.LANDED) verdict = DeleteLanded.Verdict.NOT_LANDED
+            if (verdict == DeleteLanded.Verdict.NOT_LANDED) {
+                // Some editors apply a batch only when it ends: close it and look again before giving up.
+                ic.endBatchEdit()
+                verdict = DeleteLanded.verdict(before, readBefore(), deleteBefore, asked)
+                if (verdict == DeleteLanded.Verdict.NOT_LANDED) {
+                    updateLastCommitPosition()
+                    return false
+                }
+                if (text.isNotEmpty()) ic.commitText(text, 1)
+                updateLastCommitPosition()
+                return true
+            }
+        }
         if (text.isNotEmpty()) ic.commitText(text, 1)
         ic.endBatchEdit()
         updateLastCommitPosition()
