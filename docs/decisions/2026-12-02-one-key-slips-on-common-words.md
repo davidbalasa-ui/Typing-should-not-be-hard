@@ -17,11 +17,12 @@ At Balanced and Aggressive, for English, the taps' top dictionary reading is als
 - it costs at most 1.35 (one whole key off, sideways or straight up/down, nothing further);
 - it is one of the most common words (frequency 240+ on the 128..255 scale);
 - it is at least 2.0 ahead of the next reading (so `abd` → and/abs and `fot` → for/got stay offers);
-- the word is not in capitals (an acronym) and not capitalised after another word (most likely a name);
+- the word is not in capitals (an acronym), and a capitalised word only counts when it starts a sentence
+  (text before is empty or ends in . ! ? or a new line); after a word, comma, colon or bracket it is a name;
 - none of the user's own words is one edit away (those keep their own rules; the evidence is about the
   dictionary word only, as with the previous-word rule);
 - the word-pair table does not speak against it: no previous word, a previous word it knows nothing
-  after (a name), or one it has seen the lead follow.
+  after (a name, and only when the table loaded), or one it has seen the lead follow.
 
 Cautious is unchanged.
 

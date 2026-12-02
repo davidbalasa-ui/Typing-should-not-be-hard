@@ -2299,8 +2299,13 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             // comma or a name). Measured on English only, in `ClearLeadEvalTest`. Like [contextBacked] the
             // evidence is about the dictionary lead alone, so never past a fix of the user's own; a word in
             // capitals or a capitalised word after another word (an acronym or a name) is only offered.
+            // A capital letter is the sentence's own only when the text before is empty or ends a sentence:
+            // after a comma, colon or bracket the previous word is unknown too, yet `Tge` there is a name.
+            val capitalStartsSentence = !wantCapitalized || content.textBeforeSelection
+                .removeSuffix(content.composingText).trimEnd(' ', '\t')
+                .let { it.isEmpty() || it.last() in ".!?\n" }
             val clearLead = !allowAutoCommit && !contextBacked && autoCorrectOn && !slotClaimed && !splitHolds &&
-                topTouchCost != null && index.lang == ContextualFixes.LANG && !shoutedOrName &&
+                topTouchCost != null && index.lang == ContextualFixes.LANG && !shoutedOrName && capitalStartsSentence &&
                 personalFixes.isEmpty() && touchCorrections != null && touchCorrections.words.isNotEmpty() &&
                 AutoCommitGate.allowsClearLead(
                     totalCost = topTouchCost,
@@ -2312,7 +2317,8 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                     // knows nothing after (a name), or one it has seen the lead follow. Cheapest first: the
                     // total walks every pair that starts with the previous word.
                     val lead = index.fold(touchCorrections.words.first())
-                    prevWord == null || bigrams.countOf("$prevWord $lead") > 0 || bigrams.totalAfter(prevWord) == 0L
+                    prevWord == null || bigrams.countOf("$prevWord $lead") > 0 ||
+                        (!bigrams.isEmpty && bigrams.totalAfter(prevWord) == 0L)
                 }
             // A slip in one of the user's own words (`xyloz` for Xylos): no dictionary word is near it, so
             // nothing above can open the gate, yet the user's list says what was meant ([OwnWordSlipGate]).
