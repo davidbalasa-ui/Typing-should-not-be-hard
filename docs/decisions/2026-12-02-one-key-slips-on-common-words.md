@@ -12,12 +12,14 @@ message, after a comma, or after a name or other word the pair table does not kn
 
 ## Decision (`AutoCommitGate.allowsClearLead`)
 
-At Balanced and Aggressive, the taps' top reading is also swapped in when all of these hold:
+At Balanced and Aggressive, for English, the taps' top dictionary reading is also swapped in when all of these hold:
 
 - it costs at most 1.35 (one whole key off, sideways or straight up/down, nothing further);
 - it is one of the most common words (frequency 240+ on the 128..255 scale);
 - it is at least 2.0 ahead of the next reading (so `abd` → and/abs and `fot` → for/got stay offers);
-- the word is not capitalised after another word (most likely a name).
+- the word is not in capitals (an acronym) and not capitalised after another word (most likely a name);
+- none of the user's own words is one edit away (those keep their own rules; the evidence is about the
+  dictionary word only, as with the previous-word rule).
 
 Cautious is unchanged.
 

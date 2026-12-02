@@ -2270,18 +2270,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                 // because the typo prefixed some dictionary word — while a bare "a correction exists" rule
                 // would rewrite 30 % of correctly typed names.
                 topTouchCost != null ->
-                    AutoCommitGate.allows(topTouchCost, word.length, prefs.correction.autoCorrectStrength.get()) ||
-                        // One whole key off a very common word with nothing close behind (`tbe` → `the`),
-                        // which the per-tap budget refuses on short words. A capitalised word after another
-                        // word is most likely a name: left to the budget alone.
-                        (!(wantCapitalized && prevWord != null) && touchCorrections != null &&
-                            touchCorrections.words.isNotEmpty() &&
-                            AutoCommitGate.allowsClearLead(
-                                totalCost = topTouchCost,
-                                strength = prefs.correction.autoCorrectStrength.get(),
-                                leadFreq = index.freq[index.fold(touchCorrections.words.first())] ?: 0,
-                                margin = touchCorrections.topMargin,
-                            ))
+                    AutoCommitGate.allows(topTouchCost, word.length, prefs.correction.autoCorrectStrength.get())
                 // A dropped or doubled letter: the beam cannot see it and the taps say nothing either way,
                 // so keep the conservative classic rule.
                 touchCorrections != null -> !hadCandidatesBefore || shadow.autoCommit
@@ -2305,6 +2294,20 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                         margin = touchCorrections.topMargin,
                     )
                 }
+            // One whole key off a very common word with nothing close behind (`tbe` → `the`), which the per-tap
+            // budget refuses on short words and no previous word vouches for (start of a message, after a
+            // comma or a name). Measured on English only, in `ClearLeadEvalTest`. Like [contextBacked] the
+            // evidence is about the dictionary lead alone, so never past a fix of the user's own; a word in
+            // capitals or a capitalised word after another word (an acronym or a name) is only offered.
+            val clearLead = !allowAutoCommit && !contextBacked && autoCorrectOn && !slotClaimed && !splitHolds &&
+                topTouchCost != null && index.lang == ContextualFixes.LANG && !shoutedOrName &&
+                personalFixes.isEmpty() && touchCorrections != null && touchCorrections.words.isNotEmpty() &&
+                AutoCommitGate.allowsClearLead(
+                    totalCost = topTouchCost,
+                    strength = prefs.correction.autoCorrectStrength.get(),
+                    leadFreq = index.freq[index.fold(touchCorrections.words.first())] ?: 0,
+                    margin = touchCorrections.topMargin,
+                )
             // A slip in one of the user's own words (`xyloz` for Xylos): no dictionary word is near it, so
             // nothing above can open the gate, yet the user's list says what was meant ([OwnWordSlipGate]).
             val ownSlip = if (!allowAutoCommit && !contextBacked && autoCorrectOn && !slotClaimed && personalFixes.isNotEmpty()) {
@@ -2328,7 +2331,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             // precisely because it looks deliberate, never appears in the strip at all, so there is nothing
             // to long-press to teach it (issue #241).
             if (ownSlip != null ||
-                corrections.isNotEmpty() && (allowAutoCommit || contextBacked || !hadCandidatesBefore || shadow.offerFirst)
+                corrections.isNotEmpty() && (allowAutoCommit || contextBacked || clearLead || !hadCandidatesBefore || shadow.offerFirst)
             ) {
                 out.putIfAbsent(
                     word.lowercase(),
@@ -2372,7 +2375,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                         confidence = freq / 255.0,
                         // Only when nothing of the user's own already took the auto-commit slot: two bold
                         // candidates would be a lie about which one space is going to take.
-                        isEligibleForAutoCommit = (allowAutoCommit || contextBacked) && correction == lead &&
+                        isEligibleForAutoCommit = (allowAutoCommit || contextBacked || clearLead) && correction == lead &&
                             personalFixes.isEmpty() && freq >= AUTOCORRECT_MIN_FREQ,
                         sourceProvider = this,
                     ),
