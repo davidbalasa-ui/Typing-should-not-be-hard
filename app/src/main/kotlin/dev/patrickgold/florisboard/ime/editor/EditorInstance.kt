@@ -546,6 +546,11 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
      *    instead of flashing character-by-character;
      *  - a typed snippet trigger (issue #283), so the shortcut turns into its text without the composing
      *    region and the auto-space logic ever seeing a half-written word.
+     *
+     * Returns false when nothing could be written now (#39): no connection, or an editor that did not show
+     * the delete. In the second case the text may still be written shortly after, once the delete shows up
+     * and the text before the cursor is exactly what it left; a caller must not arm anything that assumes
+     * the replacement happened.
      */
     fun replaceTextBeforeCursor(deleteBefore: Int, text: String): Boolean {
         val ic = currentInputConnection() ?: return false

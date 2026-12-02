@@ -1845,7 +1845,11 @@ object DictateController {
             adoptHistoryId = handedOverHistoryId,
         )
         // Same dictation on the phone's model: a waiting second part (#39) now waits for this attempt.
-        if (handedOverJob != null) queuedSecondPart?.takeIf { it.owner === handedOverJob }?.owner = transcribeJob
+        // Only to an attempt that really started: otherwise the old one keeps it and parks it as it unwinds.
+        val takenOverBy = transcribeJob
+        if (handedOverJob != null && takenOverBy != null && takenOverBy !== handedOverJob) {
+            queuedSecondPart?.takeIf { it.owner === handedOverJob }?.owner = takenOverBy
+        }
     }
 
     private fun stopAndTranscribe(context: Context, forceLocal: Boolean = false) {
@@ -2545,7 +2549,10 @@ object DictateController {
                     fallbackAccount = h.account,
                 )
                 // Same dictation, new attempt: a waiting second part (#39) now waits for that one.
-                queuedSecondPart?.takeIf { it.owner === coroutineContext[Job] }?.owner = transcribeJob
+                val takenOverBy = transcribeJob
+                if (takenOverBy != null && takenOverBy !== coroutineContext[Job]) {
+                    queuedSecondPart?.takeIf { it.owner === coroutineContext[Job] }?.owner = takenOverBy
+                }
             } catch (e: DictateApiException) {
                 outcome = "apiError"
                 // Diagnostics (#447): which failure it was. Provider error text never carries the transcript.
@@ -2823,7 +2830,7 @@ object DictateController {
             }
             // The keyboard's field would not let the preview be swapped for the finished text (#39): the
             // preview stays as it was rather than doubling, and the finished text is put where it can be had.
-            if (!landed && outputTarget != OutputTarget.OVERLAY && outputText.isNotEmpty()) {
+            if (!landed && outputTarget == OutputTarget.IME && outputText.isNotEmpty()) {
                 copyToSystemClipboard(appContext, outputText)
                 Toast.makeText(appContext, R.string.typebetter__final_text_not_replaced, Toast.LENGTH_LONG).show()
             }
