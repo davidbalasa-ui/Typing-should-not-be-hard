@@ -1,0 +1,116 @@
+/*
+ * Copyright (C) 2026 DevEmperor (Dictate)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ */
+
+package dev.patrickgold.florisboard.ime.nlp.latin
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * `tbe` was left as typed (TypeBetter, 2026-12-02): one whole-key slip on a three-letter word costs more
+ * than the per-tap budget of [AutoCommitGate.allows] buys, so only a previous word could carry the fix,
+ * and at the start of a message, after a comma or after a name there is none.
+ *
+ * Runs the real [CorrectionReaders.byTouch] over the shipped English list with no previous word, and
+ * reports [AutoCommitGate.allowsClearLead] on the two populations that pull against each other:
+ *
+ *  - **must be fixed**: every one-key slip (dead-centre on a neighbouring key) of the 400 most common
+ *    English words that is not itself a word;
+ *  - **must not be touched**: German words absent from English, typed dead-centre, standing in for
+ *    names and foreign words (see [EvalKeyboard.isForeignStandIn]).
+ */
+class ClearLeadEvalTest {
+
+    private companion object {
+        val ALPHABET = ('a'..'z').toSet()
+        val en: Map<String, Int> by lazy { EvalKeyboard.readDict("en.json").filterKeys { EvalKeyboard.typeable(it) } }
+        val de: Map<String, Int> by lazy { EvalKeyboard.readDict("de.json").filterKeys { EvalKeyboard.typeable(it) } }
+        val prefixIndex: TouchBeamDecoder.PrefixIndex by lazy {
+            val words = en.keys.sorted().toTypedArray()
+            TouchBeamDecoder.PrefixIndex(words, IntArray(words.size) { en.getValue(words[it]) })
+        }
+    }
+
+    private data class Reading(val typed: String, val lead: String, val cost: Float?, val margin: Double?, val freq: Int)
+
+    private fun read(typed: String): Reading? {
+        val r = CorrectionReaders.byTouch(
+            points = EvalKeyboard.tapsFor(typed), typed = typed, folded = typed, freq = en, alphabet = ALPHABET,
+            prefixIndex = prefixIndex, layout = EvalKeyboard.layout, maxCount = CorrectionReaders.MAX_CORRECTIONS,
+            contextScore = { 0.0 },
+        ) ?: return null
+        val lead = r.words.first()
+        return Reading(typed, lead, r.topCost, r.topMargin, en[lead] ?: 0)
+    }
+
+    /** What Space does with no previous word, as `LatinLanguageProvider.suggest()` decides a touch reading. */
+    private fun swaps(r: Reading, strength: AutoCorrectStrength, clearLead: Boolean = true): Boolean {
+        val cost = r.cost ?: return false
+        if (r.freq < AutoCommitGate.MIN_FREQ) return false
+        return AutoCommitGate.allows(cost, r.typed.length, strength) ||
+            clearLead && AutoCommitGate.allowsClearLead(cost, strength, r.freq, r.margin)
+    }
+
+    @Test
+    fun tbeBecomesTheWithNoWordBefore() {
+        for (typed in listOf("tbe", "tge", "rhe", "yhe", "thw")) {
+            val r = read(typed)!!
+            assertEquals("the", r.lead, "$typed should read as the")
+            assertFalse(swaps(r, AutoCorrectStrength.BALANCED, clearLead = false), "$typed: the old rule already swapped it")
+            assertTrue(swaps(r, AutoCorrectStrength.BALANCED), "$typed must become the ($r)")
+            assertTrue(swaps(r, AutoCorrectStrength.AGGRESSIVE), "$typed must become the at Aggressive ($r)")
+            assertFalse(swaps(r, AutoCorrectStrength.CAUTIOUS), "Cautious swaps nothing the taps alone do not support")
+        }
+    }
+
+    @Test
+    fun closeCallsStayOffers() {
+        // `abd` is `and` or `abs`, `fot` is `for` or `got`: the readings are too close to swap unasked.
+        for (typed in listOf("abd", "fot")) {
+            val r = read(typed)!!
+            assertFalse(swaps(r, AutoCorrectStrength.BALANCED), "$typed is a close call and must only be offered ($r)")
+        }
+    }
+
+    @Test
+    fun commonWordSlipsFixedWithoutNewHarm() {
+        val top = en.entries.sortedByDescending { it.value }.map { it.key }.take(400)
+        var total = 0
+        var fixedBefore = 0
+        var fixedAfter = 0
+        var newlyWrong = 0
+        for (word in top) for (i in word.indices) for (n in EvalKeyboard.neighbours[word[i]].orEmpty()) {
+            val typed = word.substring(0, i) + n + word.substring(i + 1)
+            if (typed in en) continue
+            val r = read(typed) ?: continue
+            total++
+            val before = swaps(r, AutoCorrectStrength.BALANCED, clearLead = false)
+            val after = swaps(r, AutoCorrectStrength.BALANCED)
+            if (before && r.lead == word) fixedBefore++
+            if (after && r.lead == word) fixedAfter++
+            if (after && !before && r.lead != word) newlyWrong++
+        }
+        val foreign = de.keys.filter { EvalKeyboard.isForeignStandIn(it, en) }.sorted()
+        val foreignReadings = foreign.mapNotNull { read(it) }
+        val newlyHarmed = foreignReadings.filter {
+            swaps(it, AutoCorrectStrength.BALANCED) && !swaps(it, AutoCorrectStrength.BALANCED, clearLead = false)
+        }
+        println(
+            "Clear lead (Balanced, no previous word): common-word slips fixed %.1f%% -> %.1f%% of %d, newly wrong %d; German stand-ins newly changed %d of %d: %s"
+                .format(100.0 * fixedBefore / total, 100.0 * fixedAfter / total, total, newlyWrong,
+                    newlyHarmed.size, foreignReadings.size, newlyHarmed.joinToString { "${it.typed}>${it.lead}" }),
+        )
+        assertTrue(fixedAfter >= fixedBefore + total * 3 / 100, "the rule should fix at least 3 points more")
+        assertEquals(0, newlyWrong, "no common-word slip may newly be swapped for the wrong word")
+        assertTrue(newlyHarmed.isEmpty(), "no German stand-in may newly be changed: $newlyHarmed")
+    }
+}

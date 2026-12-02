@@ -2270,7 +2270,18 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                 // because the typo prefixed some dictionary word — while a bare "a correction exists" rule
                 // would rewrite 30 % of correctly typed names.
                 topTouchCost != null ->
-                    AutoCommitGate.allows(topTouchCost, word.length, prefs.correction.autoCorrectStrength.get())
+                    AutoCommitGate.allows(topTouchCost, word.length, prefs.correction.autoCorrectStrength.get()) ||
+                        // One whole key off a very common word with nothing close behind (`tbe` → `the`),
+                        // which the per-tap budget refuses on short words. A capitalised word after another
+                        // word is most likely a name: left to the budget alone.
+                        (!(wantCapitalized && prevWord != null) && touchCorrections != null &&
+                            touchCorrections.words.isNotEmpty() &&
+                            AutoCommitGate.allowsClearLead(
+                                totalCost = topTouchCost,
+                                strength = prefs.correction.autoCorrectStrength.get(),
+                                leadFreq = index.freq[index.fold(touchCorrections.words.first())] ?: 0,
+                                margin = touchCorrections.topMargin,
+                            ))
                 // A dropped or doubled letter: the beam cannot see it and the taps say nothing either way,
                 // so keep the conservative classic rule.
                 touchCorrections != null -> !hadCandidatesBefore || shadow.autoCommit
