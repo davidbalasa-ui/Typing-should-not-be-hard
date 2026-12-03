@@ -33,3 +33,14 @@ Cautious is unchanged.
 - After each of 20 common words (word-pair score in the margin, as in the keyboard): adds 1,288 right and
   5 wrong swaps over 29,699 slips the previous-word rule left alone; no German stand-in newly changed.
 - Rejected: margin 1.5 (`wgo` meant `ago` became `who`), frequency floor 230 (German `sog` became `dog`).
+
+## Widened (David, 2026-12-03: "How do we up that 71%")
+
+The biggest group still missed was a finger on the key diagonally above or below (`wdong`, `lifd`): 1.57,
+over the 1.35 cap. David chose the wider of two offers: cap 1.6 (any one key off) and margin 1.5.
+
+- No previous word: 67.5 % → 89.8 % fixed (was 71.2 %); 1 newly wrong (`wgo`, meant ago, read as who);
+  4 of 3,903 German stand-ins changed (offen, orten → often; lese → less; euch → such).
+- After 20 common words: adds 7,617 right and 12 wrong of 29,699 slips; 72 of 78,060 stand-in readings
+  (0.09 %) changed.
+- Cap 1.6 with margin 2.0 alone would have been 86.7 % with 2 stand-ins changed.
