@@ -166,20 +166,25 @@ object AutoCommitGate {
      * `tbe`, `tge` and `rhe` were never swapped for `the` unless the previous word vouched for it, which it
      * cannot at the start of a message, after a comma or after a name.
      *
-     * This rule lets exactly one whole-key slip through when the reading is one of the most common words
-     * and nothing else comes close. Measured in `ClearLeadEvalTest` (Balanced, no previous word): slips in
-     * the 400 most common English words fixed 67.5 % → 71.2 %, no new wrong fixes, and none of 3,903
-     * German stand-ins (names, foreign words) newly changed.
+     * This rule lets about one whole key of slip through (a total cost cap, so one key beside plus a little
+     * off-centre tapping also passes) when the reading is one of the most common words and nothing else
+     * comes close. Measured in `ClearLeadEvalTest` (Balanced, no previous word): slips in
+     * the 400 most common English words fixed 67.5 % → 89.8 %, wrong fixes 2.07 % → 2.08 %, and 4 of
+     * 3,903 German stand-ins (names, foreign words) newly changed.
      */
     class ClearLeadRule(val maxCost: Float, val minFreq: Int, val minMargin: Double)
 
     /** Null where the rule is off: Cautious swaps nothing the taps alone do not support. */
     fun clearLeadRule(strength: AutoCorrectStrength): ClearLeadRule? = when (strength) {
         AutoCorrectStrength.CAUTIOUS -> null
-        // 1.35 covers one key straight above or below (1.32) and nothing two keys away. A margin of 1.5 also
-        // turned `wgo` (ago) into `who`; a frequency floor of 230 turned the German `sog` into `dog`.
+        // 1.6 covers one key off in any direction: beside (1.0), straight below (1.32) and diagonally above
+        // or below (1.57), and nothing two keys away. Diagonal slips (`wdong`, `lifd`) were the biggest group
+        // left at 1.35 (2026-12-03): 71.2 % → 86.7 %. A margin of 1.5 rather than 2.0 takes it to 89.8 %
+        // (David chose this, 2026-12-03); its price is `wgo` (ago) read as `who`, and four German stand-ins
+        // of 3,903 changed (offen, orten → often; lese → less; euch → such). A frequency floor of 230 turned
+        // `sog` into `dog` and more.
         AutoCorrectStrength.BALANCED,
-        AutoCorrectStrength.AGGRESSIVE -> ClearLeadRule(maxCost = 1.35f, minFreq = 240, minMargin = 2.0)
+        AutoCorrectStrength.AGGRESSIVE -> ClearLeadRule(maxCost = 1.6f, minFreq = 240, minMargin = 1.5)
     }
 
     /**

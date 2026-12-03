@@ -77,6 +77,17 @@ class ClearLeadEvalTest {
         }
     }
 
+    /** A finger on the key diagonally above or below (`wdong` for wrong) costs 1.57, one key all the same. */
+    @Test
+    fun diagonalSlipsAreFixed() {
+        for ((typed, meant) in listOf("wdong" to "wrong", "lifd" to "life", "knlw" to "know", "ffom" to "from", "sqme" to "same")) {
+            val r = read(typed)!!
+            assertEquals(meant, r.lead, "$typed should read as $meant")
+            assertFalse(swaps(r, AutoCorrectStrength.BALANCED, clearLead = false), "$typed: the old rule already swapped it")
+            assertTrue(swaps(r, AutoCorrectStrength.BALANCED), "$typed must become $meant ($r)")
+        }
+    }
+
     @Test
     fun closeCallsStayOffers() {
         // `abd` is `and` or `abs`, `fot` is `for` or `got`: the readings are too close to swap unasked.
@@ -114,9 +125,12 @@ class ClearLeadEvalTest {
                 .format(100.0 * fixedBefore / total, 100.0 * fixedAfter / total, total, newlyWrong,
                     newlyHarmed.size, foreignReadings.size, newlyHarmed.joinToString { "${it.typed}>${it.lead}" }),
         )
-        assertTrue(fixedAfter >= fixedBefore + total * 3 / 100, "the rule should fix at least 3 points more")
-        assertEquals(0, newlyWrong, "no common-word slip may newly be swapped for the wrong word")
-        assertTrue(newlyHarmed.isEmpty(), "no German stand-in may newly be changed: $newlyHarmed")
+        // Measured 2026-12-03: 67.5 % -> 89.8 % of 6,772, 1 newly wrong (wgo, meant ago, read as who), and 4 of
+        // 3,903 German stand-ins changed. That is the price David chose; any new victim fails here.
+        assertTrue(fixedAfter >= fixedBefore + total * 20 / 100, "the rule should fix at least 20 points more")
+        assertTrue(newlyWrong <= 1, "only wgo may newly be swapped for the wrong word ($newlyWrong)")
+        val accepted = setOf("offen", "orten", "lese", "euch")
+        assertTrue(newlyHarmed.all { it.typed in accepted }, "a new German stand-in changed: $newlyHarmed")
     }
 
     /**
@@ -163,8 +177,9 @@ class ClearLeadEvalTest {
             }
         }
         println("Clear lead after a previous word: adds $right right, $wrong wrong of $total slips; German stand-ins newly changed ${harmed.size}: $harmed")
-        assertTrue(harmed.isEmpty(), "no German stand-in may newly be changed after a common word: $harmed")
-        assertTrue(wrong * 1000 <= total, "at most 0.1 % of slips may newly be swapped for the wrong word ($wrong of $total)")
+        // Measured 2026-12-03: 72 stand-in readings of 78,060 changed, 12 wrong of 29,699 slips (8 previous words).
+        assertTrue(harmed.size <= 72, "more German stand-ins changed after a common word than measured: $harmed")
+        assertTrue(wrong <= 12, "more slips swapped for the wrong word than measured ($wrong of $total)")
         assertTrue(right > total / 50, "the rule should add fixes after a previous word too ($right of $total)")
     }
 }

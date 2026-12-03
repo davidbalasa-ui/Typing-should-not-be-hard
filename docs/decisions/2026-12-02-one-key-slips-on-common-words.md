@@ -30,6 +30,21 @@ Cautious is unchanged.
 
 - One-key slips of the 400 most common English words: fixed 67.5 % → 71.2 % (of 6,772), none newly wrong.
 - German stand-ins for names and foreign words: none of 3,903 that the taps can read newly changed.
-- After each of 20 common words (word-pair score in the margin, as in the keyboard): adds 1,288 right and
-  5 wrong swaps over 29,699 slips the previous-word rule left alone; no German stand-in newly changed.
-- Rejected: margin 1.5 (`wgo` meant `ago` became `who`), frequency floor 230 (German `sog` became `dog`).
+- After common words (word-pair score in the margin, as in the keyboard): slips after 8 common words, adds
+  1,288 right and 5 wrong swaps over 29,699 the previous-word rule left alone; no German stand-in after any
+  of 20 common words newly changed.
+- Rejected then: ~~margin 1.5 (`wgo` meant `ago` became `who`)~~ (adopted 2026-12-03, below), frequency floor 230 (German `sog` became `dog`).
+
+## Widened (David, 2026-12-03: "How do we up that 71%")
+
+The biggest group still missed was a finger on the key diagonally above or below (`wdong`, `lifd`): 1.57,
+over the 1.35 cap. David chose the wider of two offers: cap 1.6 (any one key off) and margin 1.5.
+
+- No previous word: 67.5 % → 89.8 % fixed (was 71.2 %); 1 newly wrong (`wgo`, meant ago, read as who);
+  4 of 3,903 German stand-ins changed (offen, orten → often; lese → less; euch → such).
+- After common words: adds 7,617 right and 12 wrong of 29,699 slips (8 previous words); 72 of 78,060
+  stand-in readings after 20 previous words (0.09 %) changed.
+- The cap is on total excess tap distance in key-width² units, so one key beside (1.0) plus some
+  off-centre taps also passes. On a layout with short rows (landscape) vertical distances are cheaper for
+  every rule, this one included.
+- Cap 1.6 with margin 2.0 alone would have been 86.7 % with 2 stand-ins changed.
