@@ -48,12 +48,19 @@ class StatisticalGlideTypingClassifier internal constructor(
     interface Vocabulary {
         fun words(subtype: Subtype): List<String>
         fun frequency(subtype: Subtype, word: String): Double
+
+        /**
+         * TypeBetter usage ranking: the user's lead for each word (0 for most), in log units; it multiplies
+         * the word's weight by e^lead, at most e (a word they write all day beats a near-equal shape).
+         */
+        fun usageBoosts(subtype: Subtype): (String) -> Double = { 0.0 }
     }
 
     private class NlpVocabulary(context: Context) : Vocabulary {
         private val nlpManager by context.nlpManager()
         override fun words(subtype: Subtype) = nlpManager.getListOfWords(subtype)
         override fun frequency(subtype: Subtype, word: String) = nlpManager.getFrequencyForWord(subtype, word)
+        override fun usageBoosts(subtype: Subtype) = nlpManager.usageBoostsFor(subtype)
     }
 
     private val gesture = Gesture()
@@ -225,6 +232,7 @@ class StatisticalGlideTypingClassifier internal constructor(
         val normalizedUserGesture: Gesture = userGesture.normalizeByBoxSide()
         remainingWords = pruner.pruneByLength(gesture, remainingWords, keyMap, keys)
 
+        val usageBoost = vocabulary.usageBoosts(currentSubtype!!)
         for (word in remainingWords) {
             // A word has one ideal path per way of swiping it (a doubled letter with or without its loop, a
             // long-press letter through each key that offers it); it is as good as the best of them, and is
@@ -240,7 +248,9 @@ class StatisticalGlideTypingClassifier internal constructor(
                 val locationProbability = calcGaussianProbability(locationDistance, 0.0f, LOCATION_STD * radius)
                 bestMatch = max(bestMatch, shapeProbability * locationProbability)
             }
-            val frequency = 255f * vocabulary.frequency(currentSubtype!!, word).toFloat()
+            val boost = usageBoost(word)
+            val frequency = 255f * vocabulary.frequency(currentSubtype!!, word).toFloat() *
+                (if (boost > 0.0) kotlin.math.exp(boost).toFloat() else 1f)
             val confidence = 1.0f / (bestMatch * frequency)
 
             var candidateDistanceSortedIndex = 0

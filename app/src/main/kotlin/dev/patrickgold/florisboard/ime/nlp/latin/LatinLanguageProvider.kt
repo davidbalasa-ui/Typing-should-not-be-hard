@@ -16,6 +16,7 @@
 
 package dev.patrickgold.florisboard.ime.nlp.latin
 
+import com.typebetter.personal.WordUsage
 import android.content.Context
 import dev.patrickgold.florisboard.appContext
 import dev.patrickgold.florisboard.subtypeManager
@@ -75,6 +76,9 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
 
         // Spelling-fix suggestions (issue #212): how many corrections to surface, and how many strip slots
         // to reserve for them so prefix completions of a typo don't crowd them out.
+        /** At most this many uses of one word are counted from one text (a long dictation). */
+        private const val USAGE_MAX_PER_TEXT = 3
+
         private const val CORRECTION_MAX = CorrectionReaders.MAX_CORRECTIONS
         private const val CORRECTION_RESERVE = 3
 
@@ -2154,7 +2158,12 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             val keysBefore = out.keys.toList()
             val prevWord = previousWordOf(content, index)
             val bigrams = if (prevWord != null) bigramsFor(subtype) else NgramIndex.EMPTY
-            val ctx = bigramContextScore(prevWord, bigrams)
+            // TypeBetter usage ranking: the words this user writes most get a small, capped lead in a close
+            // call (`fot` → got for someone who writes "got" all day). Part of the score, so of the margin too.
+            val usageBoost = if (prefs.wordLearningIsOn) usageBoostFor(index.lang) else WordUsage.NO_BOOST
+            val corpusCtx = bigramContextScore(prevWord, bigrams)
+            val ctx: (String) -> Double =
+                if (usageBoost === WordUsage.NO_BOOST) corpusCtx else ({ c -> corpusCtx(c) + usageBoost(c) })
             // Preferred: decode from the actual tap positions (issue #242). Null whenever no usable tap
             // evidence exists — hardware keyboard, glide, pasted or dictated text, or a cursor jump that
             // desynced the trace.
@@ -2764,6 +2773,57 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
     override suspend fun forgetLearnedWord(subtype: Subtype, word: String): Boolean {
         val lang = dictLangFor(subtype) ?: return false
         return LearnedWordsStore.forgetWord(appContext, word.trim(), lang)?.promoted == true
+    }
+
+    /**
+     * TypeBetter usage ranking ([WordUsage]): counts [weight] uses of each everyday word in [text] (a finished
+     * word, a strip pick, or a whole dictation), the words this language's dictionary knows. Words it does
+     * not know are [learnTypedWord]'s business. At most [USAGE_MAX_PER_TEXT] uses of one word per call, so a
+     * long dictation that repeats a word does not count for a week of typing.
+     */
+    suspend fun noteUsage(subtype: Subtype, text: String, weight: Double = 1.0) {
+        if (!prefs.wordLearningIsOn) return
+        val lang = dictLangFor(subtype) ?: return
+        val index = lowerIndexFor(subtype)
+        if (index.freq.isEmpty()) return
+        val seen = HashMap<String, Int>()
+        for (raw in text.split(' ', '\n', '\t')) {
+            val word = WordRun.trimTrailingPunctuation(raw.trim().trimStart('"', '\'', '(', '[', '“', '‘'))
+                .trimEnd('"', '\'', ')', ']', '”', '’', ',', ';', ':')
+            if (word.length < 2 || word.any { it.isDigit() }) continue
+            val key = index.fold(word)
+            if (key.isEmpty() || (index.freq[key] ?: 0) <= 0) continue
+            val n = seen.getOrDefault(key, 0)
+            if (n >= USAGE_MAX_PER_TEXT) continue
+            seen[key] = n + 1
+            com.typebetter.keyboard.WordUsageStore.note(lang, key, weight)
+        }
+    }
+
+    /** Takes a use of [word] back: the user changed it by hand into another word. */
+    suspend fun forgetUsage(subtype: Subtype, word: String) {
+        val lang = dictLangFor(subtype) ?: return
+        val key = lowerIndexFor(subtype).fold(WordRun.trimTrailingPunctuation(word.trim()))
+        if (key.isNotEmpty()) com.typebetter.keyboard.WordUsageStore.forget(lang, key)
+    }
+
+    /** The user's lead for each word of [subtype]'s language, cached until a count changes. */
+    private val usageBoostCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, (String) -> Double>>()
+
+    private fun usageBoostFor(lang: String): (String) -> Double {
+        val version = com.typebetter.keyboard.WordUsageStore.version
+        usageBoostCache[lang]?.takeIf { it.first == version }?.let { return it.second }
+        val boosts = com.typebetter.keyboard.WordUsageStore.usage.boostsFor(lang)
+        usageBoostCache[lang] = version to boosts
+        return boosts
+    }
+
+    /** The user's lead for each word (any spelling) of [subtype]'s language, for the glide decoder. */
+    suspend fun usageBoosts(subtype: Subtype): (String) -> Double {
+        val lang = dictLangFor(subtype) ?: return WordUsage.NO_BOOST
+        val boosts = usageBoostFor(lang)
+        if (boosts === WordUsage.NO_BOOST) return WordUsage.NO_BOOST
+        return { word -> boosts(DictFold.foldKey(lang, word)) }
     }
 
     override suspend fun learnWordPair(subtype: Subtype, previousWord: String, word: String) {

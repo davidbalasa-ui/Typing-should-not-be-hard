@@ -28,12 +28,26 @@ internal fun Context.englishWordFrequency(dictationLanguage: String): ((String) 
     val subtype = subtypes.value.activeSubtype
     if (subtype.primaryLocale.language != "en") return null
     val manager = nlp.value
+    // TypeBetter usage ranking: a word this user says or writes all the time counts as common here, so a
+    // dictation never turns it into a sound-alike name.
+    val usage = runCatching { manager.usageBoostsFor(subtype) }.getOrDefault(com.typebetter.personal.WordUsage.NO_BOOST)
     val lookup: (String) -> Int? = { word ->
         val f = runCatching { manager.getFrequencyForWord(subtype, word) }.getOrDefault(0.0)
-        if (f > 0.0) (f * 255).roundToInt() else null
+        if (f > 0.0) (if (usage(word) > 0.0) 255 else (f * 255).roundToInt()) else null
     }
     // A dictionary that is not there answers 0 for everything, which would read every word as unknown
     // and so as safe to replace. "the" is in every English list: no answer for it, no fixing.
     if (lookup("the") == null) return null
     lookup
 }.getOrNull()
+
+/**
+ * TypeBetter usage ranking: the everyday words of a dictation that reached the field count as used, like typed
+ * ones, so a word said often also leads when it is typed or swiped. The caller skips sensitive fields.
+ */
+internal fun Context.noteDictatedWords(text: String) {
+    runCatching {
+        val nlp = nlpManager()
+        if (nlp.isInitialized()) nlp.value.noteWordUsage(text)
+    }
+}

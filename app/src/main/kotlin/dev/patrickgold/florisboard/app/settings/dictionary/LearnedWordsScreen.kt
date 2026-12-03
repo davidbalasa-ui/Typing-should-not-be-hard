@@ -179,7 +179,11 @@ fun LearnedWordsScreen() = FlorisScreen {
                     TextButton(
                         onClick = {
                             confirmForgetAll = false
-                            scope.launch { LearnedWordsStore.forgetAll(context) }
+                            scope.launch {
+                                LearnedWordsStore.forgetAll(context)
+                                // TypeBetter: the everyday-word counts are part of what was learned too.
+                                com.typebetter.keyboard.WordUsageStore.clear()
+                            }
                         },
                     ) { Text(stringRes(R.string.settings__learned__forget_all)) }
                 },

@@ -801,10 +801,30 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // A glide fix still standing in the old text is the user's (the app's Send button is moving on): learn
         // it first. Checked against the text as it was, which the editor still holds at this point.
         flushGlideFix()
+        flushGlideUsage()
         editedWord = null
         lastAutoFixed = null
         lastGlided = null
         pendingGlideFix = null
+        pendingGlideUsage = null
+    }
+
+    /**
+     * TypeBetter usage ranking: the last glided word, counted as used once the user moves on with it still
+     * standing ([flushGlideUsage]), not when it is written: a misread glide the user then fixes is not theirs.
+     * A word finished with Space is counted there instead ([offerFinishedWordForLearning]).
+     */
+    private var pendingGlideUsage: AutoFixed? = null
+
+    /** Counts [pendingGlideUsage] if the glided word still stands where it was written, unless it starts at [unlessAt]. */
+    private fun flushGlideUsage(unlessAt: Int = -1) {
+        val g = pendingGlideUsage ?: return
+        pendingGlideUsage = null
+        if (g.start == unlessAt) return
+        if (textInFrontOf(g.start) != g.before || textAt(g.start, g.inserted.length) != g.inserted) return
+        val next = textAt(g.start + g.inserted.length, 1)
+        if (next != null && (DictFold.isWordChar(next[0]) || next[0] == '\'')) return
+        nlpManager.noteWordUsage(g.inserted)
     }
 
     /** The [length] characters at [start] in the editor, or null when they are not in the known text. */
@@ -858,6 +878,10 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     private fun noteWordBeforeBackspace() {
         val (word, start) = wordEndingAtCursor() ?: return
         val before = textInFrontOf(start) ?: return
+        // A glided word gone back into is not counted as used.
+        if (pendingGlideUsage?.let { it.start == start && it.before == before && it.inserted == word } == true) {
+            pendingGlideUsage = null
+        }
         if (editedWord?.let { it.start == start && it.before == before } == true) return
         // Going back into a glide that had fixed a word: the glide was not what the user meant, and the word
         // being fixed is still the one from before the glide.
@@ -901,6 +925,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     /** Offers [before] → [finished] to [PersonalWords.onManualFix], where learning is allowed. */
     private fun offerHandFix(before: String, finished: String) {
         if (before == finished || finished.isBlank()) return
+        // The word changed by hand was counted as used when it was finished; it was not what the user meant.
+        nlpManager.forgetWordUsage(before)
         if (activeState.isIncognitoMode || activeState.keyVariation == KeyVariation.PASSWORD) return
         if (isVerbatimField() || !prefs.wordLearningIsOn) return
         val subtypes = (listOf(subtypeManager.activeSubtype) + subtypeManager.subtypes).distinct()
@@ -978,6 +1004,10 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             return
         }
         offerUnknownWordToTypeBetter(word.toString())
+        // TypeBetter usage ranking: a word finished as it stands (typed or glided) is a word the user writes.
+        // A glided word before it that is still standing counts too; this one, if it was that glide, once.
+        flushGlideUsage(unlessAt = content.composing.start)
+        if (activeState.keyVariation != KeyVariation.PASSWORD) nlpManager.noteWordUsage(word.toString())
         val wasTyped = TouchTrace.wasFullyTyped(word)
         val textBefore = content.textBeforeSelection.removeSuffix(word)
         nlpManager.learnFinishedWord(
@@ -1041,6 +1071,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // would also contradict the rule one screen up, where a word that *was* auto-corrected is
         // deliberately not offered for learning — the same event must not walk in through the other door.
         if (byUser && candidate is WordSuggestionCandidate) {
+            // TypeBetter usage ranking: a word picked from the strip is a word the user writes.
+            if (activeState.keyVariation != KeyVariation.PASSWORD) nlpManager.noteWordUsage(candidate.text.toString())
             if (candidate.isLearned) {
                 nlpManager.learnPickedWord(candidate.text.toString())
             }
@@ -1064,6 +1096,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                 it.start == replacedStart && it.written == replaced && it.before == textInFrontOf(replacedStart)
             }
             if (glideFix != null) pendingGlideFix = null else flushGlideFix()
+            // The tapped word is counted below; a glided word it replaces is not.
+            flushGlideUsage(unlessAt = replacedStart)
             val anchored = glideFix?.typed ?:
                 editedWord?.takeIf { it.start == replacedStart && it.before == textInFrontOf(replacedStart) }?.word
             // A word still being typed and a longer pick is most likely finishing it (`ther` → there or their),
@@ -1149,6 +1183,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val shorter = if (personalFix != null) null else CorrectionUndo.glideUndoTarget(text, alternatives.map { fixCase(it) })
         val glideAt = editorInstance.activeContent.selection.start
         flushGlideFix()
+        flushGlideUsage()
         if (!editorInstance.commitGesture(text)) return
         // Glided where a finished word was just backspaced away or into: the user's own fix ([learnHandFix]).
         // The editor may have put a space in front of the glided word, so it starts at the cursor or one on.
@@ -1165,6 +1200,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             null
         }
         lastGlided = written?.let { (w, at) -> textInFrontOf(at)?.let { AutoFixed(glided, w, at, it) } }
+        pendingGlideUsage = lastGlided?.takeIf { !isVerbatimField() && activeState.keyVariation != KeyVariation.PASSWORD }
         if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return
         if (personalFix != null) {
             // Backspace takes it back to what was glided, like any correction (and counts as an undo of it).
