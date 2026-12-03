@@ -832,7 +832,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
 
     private fun rememberCounted(word: String, start: Int, before: String?) {
         if (before == null) return
-        recentlyCounted.removeAll { it.start == start && it.before == before }
+        // Never replaces an older record at the same spot: a hand fix finished with Space counts the new word
+        // here before it takes the old one's use back ([learnFinishedHandFix] runs after the count).
         recentlyCounted.addLast(Counted(word, start, before))
         while (recentlyCounted.size > COUNTED_KEPT) recentlyCounted.removeFirst()
     }
@@ -1175,7 +1176,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             if (replaced != standingHere && replaced != picked) takeBackUse(replaced, replacedStart, frontHere)
             if (!isVerbatimField() && activeState.keyVariation != KeyVariation.PASSWORD) {
                 nlpManager.noteWordUsage(picked)
-                if (!picked.contains(' ')) rememberCounted(picked, replacedStart, frontHere)
+                // A prediction after a space replaces no word: it is written at the cursor.
+                val pickedAt = if (replacedStart >= 0) replacedStart else content.selection.start
+                if (!picked.contains(' ')) rememberCounted(picked, pickedAt, textInFrontOf(pickedAt))
             }
             if (original != null && original.isNotBlank() && !picked.contains(' ') &&
                 !(fresh && picked.length > replaced.length)
