@@ -1196,7 +1196,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                 recentlyCounted.any { it.start == replacedStart && it.before == frontHere && it.word == picked }
             if (!pickedAlreadyCounted && !isVerbatimField() && activeState.keyVariation != KeyVariation.PASSWORD) {
                 // A word that replaces a counted one is not one more word written (learning stats).
-                nlpManager.noteWordUsage(picked, countWord = !replacesCounted)
+                nlpManager.noteWordUsage(picked, wordsAlreadyCounted = if (replacesCounted) 1 else 0)
                 // A prediction after a space replaces no word: it is written at the cursor.
                 val pickedAt = if (replacedStart >= 0) replacedStart else content.selection.start
                 if (!picked.contains(' ')) rememberCounted(picked, pickedAt, textInFrontOf(pickedAt))
@@ -1604,7 +1604,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // dictionary word by construction, which is exactly what that reasoning treats as a typo.
         val restored = correction.typedWord ?: correction.replaced.trim()
         // Usage ranking: a next-word fix took back the use of the word it replaced; the user just kept that word.
-        usageTakenBackForFix?.takeIf { it == correction.typedWord }?.let { nlpManager.noteWordUsage(it, countWord = false) }
+        usageTakenBackForFix?.takeIf { it == correction.typedWord }?.let { nlpManager.noteWordUsage(it, wordsAlreadyCounted = 1) }
         usageTakenBackForFix = null
         if (correction.glidedFix) keepAsGlided = restored
         if (!correction.fromGlide) countStat(LearningStats.Event.UNDONE)
