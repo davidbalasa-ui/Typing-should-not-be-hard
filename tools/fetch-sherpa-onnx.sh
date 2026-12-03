@@ -27,7 +27,11 @@ ORT_VERSION="1.24.3"
 AAR_SHA256="243ad797a3b6e75ebbeaf7a2ab4aec0777e7d71b730685abb762a120940b07b6"
 URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/v${VERSION}/sherpa-onnx-${VERSION}.aar"
 ORT_AAR_SHA256="67397e4a970e75617f765d2015ceaf911917e1d822276cfb5792744e8085cbce"
-ORT_URL="https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/${ORT_VERSION}/onnxruntime-android-${ORT_VERSION}.aar"
+ORT_PATH="com/microsoft/onnxruntime/onnxruntime-android/${ORT_VERSION}/onnxruntime-android-${ORT_VERSION}.aar"
+ORT_URL="https://repo1.maven.org/maven2/${ORT_PATH}"
+# Google's mirror of Maven Central: Maven Central answers CI runners with 429 (rate limit) at times. The
+# checksum below is checked either way.
+ORT_MIRROR_URL="https://maven-central.storage-download.googleapis.com/maven2/${ORT_PATH}"
 
 # Native libs the Kotlin/JNI path actually needs. c-api/cxx-api are for native C/C++ consumers and
 # are intentionally omitted (saves ~4.6 MB; verified working without them in the Phase 0 spike).
@@ -79,7 +83,8 @@ echo "· Verifying checksum …"
 echo "$AAR_SHA256  $TMP/sherpa.aar" | sha256sum -c -
 
 echo "↓ Downloading ONNX Runtime Android $ORT_VERSION AAR …"
-curl -fSL --retry 3 -o "$TMP/onnxruntime.aar" "$ORT_URL"
+curl -fSL --retry 3 -o "$TMP/onnxruntime.aar" "$ORT_URL" ||
+  curl -fSL --retry 3 -o "$TMP/onnxruntime.aar" "$ORT_MIRROR_URL"
 echo "$ORT_AAR_SHA256  $TMP/onnxruntime.aar" | sha256sum -c -
 
 echo "· Extracting jar + native libs (${ABIS[*]}) …"
