@@ -2770,6 +2770,9 @@ object DictateController {
             withContext(Dispatchers.Default) {
                 val frequencyOf = appContext.englishWordFrequency(dictationLanguage)
                 com.typebetter.keyboard.PersonalWords.fixTranscript(mapped, frequencyOf)
+            }.also {
+                // Only what the user said: a live prompt's answer or an AI rewording is not their wording.
+                if (isPureTranscript) appContext.noteDictatedWords(it, dictationLanguage)
             }
         }
         // The whole dictation, for what keeps a record of it — the history, the stats, the re-insert cache —

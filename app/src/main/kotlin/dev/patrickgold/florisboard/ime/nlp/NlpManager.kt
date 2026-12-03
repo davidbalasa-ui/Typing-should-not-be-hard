@@ -802,6 +802,38 @@ class NlpManager(context: Context) {
         (getSuggestionProvider(subtype) as? LearningProvider)?.onPersonalVocabularyChanged()
     }
 
+    /**
+     * TypeBetter usage ranking: counts the everyday words of [text] as used by the user (a finished word, a
+     * strip pick, a dictation). Never in incognito or fields that asked for no suggestions, and only with word
+     * learning on, like every other thing the keyboard learns.
+     */
+    fun noteWordUsage(text: String) {
+        if (text.isBlank() || !prefs.wordLearningIsOn) return
+        if (keyboardManager.activeState.isIncognitoMode || !wordSuggestionsWanted()) return
+        val subtype = subtypeManager.activeSubtype
+        scope.launch {
+            (getSuggestionProvider(subtype) as? LatinLanguageProvider)?.noteUsage(subtype, text)
+        }
+    }
+
+    /** Takes a use of [word] back: the user changed it by hand. */
+    fun forgetWordUsage(word: String) {
+        if (word.isBlank() || !prefs.wordLearningIsOn) return
+        if (keyboardManager.activeState.isIncognitoMode || !wordSuggestionsWanted()) return
+        val subtype = subtypeManager.activeSubtype
+        scope.launch {
+            (getSuggestionProvider(subtype) as? LatinLanguageProvider)?.forgetUsage(subtype, word)
+        }
+    }
+
+    /** The user's lead for each word in the glide decoder's ranking (0 for most words), read once per gesture. */
+    fun usageBoostsFor(subtype: Subtype): (String) -> Double {
+        if (!prefs.wordLearningIsOn) return com.typebetter.personal.WordUsage.NO_BOOST
+        return runBlocking {
+            (getSuggestionProvider(subtype) as? LatinLanguageProvider)?.usageBoosts(subtype)
+        } ?: com.typebetter.personal.WordUsage.NO_BOOST
+    }
+
     /** Records that [word] followed [previousWord], for the personal half of next-word prediction. */
     fun learnWordPair(previousWord: String, word: String) {
         if (previousWord.isBlank() || word.isBlank() || !prefs.wordLearningIsOn) return
