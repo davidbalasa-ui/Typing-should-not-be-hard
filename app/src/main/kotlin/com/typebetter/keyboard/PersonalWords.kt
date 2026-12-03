@@ -11,6 +11,7 @@ import com.typebetter.personal.PersonalCodec
 import com.typebetter.personal.PersonalImport
 import com.typebetter.personal.PersonalRules
 import com.typebetter.personal.PromptVocabulary
+import com.typebetter.personal.Source
 import com.typebetter.personal.StarterPack
 import com.typebetter.personal.StripOffer
 import com.typebetter.personal.StripOffers
@@ -580,6 +581,9 @@ object PersonalWords {
      */
     fun onManualFix(typed: String, fixed: String, isKnown: (String) -> Boolean) {
         if (!ManualFixes.isLearnablePair(typed, fixed)) return
+        // Taken now, in order with the keyboard's other offer requests (the caller asks after the word's
+        // "+ word" request, so this one is newer): a later word's answer then always wins over this one.
+        val ticket = newOfferTicket()
         scope.launch {
             val known = isMyWord(typed) || runCatching { isKnown(typed) }.getOrDefault(true)
             var learned: Fix? = null
@@ -588,9 +592,7 @@ object PersonalWords {
                 learned = fix
                 updated
             }
-            // A ticket only when there is something to say: taken earlier, it would void the "+ word" answer
-            // for the same word every time nothing was learned.
-            learned?.let { setOffers(newOfferTicket(), listOf(StripOffer.Learned(it.typed, it.meant))) }
+            learned?.let { setOffers(ticket, listOf(StripOffer.Learned(it.typed, it.meant))) }
         }
     }
 
@@ -619,8 +621,11 @@ object PersonalWords {
         when (offer) {
             is StripOffer.AddWord -> scope.launch { addWord(offer.word) }
             is StripOffer.StopChanging -> setNeverChange(NeverChange(offer.typed, offer.corrected))
-            // Taken back: the learned fix goes, and Never change keeps it from being learned again.
-            is StripOffer.Learned -> setNeverChange(NeverChange(offer.typed, offer.meant))
+            // Taken back: only the learned fix goes. Not Never change: the chip sits where the next word's
+            // prediction goes, and a stray tap must not switch off ordinary autocorrect for the pair.
+            is StripOffer.Learned -> update { rules ->
+                rules.fixFor(offer.typed)?.takeIf { it.source == Source.LEARNED }?.let { rules.withoutFix(offer.typed) } ?: rules
+            }
         }
     }
 

@@ -26,6 +26,7 @@ class ManualFixesTest {
             "abc" to "xyz", "form" to "from the", // a phrase is not a slip
             "a" to "I", // too short
             "hello" to "goodbye", "1234" to "1235",
+            "cats" to "cat", "they" to "the", // cutting an ending off is a choice
         )) assertFalse(ManualFixes.isLearnablePair(typed, fixed), "$typed -> $fixed must not be learned")
     }
 
@@ -76,5 +77,22 @@ class ManualFixesTest {
         val counted = loaded.recordManualFix("nof", "not", false).first
         val back = PersonalCodec.decodeRules(PersonalCodec.encodeRules(counted))!!
         assertEquals(1, back.manualFixCounts["nof→not"])
+    }
+
+    @Test
+    fun `two hand fixes a month apart are chance, not a habit`() {
+        val day = 24L * 60 * 60 * 1000
+        val first = PersonalRules().recordManualFix("nof", "not", false, now = 0).first
+        val (late, learned) = first.recordManualFix("nof", "not", false, now = 31 * day)
+        assertNull(learned, "the first count was forgotten")
+        assertEquals(1, late.manualFixCounts["nof→not"])
+        val (soon, learnedNow) = late.recordManualFix("nof", "not", false, now = 32 * day)
+        assertNotNull(learnedNow)
+        assertTrue(soon.manualFixSeen.isEmpty())
+    }
+
+    @Test
+    fun `the Learned chip is about the word in the editor`() {
+        assertEquals("not", StripOffer.Learned("nof", "not").word)
     }
 }

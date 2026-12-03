@@ -16,6 +16,9 @@ object ManualFixes {
     /** How many times the same hand fix has to happen before it is learned. */
     const val LEARN_AFTER = 2
 
+    /** A hand fix older than this is forgotten before the next one is counted: two slips months apart are chance. */
+    const val FORGET_AFTER_MS = 30L * 24 * 60 * 60 * 1000
+
     /** Shortest word either side of a learned pair. */
     const val MIN_LENGTH = 2
 
@@ -23,7 +26,8 @@ object ManualFixes {
      * True when [fixed] looks like [typed] with a slip taken out: single words of letters (and an inner
      * apostrophe or hyphen), different once case is ignored, at most one letter longer or shorter, and close
      * — one edit (a letter changed, added, dropped, or two swapped) for words up to four letters, two edits
-     * from five letters on. A fix that only extends what was typed is a completion, not a slip.
+     * from five letters on. A fix that only extends what was typed is a completion, and one that only cuts its
+     * end off (`cats` → cat) a choice; neither is a slip.
      */
     fun isLearnablePair(typed: String, fixed: String): Boolean {
         val a = keyOf(typed)
@@ -32,6 +36,7 @@ object ManualFixes {
         if (!isWord(a) || !isWord(b)) return false
         if (kotlin.math.abs(a.length - b.length) > 1) return false
         if (b.length > a.length && b.startsWith(a)) return false // finishing a word, not fixing one
+        if (a.length > b.length && a.startsWith(b)) return false // cutting an ending off (cats → cat): a choice
         val limit = if (minOf(a.length, b.length) >= 5) 2 else 1
         return distance(a, b) <= limit
     }

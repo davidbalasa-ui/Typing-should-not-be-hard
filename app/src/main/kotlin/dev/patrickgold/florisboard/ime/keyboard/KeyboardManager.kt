@@ -716,8 +716,15 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // Read before the commit — afterwards the editor holds the corrected word and the typed one is
         // gone for good.
         val replaced = editorInstance.textCompletionWouldReplace()
+        val at = wordEndingAtCursor()?.second
         commitCandidate(candidate, byUser = false)
         val inserted = candidate.text.toString()
+        val front = at?.let { textInFrontOf(it) }
+        lastAutoFixed = if (at != null && front != null && replaced.isNotEmpty() && replaced != inserted) {
+            AutoFixed(replaced, inserted, at, front)
+        } else {
+            null
+        }
         pendingAutoCorrection = if (replaced.isNotEmpty() && replaced != inserted) {
             AutoCorrection(inserted = inserted, replaced = replaced)
         } else {
@@ -737,6 +744,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      */
     private var lastTypedWord: String? = null
 
+    /** How much text in front of an edited word proves it is still the same text ([textInFrontOf]). */
+    private val CONTEXT_PROOF = 24
+
     /**
      * TypeBetter: the last word Space or punctuation left exactly as it was typed (no correction, every letter
      * a tap), for [lookBackAtWordBefore] once the word after it is finished. Self-validating like
@@ -755,34 +765,67 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * [PersonalWords.onManualFix], which learns it as a My correction the second time ([ManualFixes]).
      * Self-validating like [wordLeftAsTyped]: only believed when the new word starts where it did.
      */
-    private data class EditedWord(val word: String, val start: Int)
+    private data class EditedWord(val word: String, val start: Int, val before: String)
 
     private var editedWord: EditedWord? = null
 
+    /** The last silent correction: [typed] became [inserted] at [start]. See [noteWordBeforeBackspace]. */
+    private data class AutoFixed(val typed: String, val inserted: String, val start: Int, val before: String)
+
+    /** What was typed where the corrector silently wrote [word] at [start], or null. */
+    private fun typedUnder(word: String, start: Int): String? =
+        lastAutoFixed?.takeIf { it.start == start && it.inserted == word && it.before == textInFrontOf(start) }?.typed
+
+    private var lastAutoFixed: AutoFixed? = null
+
+    /**
+     * The text just in front of [start] (a short stretch), to prove later that the word at [start] is in the
+     * same text: an offset alone matches in another field or after the cursor jumped elsewhere.
+     */
+    private fun textInFrontOf(start: Int): String? {
+        val content = editorInstance.activeContent
+        val local = start - content.offset
+        if (local < 0 || local > content.text.length) return null
+        return content.text.substring((local - CONTEXT_PROOF).coerceAtLeast(0), local)
+    }
+
+    /** The word the cursor stands at the end of, and where it starts: the composing word, else the word there. */
+    private fun wordEndingAtCursor(): Pair<String, Int>? {
+        val content = editorInstance.activeContent
+        if (!content.selection.isCursorMode) return null
+        if (content.composingText.isNotEmpty() && content.composing.end == content.selection.start) {
+            return content.composingText to content.composing.start
+        }
+        val range = content.currentWord
+        val word = content.currentWordText
+        if (word.isBlank() || !range.isValid || range.end != content.selection.start) return null
+        return word to range.start
+    }
+
     /**
      * Notes the finished word the cursor stands at the end of, before a backspace starts changing it. Only
-     * the first backspace into a word counts (the original), and never a word still being typed: that one
-     * has tap evidence, a finished one has none ([TouchTrace] is reset when a word ends).
+     * the first backspace into a word counts (the original), and never a word still being typed: its letters
+     * are all in [TouchTrace], which is reset when a word ends. A word the corrector wrote silently counts as
+     * what was typed there (`nof`, not `now`), because that is the slip the user is fixing.
      */
     private fun noteWordBeforeBackspace() {
-        val content = editorInstance.activeContent
-        if (!content.selection.isCursorMode) return
-        val word = content.currentWordText
-        val range = content.currentWord
-        if (word.isBlank() || !range.isValid || range.end != content.selection.start) return
-        if (editedWord?.start == range.start) return
-        if (TouchTrace.pointsFor(word) != null) return
-        editedWord = EditedWord(word, range.start)
+        val (word, start) = wordEndingAtCursor() ?: return
+        val before = textInFrontOf(start) ?: return
+        if (editedWord?.let { it.start == start && it.before == before } == true) return
+        if (TouchTrace.wasFullyTyped(word)) return
+        val typed = typedUnder(word, start) ?: word
+        editedWord = EditedWord(typed, start, before)
     }
 
     /**
      * The word that stood at [start] is now [finished]: when that is a different word, offer the pair to be
-     * learned. Not in password fields, incognito, correction boxes, or with word learning switched off.
+     * learned. [original] names the word replaced when there was no backspace (a tap on the strip). Not in
+     * password fields, incognito, correction boxes, or with word learning switched off.
      */
     private fun learnHandFix(finished: String, start: Int, original: String? = null) {
         val edited = editedWord
         editedWord = null
-        val before = original ?: edited?.takeIf { it.start == start }?.word ?: return
+        val before = original ?: edited?.takeIf { it.start == start && it.before == textInFrontOf(start) }?.word ?: return
         if (before == finished || finished.isBlank()) return
         if (activeState.isIncognitoMode || activeState.keyVariation == KeyVariation.PASSWORD) return
         if (isVerbatimField() || !prefs.wordLearningIsOn) return
@@ -830,11 +873,12 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             editedWord = null
         } else {
             lastWordCorrection = null
+            offerFinishedWordForLearning()
             // A word gone back into and finished as another word: the user's own fix ([learnHandFix]).
             // Only here, where the word stands as the user wrote it; a word the corrector swapped is not
-            // the user's statement.
-            editorInstance.activeContent.let { c -> learnHandFix(c.composingText, c.composing.start) }
-            offerFinishedWordForLearning()
+            // the user's statement. After the "+ word" request, so a "Learned" answer is the newer one.
+            val finished = wordEndingAtCursor()
+            if (finished != null) learnHandFix(finished.first, finished.second) else editedWord = null
             wordLeftAsTyped = lastTypedWord?.toString()
             wordLeftAsTypedEnd = editorInstance.activeContent.selection.end
         }
@@ -942,7 +986,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             // dictated alike; a completion (`trav` → travel) is not a fix and is not learned.
             val replaced = content.composingText.ifEmpty { content.currentWordText }
             val replacedStart = if (content.composingText.isNotEmpty()) content.composing.start else content.currentWord.start
-            val original = editedWord?.takeIf { it.start == replacedStart }?.word ?: replaced
+            val original = editedWord?.takeIf { it.start == replacedStart && it.before == textInFrontOf(replacedStart) }?.word
+                ?: typedUnder(replaced, replacedStart) ?: replaced
             if (original.isNotBlank() && !picked.contains(' ')) learnHandFix(picked, replacedStart, original)
             val before = content.textBeforeSelection.removeSuffix(content.composingText).trimEnd()
             val previous = before.takeLastWhile { DictFold.isWordChar(it) || it == '\'' }

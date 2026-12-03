@@ -66,6 +66,8 @@ data class PersonalRules(
     val starterWords: List<String> = emptyList(),
     /** How often the user changed a finished word into another by hand, keyed by [pairKey] ([ManualFixes]). */
     val manualFixCounts: Map<String, Int> = emptyMap(),
+    /** When each of [manualFixCounts] was last counted (epoch ms), so an old one is forgotten. */
+    val manualFixSeen: Map<String, Long> = emptyMap(),
 ) {
     fun fixFor(typed: String): Fix? {
         val key = keyOf(typed)
@@ -125,16 +127,20 @@ data class PersonalRules(
      * On the [ManualFixes.LEARN_AFTER]th time the pair becomes a learned My correction and that fix is
      * returned; otherwise null. [typedIsWord] says the dictionary knows [typed] (`fox` for fix): such a fix
      * only puts the meant word first ([FixMode.SUGGEST]), because swapping a real word every time would
-     * break the sentences where it was meant. Nothing is learned over a fix already on the list (the user's
+     * break the sentences where it was meant. A count older than [ManualFixes.FORGET_AFTER_MS] starts over.
+     * Nothing is learned over a fix already on the list (the user's
      * own wins, and a learned one is not flipped back and forth) or against a "Never change" for the pair.
      */
     fun recordManualFix(typed: String, fixed: String, typedIsWord: Boolean, now: Long = 0L): Pair<PersonalRules, Fix?> {
         if (!ManualFixes.isLearnablePair(typed, fixed)) return this to null
         if (fixFor(typed) != null || isBlocked(typed, fixed)) return this to null
         val key = pairKey(typed, fixed)
-        val count = (manualFixCounts[key] ?: 0) + 1
+        val seen = manualFixSeen[key]
+        val fresh = seen == null || now - seen <= ManualFixes.FORGET_AFTER_MS
+        val count = (if (fresh) manualFixCounts[key] ?: 0 else 0) + 1
         if (count < ManualFixes.LEARN_AFTER) {
-            return copy(manualFixCounts = (manualFixCounts + (key to count)).trimmedCounts(keep = key)) to null
+            val counts = (manualFixCounts + (key to count)).trimmedCounts(keep = key)
+            return copy(manualFixCounts = counts, manualFixSeen = (manualFixSeen + (key to now)).filterKeys { it in counts }) to null
         }
         val fix = Fix(
             typed = typed.trim(),
@@ -145,7 +151,10 @@ data class PersonalRules(
         )
         // Every count for this typed word goes: it means one thing now.
         val typedKey = keyOf(typed) + "→"
-        return withFix(fix).copy(manualFixCounts = manualFixCounts.filterKeys { !it.startsWith(typedKey) }) to fix
+        return withFix(fix).copy(
+            manualFixCounts = manualFixCounts.filterKeys { !it.startsWith(typedKey) },
+            manualFixSeen = manualFixSeen.filterKeys { !it.startsWith(typedKey) },
+        ) to fix
     }
 
     /** Remembers that the user answered (or dismissed) the question for this pair. */
