@@ -8,10 +8,14 @@ package com.typebetter.personal
  *   corrected again.
  * - [StopChanging] — after the same correction was taken back twice: one tap saves it as Never change,
  *   so only that one bad correction stops while the rest of autocorrect keeps working.
+ * - [Learned] — right after the user's own fix was learned as a My correction ([ManualFixes]): says so,
+ *   and one tap takes it back. Only the learned fix goes (a stray tap costs nothing else); it can be learned
+ *   again from two more hand fixes.
  */
 sealed interface StripOffer {
     data class AddWord(val word: String) : StripOffer
     data class StopChanging(val typed: String, val corrected: String) : StripOffer
+    data class Learned(val typed: String, val meant: String) : StripOffer
 }
 
 /** The word the offer is about: the one to add, or the one that keeps being corrected. */
@@ -19,6 +23,8 @@ val StripOffer.word: String
     get() = when (this) {
         is StripOffer.AddWord -> word
         is StripOffer.StopChanging -> typed
+        // The word in the editor by then: the strip drops an offer about any other word as stale.
+        is StripOffer.Learned -> meant
     }
 
 object StripOffers {

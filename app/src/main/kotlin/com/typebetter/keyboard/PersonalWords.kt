@@ -4,12 +4,14 @@ import android.content.Context
 import android.net.Uri
 import com.typebetter.personal.Fix
 import com.typebetter.personal.HeardNameFixer
+import com.typebetter.personal.ManualFixes
 import com.typebetter.personal.NeverChange
 import com.typebetter.personal.PersonalBackup
 import com.typebetter.personal.PersonalCodec
 import com.typebetter.personal.PersonalImport
 import com.typebetter.personal.PersonalRules
 import com.typebetter.personal.PromptVocabulary
+import com.typebetter.personal.Source
 import com.typebetter.personal.StarterPack
 import com.typebetter.personal.StripOffer
 import com.typebetter.personal.StripOffers
@@ -101,6 +103,8 @@ object PersonalWords {
     private val offerLock = Any()
 
     private fun newOfferTicket(): Long = synchronized(offerLock) { ++offerTicket }
+
+    private fun currentOfferTicket(): Long = synchronized(offerLock) { offerTicket }
 
     private fun setOffers(ticket: Long, offers: List<StripOffer>) {
         synchronized(offerLock) {
@@ -572,6 +576,50 @@ object PersonalWords {
     }
 
     /**
+     * The user changed the finished word [typed] into [fixed] by hand (Backspace and retype, or a tap on
+     * the strip). Counted; the second time it becomes a learned My correction ([ManualFixes]) and the strip
+     * says so for one tap of undo. [isKnown] asks the keyboard's dictionary, off the main thread: a real
+     * word (or one of My words) typed by mistake is learned as an offer, never as a swap.
+     */
+    fun onManualFix(typed: String, fixed: String, isKnown: (String) -> Boolean) {
+        if (!ManualFixes.isLearnablePair(typed, fixed)) return
+        // Not a new ticket yet: that would void the "+ word" answer for the same word whenever nothing is
+        // learned. The Learned chip shows only if no later word has asked for the strip since.
+        val seenTicket = currentOfferTicket()
+        scope.launch {
+            fun known(w: String) = isMyWord(w) || runCatching { isKnown(w) }.getOrDefault(true)
+            val typedKnown = known(typed)
+            // A real word changed into one no dictionary or My words knows is taking back a correction (or a
+            // name being typed), not fixing a slip.
+            if (typedKnown && !known(fixed) && !known(fixed.lowercase())) return@launch
+            // A capital that came only from where the word stood (a sentence start) is not part of the fix:
+            // "Nof" → "Not" there is nof → not everywhere else. A name keeps its capital.
+            val (t, f) = if (typed.firstOrNull()?.isUpperCase() == true && fixed.firstOrNull()?.isUpperCase() == true &&
+                fixed.drop(1).none { it.isUpperCase() } && known(fixed.lowercase()) && !isMyWord(fixed)
+            ) {
+                typed.replaceFirstChar { it.lowercaseChar() } to fixed.lowercase()
+            } else {
+                typed to fixed
+            }
+            var learned: Fix? = null
+            update { rules ->
+                val (updated, fix) = rules.recordManualFix(t, f, typedKnown, System.currentTimeMillis())
+                learned = fix
+                updated
+            }
+            val fix = learned ?: return@launch
+            synchronized(offerLock) {
+                // Learned outranks the same word's "+ word" answer still in flight, so it takes a ticket of
+                // its own; a later word's request (a newer ticket) still wins.
+                if (offerTicket == seenTicket) {
+                    offerTicket++
+                    _offers.value = listOf(StripOffer.Learned(fix.typed, fix.meant))
+                }
+            }
+        }
+    }
+
+    /**
      * Hides [shown] if those are still the offers on the strip, without cancelling an answer still being
      * worked out: the strip calls this when the user has moved past an old offer, which can happen just
      * after the next word was finished and its own offer requested.
@@ -596,6 +644,11 @@ object PersonalWords {
         when (offer) {
             is StripOffer.AddWord -> scope.launch { addWord(offer.word) }
             is StripOffer.StopChanging -> setNeverChange(NeverChange(offer.typed, offer.corrected))
+            // Taken back: only the learned fix goes. Not Never change: the chip sits where the next word's
+            // prediction goes, and a stray tap must not switch off ordinary autocorrect for the pair.
+            is StripOffer.Learned -> update { rules ->
+                rules.fixFor(offer.typed)?.takeIf { it.source == Source.LEARNED }?.let { rules.withoutFix(offer.typed) } ?: rules
+            }
         }
     }
 

@@ -186,6 +186,10 @@ abstract class AbstractEditorInstance(context: Context) {
             return
         }
 
+        // TypeBetter: the cursor went to the start without an edit of ours, so the app cleared or replaced the
+        // text (a chat's Send button). Words remembered for learning belong to the old text.
+        if (newSelection.start == 0 && oldSelection.start > 0) keyboardManager.forgetHandEdits()
+
         // Get Text
         val textBeforeSelection =
             if (newSelection.start > 0) ic.getTextBeforeCursor(NumCharsBeforeCursor, 0) ?: "" else ""
@@ -210,10 +214,12 @@ abstract class AbstractEditorInstance(context: Context) {
     }
 
     open fun handleFinishInputView() {
+        keyboardManager.forgetHandEdits() // before the text is gone: a pending glide fix is learned against it
         reset()
     }
 
     open fun handleFinishInput() {
+        keyboardManager.forgetHandEdits() // before the text is gone: a pending glide fix is learned against it
         reset()
         currentInputConnection()?.requestCursorUpdates(CursorUpdateNone)
     }
