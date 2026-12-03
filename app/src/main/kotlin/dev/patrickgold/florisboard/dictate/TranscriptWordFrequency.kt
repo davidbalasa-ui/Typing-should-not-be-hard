@@ -45,9 +45,16 @@ internal fun Context.englishWordFrequency(dictationLanguage: String): ((String) 
  * TypeBetter usage ranking: the everyday words of a dictation that reached the field count as used, like typed
  * ones, so a word said often also leads when it is typed or swiped. The caller skips sensitive fields.
  */
-internal fun Context.noteDictatedWords(text: String) {
+internal fun Context.noteDictatedWords(text: String, dictationLanguage: String) {
     runCatching {
         val nlp = nlpManager()
-        if (nlp.isInitialized()) nlp.value.noteWordUsage(text)
+        val subtypes = subtypeManager()
+        if (!nlp.isInitialized() || !subtypes.isInitialized()) return
+        // Counted against the keyboard's dictionary, so only when the dictation is in that language (or the
+        // model was left to detect it): German dictated over an English keyboard is not English usage.
+        val language = dictationLanguage.trim().lowercase()
+        val keyboardLanguage = subtypes.value.activeSubtype.primaryLocale.language.lowercase()
+        if (language.isNotEmpty() && language != DictateLanguages.DETECT && !language.startsWith(keyboardLanguage)) return
+        nlp.value.noteWordUsage(text)
     }
 }

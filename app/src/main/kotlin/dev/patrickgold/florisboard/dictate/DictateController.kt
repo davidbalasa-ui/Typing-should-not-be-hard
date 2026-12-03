@@ -2770,7 +2770,10 @@ object DictateController {
             withContext(Dispatchers.Default) {
                 val frequencyOf = appContext.englishWordFrequency(dictationLanguage)
                 com.typebetter.keyboard.PersonalWords.fixTranscript(mapped, frequencyOf)
-            }.also { appContext.noteDictatedWords(it) }
+            }.also {
+                // Only what the user said: a live prompt's answer or an AI rewording is not their wording.
+                if (!isLive && finalText == text) appContext.noteDictatedWords(it, dictationLanguage)
+            }
         }
         // The whole dictation, for what keeps a record of it — the history, the stats, the re-insert cache —
         // while the field gets only the part that was not handed over (#421). [text] is the tail of [rawText].

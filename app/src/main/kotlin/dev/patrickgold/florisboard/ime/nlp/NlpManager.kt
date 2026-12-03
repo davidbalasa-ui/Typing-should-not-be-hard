@@ -818,7 +818,8 @@ class NlpManager(context: Context) {
 
     /** Takes a use of [word] back: the user changed it by hand. */
     fun forgetWordUsage(word: String) {
-        if (word.isBlank()) return
+        if (word.isBlank() || !prefs.wordLearningIsOn) return
+        if (keyboardManager.activeState.isIncognitoMode || !wordSuggestionsWanted()) return
         val subtype = subtypeManager.activeSubtype
         scope.launch {
             (getSuggestionProvider(subtype) as? LatinLanguageProvider)?.forgetUsage(subtype, word)

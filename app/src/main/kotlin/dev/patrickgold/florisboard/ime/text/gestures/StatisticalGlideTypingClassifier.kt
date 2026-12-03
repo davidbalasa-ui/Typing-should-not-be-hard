@@ -51,7 +51,8 @@ class StatisticalGlideTypingClassifier internal constructor(
 
         /**
          * TypeBetter usage ranking: the user's lead for each word (0 for most), in log units; it multiplies
-         * the word's weight by e^lead, at most e (a word they write all day beats a near-equal shape).
+         * the word's weight by e^lead, capped at e (a word they write all day beats a near-equal shape, never
+         * a clearly better one).
          */
         fun usageBoosts(subtype: Subtype): (String) -> Double = { 0.0 }
     }
@@ -250,7 +251,7 @@ class StatisticalGlideTypingClassifier internal constructor(
             }
             val boost = usageBoost(word)
             val frequency = 255f * vocabulary.frequency(currentSubtype!!, word).toFloat() *
-                (if (boost > 0.0) kotlin.math.exp(boost).toFloat() else 1f)
+                (if (boost > 0.0) kotlin.math.exp(boost.coerceAtMost(1.0)).toFloat() else 1f)
             val confidence = 1.0f / (bestMatch * frequency)
 
             var candidateDistanceSortedIndex = 0

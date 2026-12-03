@@ -765,7 +765,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * [PersonalWords.onManualFix], which learns it as a My correction the second time ([ManualFixes]).
      * Self-validating like [wordLeftAsTyped]: only believed when the new word starts where it did.
      */
-    private data class EditedWord(val word: String, val start: Int, val before: String)
+    private data class EditedWord(val word: String, val start: Int, val before: String, val counted: String? = null)
 
     private var editedWord: EditedWord? = null
 
@@ -788,7 +788,15 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * the word left standing ([flushGlideFix]); going back into the glided word cancels it and keeps the
      * original as the word being fixed.
      */
-    private data class GlideFix(val typed: String, val glided: String, val written: String, val start: Int, val before: String)
+    private data class GlideFix(
+        val typed: String,
+        val glided: String,
+        val written: String,
+        val start: Int,
+        val before: String,
+        /** The word before the glide as it was counted as used, if it was ([EditedWord.counted]). */
+        val counted: String? = null,
+    )
 
     private var pendingGlideFix: GlideFix? = null
 
@@ -842,6 +850,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         if (textInFrontOf(fix.start) != fix.before || textAt(fix.start, fix.written.length) != fix.written) return
         val next = textAt(fix.start + fix.written.length, 1)
         if (next != null && (DictFold.isWordChar(next[0]) || next[0] == '\'')) return
+        fix.counted?.takeIf { it != fix.written }?.let { forgetUsage(it) }
         offerHandFix(fix.typed, fix.glided)
     }
 
@@ -878,17 +887,20 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     private fun noteWordBeforeBackspace() {
         val (word, start) = wordEndingAtCursor() ?: return
         val before = textInFrontOf(start) ?: return
-        // A glided word gone back into is not counted as used.
-        if (pendingGlideUsage?.let { it.start == start && it.before == before && it.inserted == word } == true) {
-            pendingGlideUsage = null
-        }
+        // A glided word gone back into before it was counted is not counted as used. Any other finished word
+        // here was counted as used when it was finished ([offerFinishedWordForLearning]), unless the corrector
+        // wrote it: [EditedWord.counted] remembers which, so a hand fix can take that use back.
+        val uncountedGlide = pendingGlideUsage?.let { it.start == start && it.before == before && it.inserted == word } == true
+        if (uncountedGlide) pendingGlideUsage = null
         if (editedWord?.let { it.start == start && it.before == before } == true) return
         // Going back into a glide that had fixed a word: the glide was not what the user meant, and the word
         // being fixed is still the one from before the glide.
         val glideFix = pendingGlideFix?.takeIf { it.start == start && it.before == before && it.written == word }
         if (glideFix != null) {
             pendingGlideFix = null
-            editedWord = EditedWord(glideFix.typed, start, before)
+            editedWord = EditedWord(glideFix.typed, start, before, counted = glideFix.counted)
+            // The misread glide was counted if Space ended it; that use goes again.
+            if (!uncountedGlide) forgetUsage(word)
             return
         }
         flushGlideFix()
@@ -897,10 +909,12 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // would put `not` first whenever `now` is typed. The glide that fixes a typed word still counts.
         if (lastGlided?.let { it.start == start && it.inserted == word && it.before == before } == true) {
             editedWord = null
+            // Nor is it a word the user writes: the use counted when it was finished goes again.
+            if (!uncountedGlide) forgetUsage(word)
             return
         }
-        val typed = typedUnder(word, start) ?: word
-        editedWord = EditedWord(typed, start, before)
+        val typedUnderFix = typedUnder(word, start)
+        editedWord = EditedWord(typedUnderFix ?: word, start, before, counted = word.takeIf { typedUnderFix == null })
     }
 
     /** A word gone back into and finished as another word (Space, punctuation, Enter): the user's own fix. */
@@ -918,15 +932,22 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     private fun learnHandFix(finished: String, start: Int, original: String? = null) {
         val edited = editedWord
         editedWord = null
-        val before = original ?: edited?.takeIf { it.start == start && it.before == textInFrontOf(start) }?.word ?: return
+        val anchored = edited?.takeIf { it.start == start && it.before == textInFrontOf(start) }
+        val before = original ?: anchored?.word ?: return
+        // The word changed by hand was counted as used when it was finished; it was not what the user meant.
+        if (original == null) anchored?.counted?.takeIf { it != finished }?.let { forgetUsage(it) }
         offerHandFix(before, finished)
+    }
+
+    /** Takes a use of [word] back (usage ranking), where counting is allowed at all. */
+    private fun forgetUsage(word: String) {
+        if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return
+        nlpManager.forgetWordUsage(word)
     }
 
     /** Offers [before] → [finished] to [PersonalWords.onManualFix], where learning is allowed. */
     private fun offerHandFix(before: String, finished: String) {
         if (before == finished || finished.isBlank()) return
-        // The word changed by hand was counted as used when it was finished; it was not what the user meant.
-        nlpManager.forgetWordUsage(before)
         if (activeState.isIncognitoMode || activeState.keyVariation == KeyVariation.PASSWORD) return
         if (isVerbatimField() || !prefs.wordLearningIsOn) return
         val subtypes = (listOf(subtypeManager.activeSubtype) + subtypeManager.subtypes).distinct()
@@ -1072,7 +1093,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // deliberately not offered for learning — the same event must not walk in through the other door.
         if (byUser && candidate is WordSuggestionCandidate) {
             // TypeBetter usage ranking: a word picked from the strip is a word the user writes.
-            if (activeState.keyVariation != KeyVariation.PASSWORD) nlpManager.noteWordUsage(candidate.text.toString())
+            if (!isVerbatimField() && activeState.keyVariation != KeyVariation.PASSWORD) {
+                nlpManager.noteWordUsage(candidate.text.toString())
+            }
             if (candidate.isLearned) {
                 nlpManager.learnPickedWord(candidate.text.toString())
             }
@@ -1097,7 +1120,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             }
             if (glideFix != null) pendingGlideFix = null else flushGlideFix()
             // The tapped word is counted below; a glided word it replaces is not.
+            val uncountedGlideHere = pendingGlideUsage?.start == replacedStart
             flushGlideUsage(unlessAt = replacedStart)
+            val anchoredEdit = editedWord?.takeIf { it.start == replacedStart && it.before == textInFrontOf(replacedStart) }
             val anchored = glideFix?.typed ?:
                 editedWord?.takeIf { it.start == replacedStart && it.before == textInFrontOf(replacedStart) }?.word
             // A word still being typed and a longer pick is most likely finishing it (`ther` → there or their),
@@ -1108,6 +1133,18 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                 it.start == replacedStart && it.inserted == replaced && it.before == textInFrontOf(replacedStart)
             } == true
             val original = anchored ?: typedUnder(replaced, replacedStart) ?: replaced.takeIf { !glidedHere }
+            // The word the tap replaces loses the use it got when it was finished: one the corrector wrote,
+            // a glide not yet counted, or a word still being typed got none.
+            val countedHere = when {
+                glideFix != null -> {
+                    if (!uncountedGlideHere) forgetUsage(glideFix.written)
+                    glideFix.counted
+                }
+                anchoredEdit != null -> anchoredEdit.counted
+                typedUnder(replaced, replacedStart) != null || uncountedGlideHere || fresh -> null
+                else -> replaced
+            }
+            countedHere?.takeIf { it != picked }?.let { forgetUsage(it) }
             if (original != null && original.isNotBlank() && !picked.contains(' ') &&
                 !(fresh && picked.length > replaced.length)
             ) {
@@ -1195,7 +1232,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         pendingGlideFix = if (edited != null && written != null && written.second == edited.start &&
             (edited.start == glideAt || edited.start == glideAt + 1) && edited.before == textInFrontOf(edited.start)
         ) {
-            GlideFix(edited.word, glided, written.first, edited.start, edited.before)
+            GlideFix(edited.word, glided, written.first, edited.start, edited.before, edited.counted)
         } else {
             null
         }
@@ -1986,6 +2023,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // Checked (#39): an editor that ignores the delete would otherwise get the fix written after the
         // words it was meant to replace, and an undo armed for text that is not there.
         if (!editorInstance.replaceTextBeforeCursor(at.length, "$inserted ")) return
+        // Counted as used when Space ended it; the keyboard has now found it was a slip.
+        forgetUsage(anchor)
         // The new word moved with the fix (`Ill` → I'll is one longer), so it can still be judged next Space.
         if (wordLeftAsTyped != null) wordLeftAsTypedEnd += fixed.length - anchor.length
         pendingAutoCorrection = AutoCorrection(

@@ -36,10 +36,13 @@ object WordUsageStore {
 
     private var saveJob: Job? = null
 
+    private val versionCounter = java.util.concurrent.atomic.AtomicInteger()
+
     /** Bumped on every change, so a cached boost function can tell it is stale. */
-    @Volatile
-    var version = 0
-        private set
+    val version: Int get() = versionCounter.get()
+
+    /** One writer of the files at a time: a save and "forget all" must not cross. */
+    private val fileLock = Any()
 
     fun init(context: Context) {
         val app = context.applicationContext ?: context
@@ -52,7 +55,7 @@ object WordUsageStore {
                 break
             }
             loaded = true
-            version++
+            versionCounter.incrementAndGet()
             if (usage.dirty) scheduleSave()
         }
     }
@@ -60,7 +63,7 @@ object WordUsageStore {
     /** Counts a use of [word] (the dictionary's folded spelling) in [lang]. */
     fun note(lang: String, word: String, weight: Double = 1.0) {
         usage.note(lang, word, weight)
-        version++
+        versionCounter.incrementAndGet()
         scheduleSave()
     }
 
@@ -68,7 +71,7 @@ object WordUsageStore {
     fun forget(lang: String, word: String) {
         if (usage.scoreOf(lang, word) <= 0.0) return
         usage.forget(lang, word)
-        version++
+        versionCounter.incrementAndGet()
         scheduleSave()
     }
 
@@ -77,35 +80,46 @@ object WordUsageStore {
         if (saveJob?.isActive == true) return
         saveJob = scope.launch {
             delay(SAVE_DELAY_MS)
-            save()
+            // A use counted while the file was being written found this job still running and scheduled
+            // nothing: write again until nothing is left unsaved.
+            do { save() } while (loaded && usage.dirty)
         }
     }
 
     private fun save() {
         val context = appContext ?: return
         if (!loaded) return // init saves once the file is in
-        runCatching {
-            val folder = File(context.filesDir, DIR).apply { mkdirs() }
-            val file = File(folder, FILE)
-            val temp = File(folder, "$FILE.tmp")
-            temp.writeText(usage.toText())
-            if (file.exists()) file.copyTo(File(folder, "$FILE.bak"), overwrite = true)
-            if (!temp.renameTo(file)) {
-                temp.copyTo(file, overwrite = true)
-                temp.delete()
-            }
-        }.onFailure { flogError { "TypeBetter: could not save word usage: $it" } }
+        synchronized(fileLock) {
+            runCatching {
+                val folder = File(context.filesDir, DIR).apply { mkdirs() }
+                val file = File(folder, FILE)
+                val temp = File(folder, "$FILE.tmp")
+                temp.writeText(usage.toText())
+                if (file.exists()) file.copyTo(File(folder, "$FILE.bak"), overwrite = true)
+                if (!temp.renameTo(file)) {
+                    temp.copyTo(file, overwrite = true)
+                    temp.delete()
+                }
+            }.onFailure { flogError { "TypeBetter: could not save word usage: $it" } }
+        }
     }
 
     /** Forgets every count (Settings → clear learned words). */
     fun clear() {
         val context = appContext
-        usage.clearAll()
-        version++
-        if (context != null) scope.launch {
-            val folder = File(context.filesDir, DIR)
-            File(folder, FILE).delete()
-            File(folder, "$FILE.bak").delete()
+        // Memory and files together, under the files' lock: a save already writing finishes first and is then
+        // deleted, and one that starts later writes the empty list.
+        // Off the caller's (main) thread: a save holding the lock may be writing.
+        scope.launch {
+            synchronized(fileLock) {
+                usage.clearAll()
+                versionCounter.incrementAndGet()
+                if (context != null) {
+                    val folder = File(context.filesDir, DIR)
+                    File(folder, FILE).delete()
+                    File(folder, "$FILE.bak").delete()
+                }
+            }
         }
     }
 }
