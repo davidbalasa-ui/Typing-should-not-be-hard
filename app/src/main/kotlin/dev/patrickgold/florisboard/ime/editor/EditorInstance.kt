@@ -257,6 +257,8 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
         activeState.isDictationSetupVisible = false
         // TypeBetter: a "+ word" offer belongs to the field it was typed in; a new field starts clean.
         if (!isRestart) com.typebetter.keyboard.PersonalWords.clearOffers()
+        // Words remembered for learning a fix belong to the text they were in, restart or not.
+        keyboardManager.forgetHandEdits()
         super.handleStartInputView(editorInfo, isRestart)
         val keyboardMode = when (editorInfo.inputAttributes.type) {
             InputAttributes.Type.NUMBER -> {

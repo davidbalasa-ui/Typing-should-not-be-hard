@@ -782,6 +782,47 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     private var lastAutoFixed: AutoFixed? = null
 
     /**
+     * A glide that replaced a word the user had gone back into: [typed] (the word before) became the glided
+     * [glided], written as [written] at [start]. Not learned at once: the user has not seen the glide yet, and
+     * a misread (`now` for a glided `not`) would teach `nof` → now. It is learned once the user moves on with
+     * the word left standing ([flushGlideFix]); going back into the glided word cancels it and keeps the
+     * original as the word being fixed.
+     */
+    private data class GlideFix(val typed: String, val glided: String, val written: String, val start: Int, val before: String)
+
+    private var pendingGlideFix: GlideFix? = null
+
+    /**
+     * Drops everything remembered about words in the field: a new field, or the app cleared or replaced the
+     * text (a chat's own Send button). At offset 0 the text-in-front proof is empty in every field, so
+     * without this the first word of one message could pair with the first word of the next.
+     */
+    fun forgetHandEdits() {
+        editedWord = null
+        lastAutoFixed = null
+        lastGlided = null
+        pendingGlideFix = null
+    }
+
+    /** The [length] characters at [start] in the editor, or null when they are not in the known text. */
+    private fun textAt(start: Int, length: Int): String? {
+        val content = editorInstance.activeContent
+        val local = start - content.offset
+        if (local < 0 || local + length > content.text.length) return null
+        return content.text.substring(local, local + length)
+    }
+
+    /** Learns a pending glide fix ([GlideFix]) if the glided word still stands where it was written. */
+    private fun flushGlideFix() {
+        val fix = pendingGlideFix ?: return
+        pendingGlideFix = null
+        if (textInFrontOf(fix.start) != fix.before || textAt(fix.start, fix.written.length) != fix.written) return
+        val next = textAt(fix.start + fix.written.length, 1)
+        if (next != null && (DictFold.isWordChar(next[0]) || next[0] == '\'')) return
+        offerHandFix(fix.typed, fix.glided)
+    }
+
+    /**
      * The text just in front of [start] (a short stretch), to prove later that the word at [start] is in the
      * same text: an offset alone matches in another field or after the cursor jumped elsewhere.
      */
@@ -815,6 +856,15 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val (word, start) = wordEndingAtCursor() ?: return
         val before = textInFrontOf(start) ?: return
         if (editedWord?.let { it.start == start && it.before == before } == true) return
+        // Going back into a glide that had fixed a word: the glide was not what the user meant, and the word
+        // being fixed is still the one from before the glide.
+        val glideFix = pendingGlideFix?.takeIf { it.start == start && it.before == before && it.written == word }
+        if (glideFix != null) {
+            pendingGlideFix = null
+            editedWord = EditedWord(glideFix.typed, start, before)
+            return
+        }
+        flushGlideFix()
         if (TouchTrace.wasFullyTyped(word)) return
         // A glide the decoder read wrong (`now` for a glided `not`) is not a slip of the user's: learning it
         // would put `not` first whenever `now` is typed. The glide that fixes a typed word still counts.
@@ -828,6 +878,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
 
     /** A word gone back into and finished as another word (Space, punctuation, Enter): the user's own fix. */
     private fun learnFinishedHandFix() {
+        flushGlideFix()
         val finished = wordEndingAtCursor()
         if (finished != null) learnHandFix(finished.first, finished.second) else editedWord = null
     }
@@ -841,6 +892,11 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val edited = editedWord
         editedWord = null
         val before = original ?: edited?.takeIf { it.start == start && it.before == textInFrontOf(start) }?.word ?: return
+        offerHandFix(before, finished)
+    }
+
+    /** Offers [before] → [finished] to [PersonalWords.onManualFix], where learning is allowed. */
+    private fun offerHandFix(before: String, finished: String) {
         if (before == finished || finished.isBlank()) return
         if (activeState.isIncognitoMode || activeState.keyVariation == KeyVariation.PASSWORD) return
         if (isVerbatimField() || !prefs.wordLearningIsOn) return
@@ -993,6 +1049,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             // before the cursor ends in the word we just wrote. Same rule the provider uses for its own
             // context, kept deliberately narrow: letters and an apostrophe, nothing else.
             val picked = candidate.text.toString()
+            flushGlideFix()
             val content = editorInstance.activeContent
             // The word this tap replaces, fixed by the user's own choice ([learnHandFix]): the word as it
             // stood before a backspace went into it, or else the word as it stands. Typed, glided or
@@ -1004,7 +1061,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             // not fixing it; same length or shorter (`nof` → not) is a fix. A glide the decoder read wrong is
             // not the user's slip.
             val fresh = anchored == null && TouchTrace.wasFullyTyped(replaced)
-            val glidedHere = lastGlided?.let { it.start == replacedStart && it.inserted == replaced } == true
+            val glidedHere = lastGlided?.let {
+                it.start == replacedStart && it.inserted == replaced && it.before == textInFrontOf(replacedStart)
+            } == true
             val original = anchored ?: typedUnder(replaced, replacedStart) ?: replaced.takeIf { !glidedHere }
             if (original != null && original.isNotBlank() && !picked.contains(' ') &&
                 !(fresh && picked.length > replaced.length)
@@ -1080,14 +1139,23 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // Cased together with the word, before the commit can move the shift state on.
         val shorter = if (personalFix != null) null else CorrectionUndo.glideUndoTarget(text, alternatives.map { fixCase(it) })
         val glideAt = editorInstance.activeContent.selection.start
+        flushGlideFix()
         if (!editorInstance.commitGesture(text)) return
         // Glided where a finished word was just backspaced away or into: the user's own fix ([learnHandFix]).
         // The editor may have put a space in front of the glided word, so it starts at the cursor or one on.
-        editedWord?.let { edited ->
-            // What the user glided, not what an existing My correction made of it.
-            if (edited.start == glideAt || edited.start == glideAt + 1) learnHandFix(glided, edited.start) else editedWord = null
+        val written = wordEndingAtCursor()
+        val edited = editedWord
+        editedWord = null
+        // Held until the user moves on ([GlideFix]): a misread glide must not be learned. What the user
+        // glided, not what an existing My correction made of it.
+        pendingGlideFix = if (edited != null && written != null && written.second == edited.start &&
+            (edited.start == glideAt || edited.start == glideAt + 1) && edited.before == textInFrontOf(edited.start)
+        ) {
+            GlideFix(edited.word, glided, written.first, edited.start, edited.before)
+        } else {
+            null
         }
-        lastGlided = wordEndingAtCursor()?.let { (w, at) -> textInFrontOf(at)?.let { AutoFixed(glided, w, at, it) } }
+        lastGlided = written?.let { (w, at) -> textInFrontOf(at)?.let { AutoFixed(glided, w, at, it) } }
         if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return
         if (personalFix != null) {
             // Backspace takes it back to what was glided, like any correction (and counts as an undo of it).
