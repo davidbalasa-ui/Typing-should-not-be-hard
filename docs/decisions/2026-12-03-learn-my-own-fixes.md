@@ -18,6 +18,11 @@ backspacing into `nof` and writing `not`, or tapping `not` in the strip, left `n
   fix a word the corrector wrote (`nof` swapped to `now`, you write `not`), the pair is what you typed
   (`nof` → not). A word is tied to the text in front of it, so another field or a jump elsewhere never
   matches.
+- **Not learned:** a glide the decoder read wrong (`now` for a glided `not`: not your slip, and learning it
+  would put `not` first whenever you type `now`); a longer word tapped while still typing (`ther` → their is
+  finishing the word); a real word changed into one no dictionary or My words knows (taking back a
+  correction). A capital that came only from a sentence start is dropped (`Nof` → `Not` is nof → not); a
+  name keeps its capital. Enter counts as finishing the word, like Space.
 - **Only slips** (`ManualFixes.isLearnablePair`): single words, at most one letter longer or shorter, one
   edit apart up to 4 letters and two from 5 letters (a letter changed, added, dropped or two swapped). Not a
   completion (`trav` → travel), a cut-off ending (`cats` → cat), a rewrite (`cat` → dog) or a change of case.

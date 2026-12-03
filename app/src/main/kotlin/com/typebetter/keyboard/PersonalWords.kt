@@ -104,6 +104,8 @@ object PersonalWords {
 
     private fun newOfferTicket(): Long = synchronized(offerLock) { ++offerTicket }
 
+    private fun currentOfferTicket(): Long = synchronized(offerLock) { offerTicket }
+
     private fun setOffers(ticket: Long, offers: List<StripOffer>) {
         synchronized(offerLock) {
             if (ticket == offerTicket) _offers.value = offers
@@ -581,18 +583,39 @@ object PersonalWords {
      */
     fun onManualFix(typed: String, fixed: String, isKnown: (String) -> Boolean) {
         if (!ManualFixes.isLearnablePair(typed, fixed)) return
-        // Taken now, in order with the keyboard's other offer requests (the caller asks after the word's
-        // "+ word" request, so this one is newer): a later word's answer then always wins over this one.
-        val ticket = newOfferTicket()
+        // Not a new ticket yet: that would void the "+ word" answer for the same word whenever nothing is
+        // learned. The Learned chip shows only if no later word has asked for the strip since.
+        val seenTicket = currentOfferTicket()
         scope.launch {
-            val known = isMyWord(typed) || runCatching { isKnown(typed) }.getOrDefault(true)
+            fun known(w: String) = isMyWord(w) || runCatching { isKnown(w) }.getOrDefault(true)
+            val typedKnown = known(typed)
+            // A real word changed into one no dictionary or My words knows is taking back a correction (or a
+            // name being typed), not fixing a slip.
+            if (typedKnown && !known(fixed) && !known(fixed.lowercase())) return@launch
+            // A capital that came only from where the word stood (a sentence start) is not part of the fix:
+            // "Nof" → "Not" there is nof → not everywhere else. A name keeps its capital.
+            val (t, f) = if (typed.firstOrNull()?.isUpperCase() == true && fixed.firstOrNull()?.isUpperCase() == true &&
+                fixed.drop(1).none { it.isUpperCase() } && known(fixed.lowercase()) && !isMyWord(fixed)
+            ) {
+                typed.replaceFirstChar { it.lowercaseChar() } to fixed.lowercase()
+            } else {
+                typed to fixed
+            }
             var learned: Fix? = null
             update { rules ->
-                val (updated, fix) = rules.recordManualFix(typed, fixed, known, System.currentTimeMillis())
+                val (updated, fix) = rules.recordManualFix(t, f, typedKnown, System.currentTimeMillis())
                 learned = fix
                 updated
             }
-            learned?.let { setOffers(ticket, listOf(StripOffer.Learned(it.typed, it.meant))) }
+            val fix = learned ?: return@launch
+            synchronized(offerLock) {
+                // Learned outranks the same word's "+ word" answer still in flight, so it takes a ticket of
+                // its own; a later word's request (a newer ticket) still wins.
+                if (offerTicket == seenTicket) {
+                    offerTicket++
+                    _offers.value = listOf(StripOffer.Learned(fix.typed, fix.meant))
+                }
+            }
         }
     }
 
