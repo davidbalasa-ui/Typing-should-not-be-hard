@@ -174,6 +174,7 @@ fun MyCorrectionsScreen() = FlorisScreen {
             val suggest = stringRes(R.string.typebetter__fix_mode_suggest)
             val phrase = stringRes(R.string.typebetter__fix_phrase)
             val starter = stringRes(R.string.typebetter__corrections_from_starter)
+            val learned = stringRes(R.string.typebetter__corrections_learned)
             fixes.forEach { fix ->
                 Preference(
                     icon = Icons.Default.AutoFixHigh,
@@ -182,6 +183,7 @@ fun MyCorrectionsScreen() = FlorisScreen {
                         if (fix.mode == FixMode.AUTO) auto else suggest,
                         phrase.takeIf { fix.isPhrase },
                         starter.takeIf { fix.source == Source.STARTER },
+                        learned.takeIf { fix.source == Source.LEARNED },
                     ).joinToString(" · "),
                     onClick = { editing = fix },
                     trailing = {

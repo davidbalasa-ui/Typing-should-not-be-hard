@@ -748,6 +748,54 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     private var wordLeftAsTypedEnd: Int = -1
 
     /**
+     * TypeBetter: a finished word the user went back into with Backspace, as it stood before the first
+     * backspace, and where it starts. Typed, glided and dictated words alike: it is read from the editor, not
+     * from how the word got there. When the word at that spot is finished again (Space, punctuation) or
+     * replaced from the strip and has become a different word, the pair is offered to
+     * [PersonalWords.onManualFix], which learns it as a My correction the second time ([ManualFixes]).
+     * Self-validating like [wordLeftAsTyped]: only believed when the new word starts where it did.
+     */
+    private data class EditedWord(val word: String, val start: Int)
+
+    private var editedWord: EditedWord? = null
+
+    /**
+     * Notes the finished word the cursor stands at the end of, before a backspace starts changing it. Only
+     * the first backspace into a word counts (the original), and never a word still being typed: that one
+     * has tap evidence, a finished one has none ([TouchTrace] is reset when a word ends).
+     */
+    private fun noteWordBeforeBackspace() {
+        val content = editorInstance.activeContent
+        if (!content.selection.isCursorMode) return
+        val word = content.currentWordText
+        val range = content.currentWord
+        if (word.isBlank() || !range.isValid || range.end != content.selection.start) return
+        if (editedWord?.start == range.start) return
+        if (TouchTrace.pointsFor(word) != null) return
+        editedWord = EditedWord(word, range.start)
+    }
+
+    /**
+     * The word that stood at [start] is now [finished]: when that is a different word, offer the pair to be
+     * learned. Not in password fields, incognito, correction boxes, or with word learning switched off.
+     */
+    private fun learnHandFix(finished: String, start: Int, original: String? = null) {
+        val edited = editedWord
+        editedWord = null
+        val before = original ?: edited?.takeIf { it.start == start }?.word ?: return
+        if (before == finished || finished.isBlank()) return
+        if (activeState.isIncognitoMode || activeState.keyVariation == KeyVariation.PASSWORD) return
+        if (isVerbatimField() || !prefs.wordLearningIsOn) return
+        val subtypes = (listOf(subtypeManager.activeSubtype) + subtypeManager.subtypes).distinct()
+        PersonalWords.onManualFix(before, finished) { w ->
+            subtypes.any { subtype ->
+                nlpManager.getFrequencyForWord(subtype, w) > 0.0 ||
+                    nlpManager.getFrequencyForWord(subtype, w.lowercase()) > 0.0
+            }
+        }
+    }
+
+    /**
      * Everything that has to happen when a word ends: apply the correction the strip had marked, or —
      * when there is none — offer the word to the vocabulary, and drop the tap evidence either way.
      *
@@ -779,8 +827,13 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             commitAutoCorrection(candidate)
             lastTypedWord = null
             wordLeftAsTyped = null
+            editedWord = null
         } else {
             lastWordCorrection = null
+            // A word gone back into and finished as another word: the user's own fix ([learnHandFix]).
+            // Only here, where the word stands as the user wrote it; a word the corrector swapped is not
+            // the user's statement.
+            editorInstance.activeContent.let { c -> learnHandFix(c.composingText, c.composing.start) }
             offerFinishedWordForLearning()
             wordLeftAsTyped = lastTypedWord?.toString()
             wordLeftAsTypedEnd = editorInstance.activeContent.selection.end
@@ -884,6 +937,13 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             // context, kept deliberately narrow: letters and an apostrophe, nothing else.
             val picked = candidate.text.toString()
             val content = editorInstance.activeContent
+            // The word this tap replaces, fixed by the user's own choice ([learnHandFix]): the word as it
+            // stood before a backspace went into it, or else the word as it stands. Typed, glided or
+            // dictated alike; a completion (`trav` → travel) is not a fix and is not learned.
+            val replaced = content.composingText.ifEmpty { content.currentWordText }
+            val replacedStart = if (content.composingText.isNotEmpty()) content.composing.start else content.currentWord.start
+            val original = editedWord?.takeIf { it.start == replacedStart }?.word ?: replaced
+            if (original.isNotBlank() && !picked.contains(' ')) learnHandFix(picked, replacedStart, original)
             val before = content.textBeforeSelection.removeSuffix(content.composingText).trimEnd()
             val previous = before.takeLastWhile { DictFold.isWordChar(it) || it == '\'' }
             // A missing-space split ("is made") is two words: the previous word pairs with its first, and
@@ -950,7 +1010,13 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val text = personalFix ?: glided
         // Cased together with the word, before the commit can move the shift state on.
         val shorter = if (personalFix != null) null else CorrectionUndo.glideUndoTarget(text, alternatives.map { fixCase(it) })
+        val glideAt = editorInstance.activeContent.selection.start
         if (!editorInstance.commitGesture(text)) return
+        // Glided where a finished word was just backspaced away or into: the user's own fix ([learnHandFix]).
+        // The editor may have put a space in front of the glided word, so it starts at the cursor or one on.
+        editedWord?.let { edited ->
+            if (edited.start == glideAt || edited.start == glideAt + 1) learnHandFix(text, edited.start) else editedWord = null
+        }
         if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return
         if (personalFix != null) {
             // Backspace takes it back to what was glided, like any correction (and counts as an undo of it).
@@ -1366,6 +1432,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             undoCursorAtKeep = null
             return
         }
+        // Before the glided word can go whole: a word deleted and glided again is a fix too.
+        noteWordBeforeBackspace()
         if (deleteShortenedGlideWord()) {
             undoCursorAtKeep = null
             return

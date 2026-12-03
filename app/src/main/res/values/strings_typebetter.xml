@@ -4,6 +4,8 @@
     <!-- Suggestion strip offers -->
     <string name="typebetter__offer_stop_title">Don\'t fix</string>
     <string name="typebetter__offer_add_hint">Add to My words</string>
+    <string name="typebetter__offer_learned_title">Learned</string>
+    <string name="typebetter__offer_learned_hint">tap to undo</string>
 
     <!-- Home entry and screen -->
     <string name="typebetter__screen_title">My words &amp; fixes</string>
@@ -225,6 +227,7 @@
     <string name="typebetter__corrections_empty">None yet. Add your first one above.</string>
     <string name="typebetter__corrections_edit_hint">Tap one to change it, stop it changing by itself, or delete it.</string>
     <string name="typebetter__corrections_from_starter">From the starter pack</string>
+    <string name="typebetter__corrections_learned">Learned from your own fixes</string>
     <string name="typebetter__corrections_try">Try it in the box at the bottom: type the word, then a space.</string>
     <string name="typebetter__corrections_autocorrect_off">Auto-correct is off, so your corrections are only suggested, never made by themselves.</string>
     <string name="typebetter__corrections_suggestions_off">Suggestions are off, so your corrections are not used while typing.</string>
