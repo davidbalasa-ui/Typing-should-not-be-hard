@@ -126,11 +126,11 @@ class ClearLeadEvalTest {
                     newlyHarmed.size, foreignReadings.size, newlyHarmed.joinToString { "${it.typed}>${it.lead}" }),
         )
         // Measured 2026-12-03: 67.5 % -> 89.8 % of 6,772, 1 newly wrong (wgo, meant ago, read as who), and 4 of
-        // 3,903 German stand-ins changed (offen, orten -> often; lese -> less; euch -> such). The bounds hold the
-        // rule to that price: at least 20 points more, at most 0.1 % newly wrong and 0.15 % of stand-ins.
+        // 3,903 German stand-ins changed. That is the price David chose; any new victim fails here.
         assertTrue(fixedAfter >= fixedBefore + total * 20 / 100, "the rule should fix at least 20 points more")
-        assertTrue(newlyWrong * 1000 <= total, "at most 0.1 % of common-word slips may newly be swapped wrong ($newlyWrong)")
-        assertTrue(newlyHarmed.size * 10_000 <= foreignReadings.size * 15, "at most 0.15 % of German stand-ins may newly change: $newlyHarmed")
+        assertTrue(newlyWrong <= 1, "only wgo may newly be swapped for the wrong word ($newlyWrong)")
+        val accepted = setOf("offen", "orten", "lese", "euch")
+        assertTrue(newlyHarmed.all { it.typed in accepted }, "a new German stand-in changed: $newlyHarmed")
     }
 
     /**
@@ -177,8 +177,9 @@ class ClearLeadEvalTest {
             }
         }
         println("Clear lead after a previous word: adds $right right, $wrong wrong of $total slips; German stand-ins newly changed ${harmed.size}: $harmed")
-        assertTrue(harmed.size * 10_000 <= COMMON_PREVIOUS.size * foreign.size * 15, "at most 0.15 % of German stand-ins may newly change after a common word: $harmed")
-        assertTrue(wrong * 1000 <= total, "at most 0.1 % of slips may newly be swapped for the wrong word ($wrong of $total)")
+        // Measured 2026-12-03: 72 stand-in readings of 78,060 changed, 12 wrong of 29,699 slips (8 previous words).
+        assertTrue(harmed.size <= 72, "more German stand-ins changed after a common word than measured: $harmed")
+        assertTrue(wrong <= 12, "more slips swapped for the wrong word than measured ($wrong of $total)")
         assertTrue(right > total / 50, "the rule should add fixes after a previous word too ($right of $total)")
     }
 }

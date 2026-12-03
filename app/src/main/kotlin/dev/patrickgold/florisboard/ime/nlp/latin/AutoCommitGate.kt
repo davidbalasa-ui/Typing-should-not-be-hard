@@ -166,8 +166,9 @@ object AutoCommitGate {
      * `tbe`, `tge` and `rhe` were never swapped for `the` unless the previous word vouched for it, which it
      * cannot at the start of a message, after a comma or after a name.
      *
-     * This rule lets exactly one whole-key slip through when the reading is one of the most common words
-     * and nothing else comes close. Measured in `ClearLeadEvalTest` (Balanced, no previous word): slips in
+     * This rule lets about one whole key of slip through (a total cost cap, so one key beside plus a little
+     * off-centre tapping also passes) when the reading is one of the most common words and nothing else
+     * comes close. Measured in `ClearLeadEvalTest` (Balanced, no previous word): slips in
      * the 400 most common English words fixed 67.5 % → 89.8 %, wrong fixes 2.07 % → 2.08 %, and 4 of
      * 3,903 German stand-ins (names, foreign words) newly changed.
      */
