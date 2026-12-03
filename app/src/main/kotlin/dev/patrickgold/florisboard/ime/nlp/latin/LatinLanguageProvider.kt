@@ -2800,6 +2800,12 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         }
     }
 
+    /** The dictionary's spelling of each folded key ("i" → I), or the key itself where it has none. */
+    suspend fun canonicalForms(subtype: Subtype, keys: List<String>): List<String> {
+        val index = lowerIndexFor(subtype)
+        return keys.map { index.canonical[it] ?: it }
+    }
+
     /** Takes a use of [word] back: the user changed it by hand into another word. */
     suspend fun forgetUsage(subtype: Subtype, word: String) {
         val lang = dictLangFor(subtype) ?: return

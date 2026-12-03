@@ -63,7 +63,7 @@ class LearningStats {
     @Synchronized
     fun weeks(today: Long): List<Week> {
         val last = weekStartOf(today)
-        val first = (last - 7L * (WEEKS_KEPT - 1)).coerceAtLeast(weeks.firstKey() ?: last)
+        val first = (last - 7L * (WEEKS_KEPT - 1)).coerceAtLeast(weeks.firstEntry()?.key ?: last)
         val out = ArrayList<Week>()
         var w = first
         while (w <= last) {
@@ -108,8 +108,6 @@ class LearningStats {
         }
         while (weeks.size > WEEKS_KEPT) weeks.pollFirstEntry()
     }
-
-    private fun java.util.TreeMap<Long, IntArray>.firstKey(): Long? = if (isEmpty()) null else firstEntry().key
 
     companion object {
         const val WEEKS_KEPT = 12

@@ -76,4 +76,11 @@ class LearningStatsTest {
         assertEquals(5.0, now)
         assertNull(LearningStats.undoTrend(s.weeks(monday + 7L * 7).takeLast(4)), "no earlier month to compare with")
     }
+
+    @Test
+    fun emptyStatsShowThisWeekEmpty() {
+        val weeks = LearningStats().weeks(monday + 2)
+        assertEquals(listOf(monday), weeks.map { it.weekStartDay })
+        assertEquals(0, weeks.single()[Event.WORD])
+    }
 }

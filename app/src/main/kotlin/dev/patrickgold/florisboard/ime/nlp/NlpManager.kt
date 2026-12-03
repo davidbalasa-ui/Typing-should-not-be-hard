@@ -807,18 +807,27 @@ class NlpManager(context: Context) {
      * strip pick, a dictation). Never in incognito or fields that asked for no suggestions, and only with word
      * learning on, like every other thing the keyboard learns.
      */
-    fun noteWordUsage(text: String) {
+    fun noteWordUsage(text: String, countWord: Boolean = true) {
         if (text.isBlank() || !prefs.wordLearningIsOn) return
         if (keyboardManager.activeState.isIncognitoMode || !wordSuggestionsWanted()) return
         // The base the learning stats measure hand fixes against: every word, known to the dictionary or not.
-        com.typebetter.keyboard.LearningStatsStore.add(
-            com.typebetter.personal.LearningStats.Event.WORD,
-            text.split(' ', '\n', '\t').count { w -> w.any { it.isLetter() } },
-        )
+        if (countWord) {
+            com.typebetter.keyboard.LearningStatsStore.add(
+                com.typebetter.personal.LearningStats.Event.WORD,
+                text.split(' ', '\n', '\t').count { w -> w.any { it.isLetter() } },
+            )
+        }
         val subtype = subtypeManager.activeSubtype
         scope.launch {
             (getSuggestionProvider(subtype) as? LatinLanguageProvider)?.noteUsage(subtype, text)
         }
+    }
+
+    /** The dictionary spelling of each folded usage key ([LatinLanguageProvider.noteUsage]), for showing them. */
+    suspend fun displayFormsOf(keys: List<String>): List<String> {
+        val subtype = subtypeManager.activeSubtype
+        val provider = getSuggestionProvider(subtype) as? LatinLanguageProvider ?: return keys
+        return provider.canonicalForms(subtype, keys)
     }
 
     /** Takes a use of [word] back: the user changed it by hand. */

@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -24,12 +25,14 @@ import com.typebetter.keyboard.PersonalWords
 import com.typebetter.keyboard.WordUsageStore
 import com.typebetter.personal.LearningStats
 import com.typebetter.personal.LearningStats.Event
+import com.typebetter.personal.ManualFixes
 import com.typebetter.personal.Source
 import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.app.LocalNavController
 import dev.patrickgold.florisboard.app.Routes
 import dev.patrickgold.florisboard.ime.nlp.latin.LatinLanguageProvider
 import dev.patrickgold.florisboard.lib.compose.FlorisScreen
+import dev.patrickgold.florisboard.nlpManager
 import dev.patrickgold.florisboard.subtypeManager
 import org.florisboard.lib.compose.stringRes
 import androidx.compose.ui.platform.LocalContext
@@ -62,15 +65,25 @@ fun LearningStatsScreen() = FlorisScreen {
         val learned = remember(rules.fixes) {
             rules.fixes.filter { it.source == Source.LEARNED }.sortedByDescending { it.addedAt }
         }
-        val waiting = remember(rules.manualFixCounts) {
-            rules.manualFixCounts.filterValues { it > 0 }.keys.sorted()
+        // Only the ones still remembered: an older one starts over at the next fix ([ManualFixes.FORGET_AFTER_MS]).
+        val waiting = remember(rules.manualFixCounts, rules.manualFixSeen) {
+            val now = System.currentTimeMillis()
+            rules.manualFixCounts.filter { (key, n) ->
+                n > 0 && (rules.manualFixSeen[key]?.let { now - it <= ManualFixes.FORGET_AFTER_MS } ?: false)
+            }.keys.sorted()
         }
         val lang = remember {
             runCatching {
                 LatinLanguageProvider.normalizeLang(context.subtypeManager().value.activeSubtype.primaryLocale.language)
             }.getOrDefault("en")
         }
-        val everyday = remember(changes) { WordUsageStore.usage.topWords(lang, 15) }
+        val everydayKeys = remember(changes) { WordUsageStore.usage.topWords(lang, 15) }
+        // Shown as the dictionary spells them (I, not i), not as they are stored for lookup.
+        val everyday by produceState(initialValue = everydayKeys, everydayKeys) {
+            val forms = runCatching { context.nlpManager().value.displayFormsOf(everydayKeys.map { it.first }) }.getOrNull()
+            value = if (forms == null || forms.size != everydayKeys.size) everydayKeys
+            else everydayKeys.mapIndexed { i, (_, n) -> forms[i] to n }
+        }
         val leading = remember(changes) { WordUsageStore.usage.wordsWithBoost(lang) }
 
         TbIntro(
@@ -151,8 +164,8 @@ fun LearningStatsScreen() = FlorisScreen {
                     summary = if (fix.addedAt > 0L) {
                         stringRes(
                             R.string.typebetter__learned_since,
-                            "date" to LocalDate.ofEpochDay(fix.addedAt / 86_400_000L)
-                                .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)),
+                            "date" to java.time.Instant.ofEpochMilli(fix.addedAt).atZone(java.time.ZoneId.systemDefault())
+                                .toLocalDate().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)),
                         )
                     } else null,
                     onClick = { navController.navigate(Routes.Settings.TypeBetterCorrections) },
