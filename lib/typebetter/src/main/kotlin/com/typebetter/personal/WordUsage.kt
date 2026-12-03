@@ -98,6 +98,21 @@ class WordUsage(private val clock: () -> Long = System::currentTimeMillis) {
         return entries.count { (k, e) -> k.startsWith(prefix) && boostFor(decayed(e, now)) > 0.0 }
     }
 
+    /** The [n] words with the most uses in [lang] that have a lead, most used first, with their uses (rounded). */
+    @Synchronized
+    fun topWords(lang: String, n: Int): List<Pair<String, Int>> {
+        val now = clock()
+        val prefix = "$lang\t"
+        return entries.asSequence()
+            .filter { it.key.startsWith(prefix) }
+            .map { it.key.substring(prefix.length) to decayed(it.value, now) }
+            .filter { boostFor(it.second) > 0.0 }
+            .sortedByDescending { it.second }
+            .take(n)
+            .map { it.first to Math.round(it.second).toInt() }
+            .toList()
+    }
+
     private fun prune(now: Long) {
         val keep = entries.entries.sortedByDescending { decayed(it.value, now) }.take(MAX_WORDS).map { it.key }.toSet()
         entries.keys.retainAll(keep)

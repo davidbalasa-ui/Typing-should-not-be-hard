@@ -166,6 +166,7 @@ class FlorisApplication : Application() {
         // TypeBetter: load My fixes, apply the starter pack once, keep the weekly copy.
         com.typebetter.keyboard.PersonalWords.init(this)
         com.typebetter.keyboard.WordUsageStore.init(this)
+        com.typebetter.keyboard.LearningStatsStore.init(this)
     }
 
     private inner class BootComplete : BroadcastReceiver() {

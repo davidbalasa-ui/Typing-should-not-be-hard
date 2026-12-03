@@ -1,0 +1,204 @@
+package com.typebetter.keyboard.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.typebetter.keyboard.LearningStatsStore
+import com.typebetter.keyboard.PersonalWords
+import com.typebetter.keyboard.WordUsageStore
+import com.typebetter.personal.LearningStats
+import com.typebetter.personal.LearningStats.Event
+import com.typebetter.personal.Source
+import dev.patrickgold.florisboard.R
+import dev.patrickgold.florisboard.app.LocalNavController
+import dev.patrickgold.florisboard.app.Routes
+import dev.patrickgold.florisboard.ime.nlp.latin.LatinLanguageProvider
+import dev.patrickgold.florisboard.lib.compose.FlorisScreen
+import dev.patrickgold.florisboard.subtypeManager
+import org.florisboard.lib.compose.stringRes
+import androidx.compose.ui.platform.LocalContext
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import kotlin.math.roundToInt
+
+/**
+ * "What TypeBetter learned" (David, 2026-12-03, stage 3 of "learn me better"): the answer to "how do I know the
+ * learning works?". This week's numbers, the trend of corrections taken back, the fixes it learned from his own
+ * hand fixes, the ones it has seen once, and the everyday words that now lead in close calls. Counts only, all
+ * on the phone ([LearningStatsStore], [WordUsageStore], [PersonalWords]).
+ */
+@Composable
+fun LearningStatsScreen() = FlorisScreen {
+    title = stringRes(R.string.typebetter__learned_title)
+    iconSpaceReserved = false
+
+    val navController = LocalNavController.current
+    val context = LocalContext.current
+    val changes by LearningStatsStore.changes.collectAsState()
+    val rules by PersonalWords.rules.collectAsState()
+
+    content {
+        val today = LearningStatsStore.today()
+        val weeks = remember(changes) { LearningStatsStore.stats.weeks(today) }
+        val thisWeek = weeks.lastOrNull() ?: LearningStats.Week(LearningStats.weekStartOf(today), emptyMap())
+        val trend = remember(weeks) { LearningStats.undoTrend(weeks) }
+        val learned = remember(rules.fixes) {
+            rules.fixes.filter { it.source == Source.LEARNED }.sortedByDescending { it.addedAt }
+        }
+        val waiting = remember(rules.manualFixCounts) {
+            rules.manualFixCounts.filterValues { it > 0 }.keys.sorted()
+        }
+        val lang = remember {
+            runCatching {
+                LatinLanguageProvider.normalizeLang(context.subtypeManager().value.activeSubtype.primaryLocale.language)
+            }.getOrDefault("en")
+        }
+        val everyday = remember(changes) { WordUsageStore.usage.topWords(lang, 15) }
+        val leading = remember(changes) { WordUsageStore.usage.wordsWithBoost(lang) }
+
+        TbIntro(
+            text = stringRes(R.string.typebetter__learned_intro),
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
+        )
+
+        // ── This week ──
+        TbSectionLabel(stringRes(R.string.typebetter__learned_this_week))
+        Card(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                StatLine(stringRes(R.string.typebetter__learned_words), thisWeek[Event.WORD].toString())
+                StatLine(stringRes(R.string.typebetter__learned_auto), thisWeek[Event.AUTO_FIX].toString())
+                StatLine(
+                    stringRes(R.string.typebetter__learned_undone),
+                    thisWeek[Event.UNDONE].toString() + (thisWeek.undoRate?.let { " · ${percent(it)}" } ?: ""),
+                )
+                StatLine(stringRes(R.string.typebetter__learned_hand), thisWeek[Event.HAND_FIX].toString())
+                StatLine(stringRes(R.string.typebetter__learned_new_fixes), thisWeek[Event.LEARNED].toString())
+            }
+        }
+        Text(
+            text = when {
+                trend == null -> stringRes(R.string.typebetter__learned_trend_unknown)
+                trend.second < trend.first -> stringRes(
+                    R.string.typebetter__learned_trend_down, "before" to percent(trend.first), "now" to percent(trend.second),
+                )
+                else -> stringRes(
+                    R.string.typebetter__learned_trend_not_down, "before" to percent(trend.first), "now" to percent(trend.second),
+                )
+            },
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        // ── Week by week ──
+        val shown = weeks.takeLast(8).reversed().filter { it.counts.isNotEmpty() }
+        if (shown.isNotEmpty()) {
+            TbSectionLabel(stringRes(R.string.typebetter__learned_weeks))
+            val dateFormat = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
+            for (week in shown) {
+                TbRow(
+                    title = stringRes(
+                        R.string.typebetter__learned_week_of,
+                        "date" to LocalDate.ofEpochDay(week.weekStartDay).format(dateFormat),
+                    ),
+                    summary = stringRes(
+                        R.string.typebetter__learned_week_summary,
+                        "auto" to week[Event.AUTO_FIX].toString(),
+                        "undone" to (week.undoRate?.let { percent(it) } ?: "–"),
+                        "hand" to week[Event.HAND_FIX].toString(),
+                        "words" to week[Event.WORD].toString(),
+                    ),
+                )
+            }
+        }
+
+        // ── Learned from your fixes ──
+        TbSectionLabel(stringRes(R.string.typebetter__corrections_learned))
+        if (learned.isEmpty()) {
+            TbIntro(
+                text = stringRes(R.string.typebetter__learned_none_yet),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+        } else {
+            for (fix in learned) {
+                TbRow(
+                    title = "${fix.typed}  →  ${fix.meant}",
+                    icon = Icons.Default.AutoFixHigh,
+                    summary = if (fix.addedAt > 0L) {
+                        stringRes(
+                            R.string.typebetter__learned_since,
+                            "date" to LocalDate.ofEpochDay(fix.addedAt / 86_400_000L)
+                                .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)),
+                        )
+                    } else null,
+                    onClick = { navController.navigate(Routes.Settings.TypeBetterCorrections) },
+                )
+            }
+        }
+        if (waiting.isNotEmpty()) {
+            TbRow(
+                title = stringRes(R.string.typebetter__learned_waiting, "count" to waiting.size.toString()),
+                summary = waiting.take(8).joinToString("   ") { it.replace("→", " → ") },
+            )
+        }
+
+        // ── Your everyday words ──
+        TbSectionLabel(stringRes(R.string.typebetter__learned_everyday))
+        if (everyday.isEmpty()) {
+            TbIntro(
+                text = stringRes(R.string.typebetter__learned_everyday_none),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+        } else {
+            TbIntro(
+                text = stringRes(R.string.typebetter__learned_everyday_intro, "count" to leading.toString()),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+            Text(
+                text = everyday.joinToString("   ·   ") { (w, n) -> "$w $n" },
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                fontSize = 15.sp,
+                lineHeight = 24.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        TbIntro(
+            text = stringRes(R.string.typebetter__learned_privacy),
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 24.dp),
+        )
+    }
+}
+
+@Composable
+private fun StatLine(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, fontSize = 15.sp)
+        Text(value, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+private fun percent(value: Double): String = "${value.roundToInt()} %"

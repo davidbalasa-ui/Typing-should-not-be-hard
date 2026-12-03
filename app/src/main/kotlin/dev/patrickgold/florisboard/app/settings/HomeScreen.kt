@@ -19,6 +19,7 @@ package dev.patrickgold.florisboard.app.settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.outlined.Gif
 import androidx.compose.material.icons.automirrored.filled.ShortText
@@ -314,6 +315,13 @@ fun HomeScreen() = FlorisScreen {
         WordPeek(
             entries = remember(wordEntries) { peekEntries(wordEntries) },
             onClick = { navController.navigate(Routes.Settings.TypeBetterWords) },
+        )
+        // What the keyboard learned from typing (David, 2026-12-03): the "is it working?" screen.
+        TbRow(
+            title = stringRes(R.string.typebetter__learned_title),
+            summary = stringRes(R.string.typebetter__learned_summary),
+            icon = Icons.Default.AutoFixHigh,
+            onClick = { navController.navigate(Routes.Settings.TypeBetterLearned) },
         )
         val needsVoiceSetup = rememberDictationNeedsSetup()
         val providerId by prefs.dictate.transcriptionProviderId.collectAsState()

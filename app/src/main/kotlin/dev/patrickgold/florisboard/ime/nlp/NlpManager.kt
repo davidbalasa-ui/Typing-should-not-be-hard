@@ -810,6 +810,11 @@ class NlpManager(context: Context) {
     fun noteWordUsage(text: String) {
         if (text.isBlank() || !prefs.wordLearningIsOn) return
         if (keyboardManager.activeState.isIncognitoMode || !wordSuggestionsWanted()) return
+        // The base the learning stats measure hand fixes against: every word, known to the dictionary or not.
+        com.typebetter.keyboard.LearningStatsStore.add(
+            com.typebetter.personal.LearningStats.Event.WORD,
+            text.split(' ', '\n', '\t').count { w -> w.any { it.isLetter() } },
+        )
         val subtype = subtypeManager.activeSubtype
         scope.launch {
             (getSuggestionProvider(subtype) as? LatinLanguageProvider)?.noteUsage(subtype, text)

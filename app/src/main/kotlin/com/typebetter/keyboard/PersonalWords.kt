@@ -608,6 +608,7 @@ object PersonalWords {
                 updated
             }
             val fix = learned ?: return@launch
+            LearningStatsStore.add(com.typebetter.personal.LearningStats.Event.LEARNED)
             synchronized(offerLock) {
                 // Learned outranks the same word's "+ word" answer still in flight, so it takes a ticket of
                 // its own; a later word's request (a newer ticket) still wins.

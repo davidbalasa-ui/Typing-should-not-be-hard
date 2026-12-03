@@ -343,4 +343,26 @@
     <string name="typebetter__final_text_not_replaced" comment="Shown when a live dictation's preview could not be swapped for the finished text because the app ignored the edit (#39).">This app wouldn\'t let TypeBetter swap in the finished text, so the preview stays. The finished text is on your clipboard.</string>
     <string name="typebetter__storage_full_while_recording" comment="Shown once while dictating, as soon as the phone runs out of storage and the recording stops being saved (#39).">Your phone is out of storage, so this recording is no longer being saved. Stop now to keep what you said so far, then free up some space.</string>
     <string name="typebetter__storage_full_words_missing" comment="Shown after a stop when part of the recording could not be saved because storage ran out (#39). %1$d is a number of seconds.">Storage ran out while you spoke: about %1$d s of this recording could not be saved, so some words may be missing. Free up some space before your next dictation.</string>
+    <string name="typebetter__learned_title">What TypeBetter learned</string>
+    <string name="typebetter__learned_summary">Fixes it learned from you, your everyday words, and how often you undo a correction</string>
+    <string name="typebetter__learned_intro">How the learning is going, week by week. When it works, you undo fewer of its corrections and fix fewer words by hand.</string>
+    <string name="typebetter__learned_this_week">This week</string>
+    <string name="typebetter__learned_words">Words written</string>
+    <string name="typebetter__learned_auto">Fixed for you</string>
+    <string name="typebetter__learned_undone">You undid</string>
+    <string name="typebetter__learned_hand">You fixed by hand</string>
+    <string name="typebetter__learned_new_fixes">New fixes learned</string>
+    <string name="typebetter__learned_trend_down">Undos are down: {before} of its fixes were undone in the month before, {now} in the last four weeks.</string>
+    <string name="typebetter__learned_trend_not_down">Undos are not down yet: {before} of its fixes were undone in the month before, {now} in the last four weeks.</string>
+    <string name="typebetter__learned_trend_unknown">Keep typing: after a few weeks with enough corrections, this shows whether you undo fewer of them.</string>
+    <string name="typebetter__learned_weeks">Week by week</string>
+    <string name="typebetter__learned_week_of">Week of {date}</string>
+    <string name="typebetter__learned_week_summary">{auto} fixed for you · {undone} undone · {hand} fixed by hand · {words} words</string>
+    <string name="typebetter__learned_none_yet">When you fix the same typo by hand twice, TypeBetter learns it and it shows up here.</string>
+    <string name="typebetter__learned_since">Learned {date} · tap to edit in My corrections</string>
+    <string name="typebetter__learned_waiting">Seen once, learned if you fix it again: {count}</string>
+    <string name="typebetter__learned_everyday">Your everyday words</string>
+    <string name="typebetter__learned_everyday_intro">{count} words you write often now win close calls. Your most used, with how often:</string>
+    <string name="typebetter__learned_everyday_none">Words you write three times or more win close calls. None yet.</string>
+    <string name="typebetter__learned_privacy">All of this stays on your phone. Settings, Dictionary, Learned words, Forget all starts it over.</string>
 </resources>
