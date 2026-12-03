@@ -183,6 +183,7 @@ fun LearnedWordsScreen() = FlorisScreen {
                                 LearnedWordsStore.forgetAll(context)
                                 // TypeBetter: the everyday-word counts are part of what was learned too.
                                 com.typebetter.keyboard.WordUsageStore.clear()
+                                com.typebetter.keyboard.LearningStatsStore.clear()
                             }
                         },
                     ) { Text(stringRes(R.string.settings__learned__forget_all)) }

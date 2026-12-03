@@ -90,6 +90,8 @@ import dev.patrickgold.florisboard.nlpManager
 import dev.patrickgold.florisboard.subtypeManager
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicInteger
+import com.typebetter.keyboard.LearningStatsStore
+import com.typebetter.personal.LearningStats
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -731,6 +733,17 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             null
         }
         lastWordCorrection = pendingAutoCorrection
+        if (pendingAutoCorrection != null) countStat(LearningStats.Event.AUTO_FIX)
+    }
+
+    /**
+     * Counts [event] for the learning stats (counts only, never a word). Not in incognito, password or
+     * verbatim fields, and not with word learning off: nothing about typing there is kept.
+     */
+    private fun countStat(event: LearningStats.Event, n: Int = 1) {
+        if (activeState.isIncognitoMode || activeState.keyVariation == KeyVariation.PASSWORD) return
+        if (isVerbatimField() || !prefs.wordLearningIsOn) return
+        LearningStatsStore.add(event, n)
     }
 
     /**
@@ -986,6 +999,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         if (before == finished || finished.isBlank()) return
         if (activeState.isIncognitoMode || activeState.keyVariation == KeyVariation.PASSWORD) return
         if (isVerbatimField() || !prefs.wordLearningIsOn) return
+        countStat(LearningStats.Event.HAND_FIX)
         val subtypes = (listOf(subtypeManager.activeSubtype) + subtypeManager.subtypes).distinct()
         PersonalWords.onManualFix(before, finished) { w ->
             subtypes.any { subtype ->
@@ -1172,10 +1186,17 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             // and the picked word is a word the user writes.
             val frontHere = textInFrontOf(replacedStart)
             val standingHere = anchoredEdit?.standing ?: glideFix?.standing ?: replaced
-            if (standingHere != picked) takeBackUse(standingHere, replacedStart, frontHere)
-            if (replaced != standingHere && replaced != picked) takeBackUse(replaced, replacedStart, frontHere)
-            if (!isVerbatimField() && activeState.keyVariation != KeyVariation.PASSWORD) {
-                nlpManager.noteWordUsage(picked)
+            var replacesCounted = false
+            if (standingHere != picked) replacesCounted = takeBackUse(standingHere, replacedStart, frontHere)
+            if (replaced != standingHere && replaced != picked) {
+                replacesCounted = takeBackUse(replaced, replacedStart, frontHere) || replacesCounted
+            }
+            // The same word tapped over itself was counted when it was finished; once is enough.
+            val pickedAlreadyCounted = standingHere == picked &&
+                recentlyCounted.any { it.start == replacedStart && it.before == frontHere && it.word == picked }
+            if (!pickedAlreadyCounted && !isVerbatimField() && activeState.keyVariation != KeyVariation.PASSWORD) {
+                // A word that replaces a counted one is not one more word written (learning stats).
+                nlpManager.noteWordUsage(picked, wordsAlreadyCounted = if (replacesCounted) 1 else 0)
                 // A prediction after a space replaces no word: it is written at the cursor.
                 val pickedAt = if (replacedStart >= 0) replacedStart else content.selection.start
                 if (!picked.contains(' ')) rememberCounted(picked, pickedAt, textInFrontOf(pickedAt))
@@ -1277,6 +1298,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         if (personalFix != null) {
             // Backspace takes it back to what was glided, like any correction (and counts as an undo of it).
             pendingAutoCorrection = AutoCorrection(inserted = text, replaced = glided, glidedFix = true)
+            countStat(LearningStats.Event.AUTO_FIX)
         } else if (shorter != null) {
             pendingAutoCorrection = AutoCorrection(inserted = text, replaced = shorter, fromGlide = true)
         }
@@ -1582,9 +1604,10 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // dictionary word by construction, which is exactly what that reasoning treats as a typo.
         val restored = correction.typedWord ?: correction.replaced.trim()
         // Usage ranking: a next-word fix took back the use of the word it replaced; the user just kept that word.
-        usageTakenBackForFix?.takeIf { it == correction.typedWord }?.let { nlpManager.noteWordUsage(it) }
+        usageTakenBackForFix?.takeIf { it == correction.typedWord }?.let { nlpManager.noteWordUsage(it, wordsAlreadyCounted = 1) }
         usageTakenBackForFix = null
         if (correction.glidedFix) keepAsGlided = restored
+        if (!correction.fromGlide) countStat(LearningStats.Event.UNDONE)
         // A glide shortened to the decoder's other choice (`needed` → `need`) is not a rejected
         // correction: no rule was applied, and the restored word was never typed, so nothing is learned.
         // The word now stands as if typed: the next letter continues it, and the next backspace deletes a
@@ -1981,6 +2004,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         if (!editorInstance.replaceTextBeforeCursor(word.length, capitalized)) return
         pendingAutoCorrection = AutoCorrection(inserted = capitalized, replaced = word)
         lastWordCorrection = pendingAutoCorrection
+        countStat(LearningStats.Event.AUTO_FIX)
     }
 
     /**
@@ -2063,6 +2087,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // The text in front of the anchor, read from the editor like [text] (the cached content may lag here).
         val anchorFront = text.substring(0, text.length - at.length).takeLast(CONTEXT_PROOF)
         if (!editorInstance.replaceTextBeforeCursor(at.length, "$inserted ")) return
+        countStat(LearningStats.Event.AUTO_FIX)
         // Counted as used when Space ended it; the keyboard has now found it was a slip. Given back if the user
         // undoes the fix (see [undoAutoCorrection]).
         usageTakenBackForFix = if (takeBackUse(anchor, ANY_START, anchorFront)) anchor else null

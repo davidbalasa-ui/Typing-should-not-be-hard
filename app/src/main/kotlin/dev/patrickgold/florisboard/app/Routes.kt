@@ -171,6 +171,11 @@ object Routes {
         @Deeplink("settings/typebetter/corrections")
         object TypeBetterCorrections
 
+        // TypeBetter: What TypeBetter learned (learning stats).
+        @Serializable
+        @Deeplink("settings/typebetter/learned")
+        object TypeBetterLearned
+
         @Serializable
         @Deeplink("settings/dictate/cloud")
         object DictateCloud
@@ -422,6 +427,7 @@ object Routes {
             composableWithDeepLink(Settings.TypeBetterWords::class) { com.typebetter.keyboard.settings.MyWordsScreen() }
             composableWithDeepLink(Settings.TypeBetterKeys::class) { com.typebetter.keyboard.settings.KeysAndButtonsScreen() }
             composableWithDeepLink(Settings.TypeBetterCorrections::class) { com.typebetter.keyboard.settings.MyCorrectionsScreen() }
+            composableWithDeepLink(Settings.TypeBetterLearned::class) { com.typebetter.keyboard.settings.LearningStatsScreen() }
             composableWithDeepLink(Settings.DictateCloud::class) { DictateCloudScreen() }
             composableWithDeepLink(Settings.DictateProxy::class) { DictateProxyScreen() }
             composableWithDeepLink(Settings.DictateWear::class) { DictateWearScreen() }

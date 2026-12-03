@@ -807,12 +807,28 @@ class NlpManager(context: Context) {
      * strip pick, a dictation). Never in incognito or fields that asked for no suggestions, and only with word
      * learning on, like every other thing the keyboard learns.
      */
-    fun noteWordUsage(text: String) {
+    fun noteWordUsage(text: String, wordsAlreadyCounted: Int = 0) {
         if (text.isBlank() || !prefs.wordLearningIsOn) return
         if (keyboardManager.activeState.isIncognitoMode || !wordSuggestionsWanted()) return
+        // The base the learning stats measure hand fixes against: every word, known to the dictionary or not.
+        // [wordsAlreadyCounted]: words of [text] already counted where they stood (a pick over a finished word).
+        com.typebetter.keyboard.LearningStatsStore.add(
+            com.typebetter.personal.LearningStats.Event.WORD,
+            text.split(' ', '\n', '\t').count { w -> w.any { it.isLetter() } } - wordsAlreadyCounted,
+        )
         val subtype = subtypeManager.activeSubtype
         scope.launch {
             (getSuggestionProvider(subtype) as? LatinLanguageProvider)?.noteUsage(subtype, text)
+        }
+    }
+
+    /** The dictionary spelling of each folded usage key ([LatinLanguageProvider.noteUsage]), for showing them. */
+    suspend fun displayFormsOf(keys: List<String>): List<String> {
+        val subtype = subtypeManager.activeSubtype
+        // Off the main thread: the dictionary may still have to be read the first time.
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val provider = getSuggestionProvider(subtype) as? LatinLanguageProvider ?: return@withContext keys
+            provider.canonicalForms(subtype, keys)
         }
     }
 
