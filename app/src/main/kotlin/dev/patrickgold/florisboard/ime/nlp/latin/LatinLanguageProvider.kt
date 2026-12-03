@@ -2294,6 +2294,32 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                         margin = touchCorrections.topMargin,
                     )
                 }
+            // One whole key off a very common word with nothing close behind (`tbe` → `the`), which the per-tap
+            // budget refuses on short words and no previous word vouches for (start of a message, after a
+            // comma or a name). Measured on English only, in `ClearLeadEvalTest`. Like [contextBacked] the
+            // evidence is about the dictionary lead alone, so never past a fix of the user's own; a word in
+            // capitals or a capitalised word after another word (an acronym or a name) is only offered.
+            // A capital letter is the sentence's own only when the text before is empty or ends a sentence:
+            // after a comma, colon or bracket the previous word is unknown too, yet `Tge` there is a name.
+            val capitalStartsSentence = !wantCapitalized || content.textBeforeSelection
+                .removeSuffix(content.composingText).trimEnd(' ', '\t')
+                .let { it.isEmpty() || it.last() in ".!?\n" }
+            val clearLead = !allowAutoCommit && !contextBacked && autoCorrectOn && !slotClaimed && !splitHolds &&
+                topTouchCost != null && index.lang == ContextualFixes.LANG && !shoutedOrName && capitalStartsSentence &&
+                personalFixes.isEmpty() && touchCorrections != null && touchCorrections.words.isNotEmpty() &&
+                AutoCommitGate.allowsClearLead(
+                    totalCost = topTouchCost,
+                    strength = prefs.correction.autoCorrectStrength.get(),
+                    leadFreq = index.freq[index.fold(touchCorrections.words.first())] ?: 0,
+                    margin = touchCorrections.topMargin,
+                ) && run {
+                    // The word-pair table must not speak against it: no previous word, a previous word it
+                    // knows nothing after (a name), or one it has seen the lead follow. Cheapest first: the
+                    // total walks every pair that starts with the previous word.
+                    val lead = index.fold(touchCorrections.words.first())
+                    prevWord == null || bigrams.countOf("$prevWord $lead") > 0 ||
+                        (!bigrams.isEmpty && bigrams.totalAfter(prevWord) == 0L)
+                }
             // A slip in one of the user's own words (`xyloz` for Xylos): no dictionary word is near it, so
             // nothing above can open the gate, yet the user's list says what was meant ([OwnWordSlipGate]).
             val ownSlip = if (!allowAutoCommit && !contextBacked && autoCorrectOn && !slotClaimed && personalFixes.isNotEmpty()) {
@@ -2317,7 +2343,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             // precisely because it looks deliberate, never appears in the strip at all, so there is nothing
             // to long-press to teach it (issue #241).
             if (ownSlip != null ||
-                corrections.isNotEmpty() && (allowAutoCommit || contextBacked || !hadCandidatesBefore || shadow.offerFirst)
+                corrections.isNotEmpty() && (allowAutoCommit || contextBacked || clearLead || !hadCandidatesBefore || shadow.offerFirst)
             ) {
                 out.putIfAbsent(
                     word.lowercase(),
@@ -2361,7 +2387,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                         confidence = freq / 255.0,
                         // Only when nothing of the user's own already took the auto-commit slot: two bold
                         // candidates would be a lie about which one space is going to take.
-                        isEligibleForAutoCommit = (allowAutoCommit || contextBacked) && correction == lead &&
+                        isEligibleForAutoCommit = (allowAutoCommit || contextBacked || clearLead) && correction == lead &&
                             personalFixes.isEmpty() && freq >= AUTOCORRECT_MIN_FREQ,
                         sourceProvider = this,
                     ),

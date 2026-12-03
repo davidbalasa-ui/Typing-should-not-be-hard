@@ -157,4 +157,43 @@ object AutoCommitGate {
         val total = contextTotal()
         return total > 0 && count >= rule.minShare * total
     }
+
+    // ── One whole key off, on a very common word (TypeBetter, 2026-12-02) ───────────────────────────
+
+    /**
+     * The per-tap budget above is fair to long words and harsh to short ones: a finger that lands squarely
+     * on the next key costs about 1.0 (1.32 for the key below), and three taps buy only 0.9 at Balanced. So
+     * `tbe`, `tge` and `rhe` were never swapped for `the` unless the previous word vouched for it, which it
+     * cannot at the start of a message, after a comma or after a name.
+     *
+     * This rule lets exactly one whole-key slip through when the reading is one of the most common words
+     * and nothing else comes close. Measured in `ClearLeadEvalTest` (Balanced, no previous word): slips in
+     * the 400 most common English words fixed 67.5 % → 71.2 %, no new wrong fixes, and none of 3,903
+     * German stand-ins (names, foreign words) newly changed.
+     */
+    class ClearLeadRule(val maxCost: Float, val minFreq: Int, val minMargin: Double)
+
+    /** Null where the rule is off: Cautious swaps nothing the taps alone do not support. */
+    fun clearLeadRule(strength: AutoCorrectStrength): ClearLeadRule? = when (strength) {
+        AutoCorrectStrength.CAUTIOUS -> null
+        // 1.35 covers one key straight above or below (1.32) and nothing two keys away. A margin of 1.5 also
+        // turned `wgo` (ago) into `who`; a frequency floor of 230 turned the German `sog` into `dog`.
+        AutoCorrectStrength.BALANCED,
+        AutoCorrectStrength.AGGRESSIVE -> ClearLeadRule(maxCost = 1.35f, minFreq = 240, minMargin = 2.0)
+    }
+
+    /**
+     * True when the taps read one very common word, one key off at most, well ahead of every other reading.
+     * [margin] is the lead's score over the runner-up (null when nothing else was in the running).
+     */
+    fun allowsClearLead(
+        totalCost: Float,
+        strength: AutoCorrectStrength,
+        leadFreq: Int,
+        margin: Double?,
+        rule: ClearLeadRule? = clearLeadRule(strength),
+    ): Boolean {
+        if (rule == null) return false
+        return totalCost <= rule.maxCost && leadFreq >= rule.minFreq && (margin == null || margin >= rule.minMargin)
+    }
 }
