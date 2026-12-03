@@ -798,6 +798,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * without this the first word of one message could pair with the first word of the next.
      */
     fun forgetHandEdits() {
+        // A glide fix still standing in the old text is the user's (the app's Send button is moving on): learn
+        // it first. Checked against the text as it was, which the editor still holds at this point.
+        flushGlideFix()
         editedWord = null
         lastAutoFixed = null
         lastGlided = null
@@ -1049,14 +1052,20 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             // before the cursor ends in the word we just wrote. Same rule the provider uses for its own
             // context, kept deliberately narrow: letters and an apostrophe, nothing else.
             val picked = candidate.text.toString()
-            flushGlideFix()
             val content = editorInstance.activeContent
             // The word this tap replaces, fixed by the user's own choice ([learnHandFix]): the word as it
             // stood before a backspace went into it, or else the word as it stands. Typed, glided or
             // dictated alike; a completion (`trav` → travel) is not a fix and is not learned.
             val replaced = content.composingText.ifEmpty { content.currentWordText }
             val replacedStart = if (content.composingText.isNotEmpty()) content.composing.start else content.currentWord.start
-            val anchored = editedWord?.takeIf { it.start == replacedStart && it.before == textInFrontOf(replacedStart) }?.word
+            // A tap on a glide that replaced an edited word: the glide was not what the user meant, so the
+            // pair is the word from before the glide and this pick. A tap elsewhere leaves the glide standing.
+            val glideFix = pendingGlideFix?.takeIf {
+                it.start == replacedStart && it.written == replaced && it.before == textInFrontOf(replacedStart)
+            }
+            if (glideFix != null) pendingGlideFix = null else flushGlideFix()
+            val anchored = glideFix?.typed ?:
+                editedWord?.takeIf { it.start == replacedStart && it.before == textInFrontOf(replacedStart) }?.word
             // A word still being typed and a longer pick is most likely finishing it (`ther` → there or their),
             // not fixing it; same length or shorter (`nof` → not) is a fix. A glide the decoder read wrong is
             // not the user's slip.

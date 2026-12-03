@@ -214,10 +214,12 @@ abstract class AbstractEditorInstance(context: Context) {
     }
 
     open fun handleFinishInputView() {
+        keyboardManager.forgetHandEdits() // before the text is gone: a pending glide fix is learned against it
         reset()
     }
 
     open fun handleFinishInput() {
+        keyboardManager.forgetHandEdits() // before the text is gone: a pending glide fix is learned against it
         reset()
         currentInputConnection()?.requestCursorUpdates(CursorUpdateNone)
     }
