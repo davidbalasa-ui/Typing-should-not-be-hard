@@ -36,6 +36,9 @@ object WordUsageStore {
 
     private var saveJob: Job? = null
 
+    /** A change arrived while [saveJob] was already running: it writes once more before it ends. */
+    private var saveAgain = false
+
     private val versionCounter = java.util.concurrent.atomic.AtomicInteger()
 
     /** Bumped on every change, so a cached boost function can tell it is stale. */
@@ -49,12 +52,15 @@ object WordUsageStore {
         appContext = app
         scope.launch {
             val folder = File(app.filesDir, DIR).apply { mkdirs() }
-            for (f in listOf(File(folder, FILE), File(folder, "$FILE.bak"))) {
-                val text = runCatching { f.takeIf { it.exists() }?.readText() }.getOrNull() ?: continue
-                usage.load(text)
-                break
+            // Under the files' lock, so a "forget all" during start-up cannot be undone by the file read here.
+            synchronized(fileLock) {
+                for (f in listOf(File(folder, FILE), File(folder, "$FILE.bak"))) {
+                    val text = runCatching { f.takeIf { it.exists() }?.readText() }.getOrNull() ?: continue
+                    usage.load(text)
+                    break
+                }
+                loaded = true
             }
-            loaded = true
             versionCounter.incrementAndGet()
             if (usage.dirty) scheduleSave()
         }
@@ -77,12 +83,23 @@ object WordUsageStore {
 
     @Synchronized
     private fun scheduleSave() {
-        if (saveJob?.isActive == true) return
+        if (saveJob != null) {
+            saveAgain = true
+            return
+        }
         saveJob = scope.launch {
-            delay(SAVE_DELAY_MS)
-            // A use counted while the file was being written found this job still running and scheduled
-            // nothing: write again until nothing is left unsaved.
-            do { save() } while (loaded && usage.dirty)
+            while (true) {
+                delay(SAVE_DELAY_MS)
+                save()
+                // A change that arrived while this job ran is written by it: nothing is left for a later one.
+                synchronized(this@WordUsageStore) {
+                    if (!saveAgain) {
+                        saveJob = null
+                        return@launch
+                    }
+                    saveAgain = false
+                }
+            }
         }
     }
 

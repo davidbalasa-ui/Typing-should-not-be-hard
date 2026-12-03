@@ -2772,7 +2772,7 @@ object DictateController {
                 com.typebetter.keyboard.PersonalWords.fixTranscript(mapped, frequencyOf)
             }.also {
                 // Only what the user said: a live prompt's answer or an AI rewording is not their wording.
-                if (!isLive && finalText == text) appContext.noteDictatedWords(it, dictationLanguage)
+                if (isPureTranscript) appContext.noteDictatedWords(it, dictationLanguage)
             }
         }
         // The whole dictation, for what keeps a record of it — the history, the stats, the re-insert cache —
