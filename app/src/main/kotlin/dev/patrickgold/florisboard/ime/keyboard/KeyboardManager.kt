@@ -732,7 +732,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             null
         }
         pendingAutoCorrection = if (replaced.isNotEmpty() && replaced != inserted) {
-            AutoCorrection(inserted = inserted, replaced = replaced, wordBefore = spot)
+            AutoCorrection(inserted = inserted, replaced = replaced, wordBefore = spot, front = front)
         } else {
             null
         }
@@ -761,8 +761,29 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val spot = correction.wordBefore ?: return null
         val typed = correction.typedWord ?: correction.replaced.trim()
         val fixed = correction.fixedWord ?: correction.inserted.trim()
-        if (typed.isEmpty() || fixed.isEmpty() || typed == fixed) return null
+        // A change of case only (`rory` → Rory) cannot be blocked in one spot (a block compares ignoring case),
+        // so it gets no chip; Backspace still takes it back.
+        if (typed.isEmpty() || fixed.isEmpty() || com.typebetter.personal.keyOf(typed) == com.typebetter.personal.keyOf(fixed)) {
+            return null
+        }
         return StripOffer.Undo(typed, fixed, spot)
+    }
+
+    /**
+     * Whether the cursor still stands right behind [correction] (plus at most its one boundary character) in the
+     * same text: read from the editor, so a Send that cleared the field, a tap elsewhere or a paste since the
+     * correction (none of which passes through a key) never lets the chip rewrite some other word.
+     */
+    private fun chipStillHere(correction: AutoCorrection): Boolean {
+        val front = correction.front ?: return false
+        if (editorInstance.activeContent.selection.isSelectionMode) return false
+        val written = front + correction.inserted
+        val asked = written.length + 1
+        val got = editorInstance.textBeforeCursorFromEditor(asked) ?: return false
+        // Fewer characters than asked for: the text starts there, so it must be exactly the correction's.
+        val atStart = got.length < asked
+        fun matches(text: String) = if (atStart) text == written else text.endsWith(written)
+        return matches(got) || (got.isNotEmpty() && !got.last().isLetterOrDigit() && matches(got.dropLast(1)))
     }
 
     /**
@@ -773,7 +794,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     fun undoCorrectionFromChip(offer: StripOffer.Undo) {
         val correction = pendingAutoCorrection
         PersonalWords.dropUndoChip()
-        if (correction == null || chipFor(correction) != offer) return
+        if (correction == null || chipFor(correction) != offer || !chipStillHere(correction)) return
         takeBackCorrection(correction, byChip = true)
         undoCursorAtKeep = null
     }
@@ -873,6 +894,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         flushGlideUsage()
         editedWord = null
         lastAutoFixed = null
+        // The text a correction stood in may be gone (Send, another field): the ↶ chip goes. Backspace keeps its
+        // own check against the editor, as before.
+        PersonalWords.dropUndoChip()
         lastGlided = null
         pendingGlideFix = null
         pendingGlideUsage = null
@@ -1342,7 +1366,10 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return
         if (personalFix != null) {
             // Backspace takes it back to what was glided, like any correction (and counts as an undo of it).
-            pendingAutoCorrection = AutoCorrection(inserted = text, replaced = glided, glidedFix = true, wordBefore = spotOfGlide)
+            pendingAutoCorrection = AutoCorrection(
+                inserted = text, replaced = glided, glidedFix = true, wordBefore = spotOfGlide,
+                front = written?.second?.let { textInFrontOf(it) },
+            )
             countStat(LearningStats.Event.AUTO_FIX)
             pendingAutoCorrection?.let { showUndoChip(it) }
         } else if (shorter != null) {
@@ -1529,6 +1556,11 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
          * the spot the ↶ chip blocks the correction in. Null: no chip for this one (a shortened glide, `i` → I).
          */
         val wordBefore: String? = null,
+        /**
+         * TypeBetter: the text just in front of the corrected word when it was written ([textInFrontOf]), so the ↶
+         * chip only acts while the cursor still stands right behind this very correction ([chipStillHere]).
+         */
+        val front: String? = null,
     )
 
     /**
@@ -2174,6 +2206,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         if (wordLeftAsTyped != null) wordLeftAsTypedEnd += fixed.length - anchor.length
         pendingAutoCorrection = AutoCorrection(
             inserted = inserted, replaced = "$anchor ${at.next}", typedWord = anchor, fixedWord = fixed, wordBefore = spot,
+            front = anchorFront,
         )
         pendingAutoCorrection?.let { showUndoChip(it) }
         // [lastWordCorrection] stays as it was: it is about the word Space just ended, which still ends the text.

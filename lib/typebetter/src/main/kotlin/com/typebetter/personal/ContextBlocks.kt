@@ -7,7 +7,7 @@ package com.typebetter.personal
  */
 object ContextBlocks {
     /**
-     * The word [front] ends in, in [keyOf] form, when only spaces separate it from the word that follows; ""
+     * The word [front] ends in, as written (compared in [keyOf] form), when only spaces separate it from the word that follows; ""
      * when [front] is empty or ends in anything else (a line break, punctuation): the start of a sentence, a
      * line or a clause, which counts as a spot of its own.
      *
@@ -20,7 +20,7 @@ object ContextBlocks {
         var start = end
         while (start > 0 && isWordChar(front[start - 1])) start--
         if (start == end) return ""
-        return keyOf(front.substring(start, end))
+        return front.substring(start, end)
     }
 
     private fun isWordChar(c: Char): Boolean =

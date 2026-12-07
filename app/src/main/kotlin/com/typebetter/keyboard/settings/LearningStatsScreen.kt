@@ -200,7 +200,7 @@ fun LearningStatsScreen() = FlorisScreen {
                     summary = if (spot.after.isEmpty()) {
                         stringRes(R.string.typebetter__learned_spot_start)
                     } else {
-                        stringRes(R.string.typebetter__learned_spot_after, "after" to spot.after)
+                        stringRes(R.string.typebetter__learned_spot_after, "after" to spot.afterShown.ifBlank { spot.after })
                     },
                     trailing = {
                         IconButton(onClick = { PersonalWords.removeContextBlock(spot) }) {

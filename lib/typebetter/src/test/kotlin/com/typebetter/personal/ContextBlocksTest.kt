@@ -11,8 +11,8 @@ import kotlin.test.assertTrue
 class ContextBlocksTest {
     @Test
     fun `the spot is the word in front, or nothing after punctuation and at the start`() {
-        assertEquals("the", ContextBlocks.wordBefore("I saw The "))
-        assertEquals("don't", ContextBlocks.wordBefore("you Don’t "))
+        assertEquals("The", ContextBlocks.wordBefore("I saw The "))
+        assertEquals("Don’t", ContextBlocks.wordBefore("you Don’t "))
         assertEquals("", ContextBlocks.wordBefore(""))
         assertEquals("", ContextBlocks.wordBefore("Hello. "))
         assertEquals("", ContextBlocks.wordBefore("Hi,  "))
@@ -123,5 +123,43 @@ class ContextBlocksTest {
     @Test
     fun `the chip is about the corrected word standing in the text`() {
         assertEquals("can", StripOffer.Undo("cam", "can", "web").word)
+    }
+}
+
+class ContextBlocksReviewTest {
+    @Test
+    fun `the word in front is kept as written for the list, and matched ignoring case`() {
+        val rules = PersonalRules().withContextBlock("cam", "can", "Web")
+        assertEquals("Web", rules.contextBlocks.single().afterShown)
+        assertTrue(rules.isBlockedAt("cam", "can", "WEB"))
+    }
+
+    @Test
+    fun `a backup holding only spots is read, counted and added`() {
+        val rules = PersonalRules().withContextBlock("cam", "can", "web", now = 3)
+        val backup = PersonalCodec.decodeBackup(PersonalCodec.encodeBackup(PersonalBackup.of(rules, emptyList(), now = 1)))
+        assertNotNull(backup)
+        val result = PersonalImport.merge(PersonalRules(), emptyList(), backup)
+        assertEquals(1, result.addedSpots)
+        assertEquals(0, PersonalImport.merge(rules, emptyList(), backup).addedSpots)
+        // A rules file (not an export) with only spots is read too.
+        assertNotNull(PersonalCodec.decodeBackup(PersonalCodec.encodeRules(rules)))
+    }
+
+    @Test
+    fun `an import at the cap keeps the newest entries, not the file's old ones`() {
+        var mine = PersonalRules()
+        for (i in 0 until PersonalRules.MAX_CONTEXT_BLOCKS) mine = mine.withContextBlock("m$i", "n$i", "x", now = 1_000L + i)
+        var old = PersonalRules()
+        for (i in 0 until 10) old = old.withContextBlock("o$i", "p$i", "x", now = 5L)
+        val merged = PersonalImport.merge(mine, emptyList(), PersonalBackup.of(old, emptyList(), now = 1)).rules
+        assertEquals(PersonalRules.MAX_CONTEXT_BLOCKS, merged.contextBlocks.size)
+        assertTrue(merged.contextBlocks.none { it.typed.startsWith("o") })
+    }
+
+    @Test
+    fun `spot keys are not saved in the file`() {
+        val text = PersonalCodec.encodeRules(PersonalRules().withContextBlock("cam", "can", "web"))
+        assertFalse(text.contains("spotKeys"))
     }
 }

@@ -137,7 +137,10 @@ object TypeBetterSuggestions {
         val offers = PersonalWords.offers.value
         if (offers.isEmpty()) return candidates
         val composing = composingText.trim()
-        val stillOnWord = composing.isEmpty() || offers.all { keyOf(it.word) == keyOf(composing) }
+        // The ↶ chip is also still on its word while a strip worked out for the word as typed lands late.
+        val stillOnWord = composing.isEmpty() || offers.all {
+            keyOf(it.word) == keyOf(composing) || (it is StripOffer.Undo && keyOf(it.typed) == keyOf(composing))
+        }
         if (!stillOnWord || isPrivateField) {
             PersonalWords.dropStaleOffers(offers)
             return candidates

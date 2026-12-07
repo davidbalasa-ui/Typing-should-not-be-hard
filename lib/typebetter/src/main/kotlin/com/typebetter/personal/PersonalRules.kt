@@ -57,6 +57,8 @@ data class ContextBlock(
     val blocked: String,
     val after: String,
     val addedAt: Long = 0L,
+    /** [after] as it was written ("Web", "I"), for showing; empty in entries that did not keep it. */
+    val afterShown: String = "",
 ) {
     val key: String get() = pairKey(typed, blocked)
 }
@@ -105,9 +107,12 @@ data class PersonalRules(
     fun isBlockedAt(typed: String, candidate: String, wordBefore: String?): Boolean {
         if (isBlocked(typed, candidate)) return true
         if (wordBefore == null || contextBlocks.isEmpty()) return false
-        val key = pairKey(typed, candidate)
-        val after = keyOf(wordBefore)
-        return contextBlocks.any { it.key == key && it.after == after }
+        return pairKey(typed, candidate) + SPOT_SEPARATOR + keyOf(wordBefore) in spotKeys
+    }
+
+    /** Every [contextBlocks] entry as pair key + spot, worked out once per rules object: asked on every keystroke. */
+    private val spotKeys: Set<String> by lazy {
+        contextBlocks.mapTo(HashSet()) { it.key + SPOT_SEPARATOR + it.after }
     }
 
     /**
@@ -116,7 +121,7 @@ data class PersonalRules(
      */
     fun withContextBlock(typed: String, blocked: String, wordBefore: String, now: Long = 0L): PersonalRules {
         if (typed.isBlank() || blocked.isBlank() || keyOf(typed) == keyOf(blocked)) return this
-        val entry = ContextBlock(typed.trim(), blocked.trim(), keyOf(wordBefore), now)
+        val entry = ContextBlock(typed.trim(), blocked.trim(), keyOf(wordBefore), now, afterShown = wordBefore.trim())
         val rest = contextBlocks.filterNot { it.key == entry.key && it.after == entry.after }
         return copy(contextBlocks = (rest + entry).takeLast(MAX_CONTEXT_BLOCKS))
     }
@@ -226,6 +231,7 @@ data class PersonalRules(
         const val ASK_AFTER_REVERTS = 2
         private const val MAX_REVERT_ENTRIES = 500
         const val MAX_CONTEXT_BLOCKS = 500
+        private const val SPOT_SEPARATOR = "\u0000"
     }
 }
 

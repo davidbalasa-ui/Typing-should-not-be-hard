@@ -23,5 +23,6 @@ class UndoChipSpotTest {
         val atSpace = TypeBetterSuggestions.wordBeforeComposing("my Web cam", "cam")
         // …and what the next Space or a glide sees in front of the same word.
         assertEquals(atSpace, com.typebetter.personal.ContextBlocks.wordBefore("my Web "))
+        assertEquals("Web", atSpace)
     }
 }
