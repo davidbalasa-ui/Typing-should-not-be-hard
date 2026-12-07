@@ -46,6 +46,22 @@ data class NeverChange(
 }
 
 /**
+ * One "leave it here" entry, made by tapping the ↶ chip the strip shows after an automatic correction: the
+ * keyboard may not turn [typed] into [blocked] by itself any more when the word in front of it is [after]
+ * (in [keyOf] form; "" = at the start of the text, a line or after punctuation, see [ContextBlocks.wordBefore]).
+ * Everywhere else the correction still happens: one bad spot must not switch a good fix off.
+ */
+@Serializable
+data class ContextBlock(
+    val typed: String,
+    val blocked: String,
+    val after: String,
+    val addedAt: Long = 0L,
+) {
+    val key: String get() = pairKey(typed, blocked)
+}
+
+/**
  * Everything TypeBetter keeps about the user's corrections, apart from the words themselves (My words live
  * in the keyboard's personal dictionary, where the prediction engine already reads them).
  *
@@ -68,6 +84,8 @@ data class PersonalRules(
     val manualFixCounts: Map<String, Int> = emptyMap(),
     /** When each of [manualFixCounts] was last counted (epoch ms), so an old one is forgotten. */
     val manualFixSeen: Map<String, Long> = emptyMap(),
+    /** Corrections taken back with the ↶ chip, blocked only after the word they were taken back after. */
+    val contextBlocks: List<ContextBlock> = emptyList(),
 ) {
     fun fixFor(typed: String): Fix? {
         val key = keyOf(typed)
@@ -79,6 +97,33 @@ data class PersonalRules(
         return neverChange.any { it.key == key }
     }
 
+    /**
+     * [isBlocked], or the correction was taken back with the ↶ chip after the same word ([ContextBlock]).
+     * [wordBefore] is the word in front of [typed] as [ContextBlocks.wordBefore] reads it; null when the caller
+     * cannot tell, which only consults the blocks that hold everywhere.
+     */
+    fun isBlockedAt(typed: String, candidate: String, wordBefore: String?): Boolean {
+        if (isBlocked(typed, candidate)) return true
+        if (wordBefore == null || contextBlocks.isEmpty()) return false
+        val key = pairKey(typed, candidate)
+        val after = keyOf(wordBefore)
+        return contextBlocks.any { it.key == key && it.after == after }
+    }
+
+    /**
+     * Blocks [typed] → [blocked] after [wordBefore] ([ContextBlock]). The newest entries are kept when the list
+     * is full ([MAX_CONTEXT_BLOCKS]); the same spot twice is one entry.
+     */
+    fun withContextBlock(typed: String, blocked: String, wordBefore: String, now: Long = 0L): PersonalRules {
+        if (typed.isBlank() || blocked.isBlank() || keyOf(typed) == keyOf(blocked)) return this
+        val entry = ContextBlock(typed.trim(), blocked.trim(), keyOf(wordBefore), now)
+        val rest = contextBlocks.filterNot { it.key == entry.key && it.after == entry.after }
+        return copy(contextBlocks = (rest + entry).takeLast(MAX_CONTEXT_BLOCKS))
+    }
+
+    fun withoutContextBlock(block: ContextBlock): PersonalRules =
+        copy(contextBlocks = contextBlocks.filterNot { it.key == block.key && it.after == block.after })
+
     /** Adds or replaces the fix for [fix]'s typed word. A word can only mean one thing. */
     fun withFix(fix: Fix): PersonalRules {
         require(isUsableFix(fix.typed, fix.meant)) { "A fix needs both words and must change something" }
@@ -86,6 +131,7 @@ data class PersonalRules(
         val rest = fixes.filterNot { it.key == fix.key }
         // A fix and a block for the same pair contradict each other; the newer statement wins.
         val blocks = neverChange.filterNot { it.key == pairKey(fix.typed, fix.meant) }
+        // A spot where the user took this fix back ([contextBlocks]) stays: a narrow exception, not a contradiction.
         return copy(fixes = rest + clean, neverChange = blocks)
     }
 
@@ -179,6 +225,7 @@ data class PersonalRules(
         const val CURRENT_VERSION = 1
         const val ASK_AFTER_REVERTS = 2
         private const val MAX_REVERT_ENTRIES = 500
+        const val MAX_CONTEXT_BLOCKS = 500
     }
 }
 

@@ -132,6 +132,8 @@ data class PersonalBackup(
      */
     val starterPackVersion: Int? = null,
     val starterWords: List<String>? = null,
+    /** Corrections taken back with the ↶ chip, each after one word ([ContextBlock]). Empty in older files. */
+    val contextBlocks: List<ContextBlock> = emptyList(),
 ) {
     companion object {
         const val FORMAT = "typebetter-personal-words"
@@ -143,6 +145,7 @@ data class PersonalBackup(
             neverChange = rules.neverChange,
             starterPackVersion = rules.starterPackVersion,
             starterWords = rules.starterWords,
+            contextBlocks = rules.contextBlocks,
         )
     }
 
@@ -162,6 +165,9 @@ data class PersonalBackup(
             words = words + earlier.words.filter { wordKeys.add(keyOf(it)) },
             fixes = fixes + earlier.fixes.filter { it.source != Source.STARTER && fixKeys.add(it.key) },
             neverChange = neverChange + earlier.neverChange.filter { blockKeys.add(it.key) },
+            contextBlocks = contextBlocks + earlier.contextBlocks.filter { e ->
+                contextBlocks.none { it.key == e.key && it.after == e.after }
+            },
         )
     }
 }
@@ -233,6 +239,12 @@ object PersonalImport {
             if (rules.fixFor(block.typed)?.let { keyOf(it.meant) == keyOf(block.blocked) } == true) continue
             rules = rules.withNeverChange(block)
             blocks++
+        }
+        // Spots where a correction was taken back: added, never replacing one the user already has.
+        for (spot in backup.contextBlocks) {
+            if (spot.typed.isBlank() || spot.blocked.isBlank()) continue
+            if (rules.contextBlocks.any { it.key == spot.key && it.after == keyOf(spot.after) }) continue
+            rules = rules.withContextBlock(spot.typed, spot.blocked, spot.after, spot.addedAt)
         }
         // The pack's words that came back with this import stay the pack's, so switching it off finds them.
         // Only words that really are the pack's: a backup cannot make a word of the user's own removable

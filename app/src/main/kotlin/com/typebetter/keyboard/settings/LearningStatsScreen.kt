@@ -6,7 +6,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -177,6 +181,34 @@ fun LearningStatsScreen() = FlorisScreen {
                 title = stringRes(R.string.typebetter__learned_waiting, "count" to waiting.size.toString()),
                 summary = waiting.take(8).joinToString("   ") { it.replace("→", " → ") },
             )
+        }
+
+        // ── Left as you typed it (the ↶ chip) ──
+        val spots = remember(rules.contextBlocks) { rules.contextBlocks.sortedByDescending { it.addedAt } }
+        TbSectionLabel(stringRes(R.string.typebetter__learned_spots))
+        if (spots.isEmpty()) {
+            TbIntro(
+                text = stringRes(R.string.typebetter__learned_spots_none),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+        } else {
+            for (spot in spots) {
+                val removeLabel = stringRes(R.string.typebetter__learned_spot_remove)
+                TbRow(
+                    title = stringRes(R.string.typebetter__learned_spot_title, "typed" to spot.typed, "blocked" to spot.blocked),
+                    icon = Icons.AutoMirrored.Filled.Undo,
+                    summary = if (spot.after.isEmpty()) {
+                        stringRes(R.string.typebetter__learned_spot_start)
+                    } else {
+                        stringRes(R.string.typebetter__learned_spot_after, "after" to spot.after)
+                    },
+                    trailing = {
+                        IconButton(onClick = { PersonalWords.removeContextBlock(spot) }) {
+                            Icon(Icons.Default.Close, contentDescription = removeLabel)
+                        }
+                    },
+                )
+            }
         }
 
         // ── Your everyday words ──

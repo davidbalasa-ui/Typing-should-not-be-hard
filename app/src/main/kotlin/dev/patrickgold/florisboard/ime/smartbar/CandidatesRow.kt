@@ -234,7 +234,13 @@ fun CandidatesRow(modifier: Modifier = Modifier) {
                         FlorisImeService.inputFeedbackController()?.keyPress()
                         // TypeBetter: an offer chip ("+ Kasmyra") does its action instead of typing.
                         if (item is com.typebetter.keyboard.PersonalOfferCandidate) {
-                            item.accept()
+                            // The ↶ chip changes the text, which only the keyboard may do.
+                            val offer = item.offer
+                            if (offer is com.typebetter.personal.StripOffer.Undo) {
+                                keyboardManager.undoCorrectionFromChip(offer)
+                            } else {
+                                item.accept()
+                            }
                         } else {
                             keyboardManager.commitCandidate(item)
                         }

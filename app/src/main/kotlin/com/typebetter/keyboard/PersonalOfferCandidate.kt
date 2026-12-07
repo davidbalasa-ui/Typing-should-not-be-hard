@@ -2,6 +2,7 @@ package com.typebetter.keyboard
 
 import android.content.Context
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Block
@@ -24,6 +25,8 @@ class PersonalOfferCandidate(
         is StripOffer.AddWord -> offer.word
         is StripOffer.StopChanging -> context.getString(R.string.typebetter__offer_stop_title)
         is StripOffer.Learned -> context.getString(R.string.typebetter__offer_learned_title)
+        // The word as it was typed, so the chip shows what a tap brings back.
+        is StripOffer.Undo -> offer.typed
     }
 
     override val secondaryText: CharSequence = when (offer) {
@@ -31,6 +34,7 @@ class PersonalOfferCandidate(
         is StripOffer.StopChanging -> "${offer.typed} → ${offer.corrected}"
         is StripOffer.Learned ->
             "${offer.typed} → ${offer.meant} · ${context.getString(R.string.typebetter__offer_learned_hint)}"
+        is StripOffer.Undo -> context.getString(R.string.typebetter__offer_undo_hint)
     }
 
     override val confidence: Double = 1.0
@@ -42,8 +46,10 @@ class PersonalOfferCandidate(
         is StripOffer.AddWord -> Icons.Default.Add
         is StripOffer.StopChanging -> Icons.Default.Block
         is StripOffer.Learned -> Icons.Default.AutoFixHigh
+        is StripOffer.Undo -> Icons.AutoMirrored.Filled.Undo
     }
 
+    /** Not for [StripOffer.Undo], which the strip hands to the keyboard (it changes the text). */
     fun accept() = PersonalWords.accept(offer)
 
     override fun equals(other: Any?): Boolean = other is PersonalOfferCandidate && other.offer == offer

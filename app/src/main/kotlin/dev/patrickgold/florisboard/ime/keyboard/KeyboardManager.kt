@@ -92,6 +92,7 @@ import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicInteger
 import com.typebetter.keyboard.LearningStatsStore
 import com.typebetter.personal.LearningStats
+import com.typebetter.personal.StripOffer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -719,6 +720,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // gone for good.
         val replaced = editorInstance.textCompletionWouldReplace()
         val at = wordEndingAtCursor()?.second
+        val spot = editorInstance.activeContent.let {
+            com.typebetter.keyboard.TypeBetterSuggestions.wordBeforeComposing(it.textBeforeSelection, it.composingText)
+        }
         commitCandidate(candidate, byUser = false)
         val inserted = candidate.text.toString()
         val front = at?.let { textInFrontOf(it) }
@@ -728,12 +732,50 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             null
         }
         pendingAutoCorrection = if (replaced.isNotEmpty() && replaced != inserted) {
-            AutoCorrection(inserted = inserted, replaced = replaced)
+            AutoCorrection(inserted = inserted, replaced = replaced, wordBefore = spot)
         } else {
             null
         }
         lastWordCorrection = pendingAutoCorrection
-        if (pendingAutoCorrection != null) countStat(LearningStats.Event.AUTO_FIX)
+        pendingAutoCorrection?.let {
+            countStat(LearningStats.Event.AUTO_FIX)
+            showUndoChip(it)
+        }
+    }
+
+    /**
+     * TypeBetter: the ↶ chip ([StripOffer.Undo]) for a correction the keyboard just made by itself. It lives as
+     * long as [pendingAutoCorrection] (the next key that changes the text ends both) and a tap on it takes the
+     * correction back like Backspace does, and also blocks it after the same word ([undoCorrectionFromChip]).
+     * Not for a shortened glide or `i` → I (no [AutoCorrection.wordBefore]), nor where nothing is learned or
+     * offered (a password or correction box).
+     */
+    private fun showUndoChip(correction: AutoCorrection) {
+        if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return
+        val offer = chipFor(correction) ?: return
+        PersonalWords.showUndoChip(offer)
+    }
+
+    private fun chipFor(correction: AutoCorrection): StripOffer.Undo? {
+        if (correction.fromGlide) return null
+        val spot = correction.wordBefore ?: return null
+        val typed = correction.typedWord ?: correction.replaced.trim()
+        val fixed = correction.fixedWord ?: correction.inserted.trim()
+        if (typed.isEmpty() || fixed.isEmpty() || typed == fixed) return null
+        return StripOffer.Undo(typed, fixed, spot)
+    }
+
+    /**
+     * TypeBetter: the ↶ chip was tapped. Puts the typed word back exactly as Backspace would ([undoAutoCorrection])
+     * if [offer] is still the correction that can be taken back, and then blocks it after the same word in front
+     * ([PersonalWords.onChipUndo]). Anything else (the text moved on) only ends the chip.
+     */
+    fun undoCorrectionFromChip(offer: StripOffer.Undo) {
+        val correction = pendingAutoCorrection
+        PersonalWords.dropUndoChip()
+        if (correction == null || chipFor(correction) != offer) return
+        takeBackCorrection(correction, byChip = true)
+        undoCursorAtKeep = null
     }
 
     /**
@@ -1129,6 +1171,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // A tap on the strip replaces whatever the previous correction left behind, so there is nothing
         // left to take back. [commitAutoCorrection] re-arms it immediately afterwards for its own case.
         pendingAutoCorrection = null
+        PersonalWords.dropUndoChip()
         pendingGlideWord = null
         undoCursorAtKeep = null
         lastWordCorrection = null
@@ -1249,6 +1292,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // Same as above: a glide never passes through onInputKeyUp (issues #283, #295).
         pendingExpansion = null
         pendingAutoCorrection = null
+        PersonalWords.dropUndoChip()
         pendingGlideWord = null
         undoCursorAtKeep = null
         lastWordCorrection = null
@@ -1263,13 +1307,14 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // typed one does on Space; a glide never passes through the strip that applies it there. Only where
         // a typed word would get it: not in a correction box or a password field, and not with word
         // suggestions off (typed words then have no composing word to fix).
+        val spotOfGlide = glideSpot()
         val personalFix = if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD ||
             !nlpManager.wordSuggestionsWanted()
         ) {
             null
         } else {
             com.typebetter.keyboard.TypeBetterSuggestions
-                .personalFixNow(glided, prefs.suggestion.autoCorrect.get())?.text?.toString()
+                .personalFixNow(glided, prefs.suggestion.autoCorrect.get(), spotOfGlide)?.text?.toString()
         }
         val text = personalFix ?: glided
         // Cased together with the word, before the commit can move the shift state on.
@@ -1297,11 +1342,23 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return
         if (personalFix != null) {
             // Backspace takes it back to what was glided, like any correction (and counts as an undo of it).
-            pendingAutoCorrection = AutoCorrection(inserted = text, replaced = glided, glidedFix = true)
+            pendingAutoCorrection = AutoCorrection(inserted = text, replaced = glided, glidedFix = true, wordBefore = spotOfGlide)
             countStat(LearningStats.Event.AUTO_FIX)
+            pendingAutoCorrection?.let { showUndoChip(it) }
         } else if (shorter != null) {
             pendingAutoCorrection = AutoCorrection(inserted = text, replaced = shorter, fromGlide = true)
         }
+    }
+
+    /**
+     * TypeBetter: the word in front of a glide about to be written ([com.typebetter.personal.ContextBlocks]). The
+     * editor puts a space between a glided word and the word before it, so a word the text ends in right at the
+     * cursor counts as the word in front, as it will once the glide lands.
+     */
+    private fun glideSpot(): String {
+        val before = editorInstance.activeContent.textBeforeSelection
+        val front = if (before.isNotEmpty() && !before.last().isWhitespace()) "$before " else before
+        return com.typebetter.personal.ContextBlocks.wordBefore(front)
     }
 
     /**
@@ -1467,6 +1524,11 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
          */
         val typedWord: String? = null,
         val fixedWord: String? = null,
+        /**
+         * TypeBetter: the word in front of the corrected one ([com.typebetter.personal.ContextBlocks.wordBefore]),
+         * the spot the ↶ chip blocks the correction in. Null: no chip for this one (a shortened glide, `i` → I).
+         */
+        val wordBefore: String? = null,
     )
 
     /**
@@ -1586,8 +1648,18 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
 
     private fun undoAutoCorrection(): Boolean {
         val correction = pendingAutoCorrection ?: return false
+        return takeBackCorrection(correction, byChip = false)
+    }
+
+    /**
+     * Puts back what [correction] replaced, for Backspace ([undoAutoCorrection]) or the ↶ chip ([byChip],
+     * [undoCorrectionFromChip]). The two differ only in what is learned: the chip also blocks the correction after
+     * the same word in front ([PersonalWords.onChipUndo]).
+     */
+    private fun takeBackCorrection(correction: AutoCorrection, byChip: Boolean): Boolean {
         pendingAutoCorrection = null
         lastWordCorrection = null
+        PersonalWords.dropUndoChip()
         if (cursorMovedSinceKeep()) return false
         val boundary = boundaryAfter(correction) ?: return false
         if (!editorInstance.replaceTextBeforeCursor(
@@ -1624,9 +1696,13 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // Nothing is recorded in incognito mode or a password field, same as the "+ word" offer.
         if (restored.isNotEmpty() && !activeState.isIncognitoMode && activeState.keyVariation != KeyVariation.PASSWORD) {
             // With word learning off, the undo is not counted or saved (the keyboard remembers nothing typed).
-            PersonalWords.onCorrectionUndone(
-                restored, correction.fixedWord ?: correction.inserted.trim(), remember = prefs.wordLearningIsOn,
-            )
+            val corrected = correction.fixedWord ?: correction.inserted.trim()
+            val spot = correction.wordBefore
+            if (byChip && spot != null) {
+                PersonalWords.onChipUndo(restored, corrected, spot, remember = prefs.wordLearningIsOn)
+            } else {
+                PersonalWords.onCorrectionUndone(restored, corrected, remember = prefs.wordLearningIsOn)
+            }
         }
         if (restored.isNotEmpty()) {
             nlpManager.learnFinishedWord(
@@ -2079,13 +2155,16 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val at = NextWordCheck.locate(text, anchor) ?: return
         val fixed = nlpManager.nextWordFixNow(at.before, anchor, at.next) ?: return
         if (fixed == anchor) return
+        // The text in front of the anchor, read from the editor like [text] (the cached content may lag here).
+        val anchorFront = text.substring(0, text.length - at.length).takeLast(CONTEXT_PROOF)
+        // Taken back with the ↶ chip after this same word before: left as typed here.
+        val spot = com.typebetter.personal.ContextBlocks.wordBefore(anchorFront)
+        if (PersonalWords.rules.value.isBlockedAt(anchor, fixed, spot)) return
         val inserted = "$fixed ${at.next}"
         editorInstance.autoSpace.setInactive()
         editorInstance.phantomSpace.setInactive()
         // Checked (#39): an editor that ignores the delete would otherwise get the fix written after the
         // words it was meant to replace, and an undo armed for text that is not there.
-        // The text in front of the anchor, read from the editor like [text] (the cached content may lag here).
-        val anchorFront = text.substring(0, text.length - at.length).takeLast(CONTEXT_PROOF)
         if (!editorInstance.replaceTextBeforeCursor(at.length, "$inserted ")) return
         countStat(LearningStats.Event.AUTO_FIX)
         // Counted as used when Space ended it; the keyboard has now found it was a slip. Given back if the user
@@ -2094,8 +2173,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // The new word moved with the fix (`Ill` → I'll is one longer), so it can still be judged next Space.
         if (wordLeftAsTyped != null) wordLeftAsTypedEnd += fixed.length - anchor.length
         pendingAutoCorrection = AutoCorrection(
-            inserted = inserted, replaced = "$anchor ${at.next}", typedWord = anchor, fixedWord = fixed,
+            inserted = inserted, replaced = "$anchor ${at.next}", typedWord = anchor, fixedWord = fixed, wordBefore = spot,
         )
+        pendingAutoCorrection?.let { showUndoChip(it) }
         // [lastWordCorrection] stays as it was: it is about the word Space just ended, which still ends the text.
     }
 
@@ -2613,6 +2693,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             if (anyPending && CorrectionUndo.keepsUndo(data.code) && !content.selection.isSelectionMode) {
                 if (undoCursorAtKeep == null) undoCursorAtKeep = content.selection.end
             } else {
+                // The ↶ chip goes with the undo it offers: after this key it could not take the correction back.
+                if (pendingAutoCorrection != null) PersonalWords.dropUndoChip()
                 pendingExpansion = null
                 pendingAutoCorrection = null
                 pendingGlideWord = null

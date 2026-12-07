@@ -11,11 +11,16 @@ package com.typebetter.personal
  * - [Learned] — right after the user's own fix was learned as a My correction ([ManualFixes]): says so,
  *   and one tap takes it back. Only the learned fix goes (a stray tap costs nothing else); it can be learned
  *   again from two more hand fixes.
+ * - [Undo] — right after the keyboard corrected a word by itself: "↶ tbe". One tap puts the word back as it
+ *   was typed and stops that correction after the same word in front ([ContextBlock]). It lasts as long as
+ *   Backspace could take the correction back: until the next key that changes the text.
  */
 sealed interface StripOffer {
     data class AddWord(val word: String) : StripOffer
     data class StopChanging(val typed: String, val corrected: String) : StripOffer
     data class Learned(val typed: String, val meant: String) : StripOffer
+    /** [typed] was corrected to [corrected]; [wordBefore] is the spot ([ContextBlocks.wordBefore]). */
+    data class Undo(val typed: String, val corrected: String, val wordBefore: String) : StripOffer
 }
 
 /** The word the offer is about: the one to add, or the one that keeps being corrected. */
@@ -25,6 +30,8 @@ val StripOffer.word: String
         is StripOffer.StopChanging -> typed
         // The word in the editor by then: the strip drops an offer about any other word as stale.
         is StripOffer.Learned -> meant
+        // The corrected word stands in the editor (a glided one is still the word being composed).
+        is StripOffer.Undo -> corrected
     }
 
 object StripOffers {
@@ -46,6 +53,23 @@ object StripOffers {
             if (!isMyWord && looksAddable(word)) add(StripOffer.AddWord(word))
         }
         return updated to offers
+    }
+
+    /**
+     * The ↶ chip just put [typed] back where autocorrect had written [corrected], after [wordBefore]. A tap on
+     * the chip is a plainer statement than a Backspace (which may only be the start of deleting the word), so
+     * besides counting the undo as [afterUndo] does, the correction is blocked at once in that spot.
+     */
+    fun afterChipUndo(
+        rules: PersonalRules,
+        typed: String,
+        corrected: String,
+        wordBefore: String,
+        isMyWord: Boolean,
+        now: Long = 0L,
+    ): Pair<PersonalRules, List<StripOffer>> {
+        val (counted, offers) = afterUndo(rules, typed, corrected, isMyWord)
+        return counted.withContextBlock(typed.trim(), corrected.trim(), wordBefore, now) to offers
     }
 
     /** A word was finished as typed. Offers it when the keyboard does not know it. */
