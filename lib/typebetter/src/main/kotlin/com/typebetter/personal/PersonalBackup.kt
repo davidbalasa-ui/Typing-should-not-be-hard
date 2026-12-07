@@ -251,14 +251,16 @@ object PersonalImport {
             if (spots.any { it.key == spot.key && it.after == keyOf(spot.after) }) continue
             spots = spots + spot.copy(typed = spot.typed.trim(), blocked = spot.blocked.trim(), after = keyOf(spot.after))
         }
-        val addedSpots = spots.size - spotsBefore
-        if (addedSpots > 0) {
-            rules = rules.copy(
-                contextBlocks = spots.withIndex()
-                    .sortedWith(compareBy<IndexedValue<ContextBlock>> { it.value.addedAt }.thenBy { it.index })
-                    .takeLast(PersonalRules.MAX_CONTEXT_BLOCKS).map { it.value },
-            )
+        val kept = if (spots.size > PersonalRules.MAX_CONTEXT_BLOCKS) {
+            spots.withIndex()
+                .sortedWith(compareBy<IndexedValue<ContextBlock>> { it.value.addedAt }.thenBy { it.index })
+                .takeLast(PersonalRules.MAX_CONTEXT_BLOCKS).map { it.value }
+        } else {
+            spots
         }
+        // Counted after the cap, so the preview never promises entries that were not kept.
+        val addedSpots = kept.size - kept.count { it in rules.contextBlocks }
+        if (addedSpots > 0 || kept.size != spotsBefore) rules = rules.copy(contextBlocks = kept)
         // The pack's words that came back with this import stay the pack's, so switching it off finds them.
         // Only words that really are the pack's: a backup cannot make a word of the user's own removable
         // by "switch the pack off".

@@ -57,6 +57,20 @@ object CorrectionUndo {
         }
     }
 
+    /**
+     * Whether [got] (the text before the cursor, asked for as `front.length + inserted.length + 2` characters, one
+     * more than the longest match, so anything standing before a correction at the start is seen) shows
+     * the cursor right behind a correction written as [inserted] after [front], with at most one boundary character
+     * (space or punctuation) behind it. [frontIsStart]: [front] was the whole text in front of the correction, so
+     * nothing may stand before it now either. For the ↶ chip, which must never rewrite some other word after a Send
+     * or a jump.
+     */
+    fun standsBehind(front: String, inserted: String, got: String, frontIsStart: Boolean): Boolean {
+        val written = front + inserted
+        fun matches(text: String) = if (frontIsStart) text == written else text.endsWith(written)
+        return matches(got) || (got.isNotEmpty() && !got.last().isLetterOrDigit() && matches(got.dropLast(1)))
+    }
+
     /** The endings a glide may add by mistake and a backspace may take off again (`needed` → `need`). */
     // No bare `-d`: it would turn `card` into `car`, `seed` into `see`, `wind` into `win`.
     private val GLIDE_ENDINGS = setOf("ed", "s", "es", "ing")

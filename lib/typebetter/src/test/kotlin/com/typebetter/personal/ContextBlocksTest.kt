@@ -152,7 +152,9 @@ class ContextBlocksReviewTest {
         for (i in 0 until PersonalRules.MAX_CONTEXT_BLOCKS) mine = mine.withContextBlock("m$i", "n$i", "x", now = 1_000L + i)
         var old = PersonalRules()
         for (i in 0 until 10) old = old.withContextBlock("o$i", "p$i", "x", now = 5L)
-        val merged = PersonalImport.merge(mine, emptyList(), PersonalBackup.of(old, emptyList(), now = 1)).rules
+        val result = PersonalImport.merge(mine, emptyList(), PersonalBackup.of(old, emptyList(), now = 1))
+        val merged = result.rules
+        assertEquals(0, result.addedSpots) // none was kept, so none is promised
         assertEquals(PersonalRules.MAX_CONTEXT_BLOCKS, merged.contextBlocks.size)
         assertTrue(merged.contextBlocks.none { it.typed.startsWith("o") })
     }

@@ -102,3 +102,41 @@ class CorrectionUndoTest {
         assertNull(CorrectionUndo.glideUndoTarget("wind", listOf("win")))
     }
 }
+
+/** The ↶ chip acts only while the cursor stands right behind its correction ([CorrectionUndo.standsBehind]). */
+class UndoChipStandsBehindTest {
+    private fun ask(text: String, front: String, inserted: String) =
+        text.takeLast(front.length + inserted.length + 2)
+
+    @Test
+    fun `right after Space, punctuation, or with nothing behind`() {
+        val front = "I want to go to the web "
+        assertTrue(CorrectionUndo.standsBehind(front, "can", ask("${front}can ", front, "can"), frontIsStart = false))
+        assertTrue(CorrectionUndo.standsBehind(front, "can", ask("${front}can?", front, "can"), frontIsStart = false))
+        assertTrue(CorrectionUndo.standsBehind(front, "can", ask("${front}can", front, "can"), frontIsStart = false))
+    }
+
+    @Test
+    fun `at the start of the field`() {
+        assertTrue(CorrectionUndo.standsBehind("", "The", ask("The ", "", "The"), frontIsStart = true))
+        assertTrue(CorrectionUndo.standsBehind("Hi ", "can", ask("Hi can ", "Hi ", "can"), frontIsStart = true))
+        // The same words after other text are not that correction any more.
+        assertFalse(CorrectionUndo.standsBehind("Hi ", "can", ask("Oh Hi can", "Hi ", "can"), frontIsStart = true))
+        assertFalse(CorrectionUndo.standsBehind("", "The", ask("Oh The ", "", "The"), frontIsStart = true))
+    }
+
+    @Test
+    fun `a next-word fix spanning two words`() {
+        val front = "and then "
+        assertTrue(CorrectionUndo.standsBehind(front, "I'll do", ask("${front}I'll do ", front, "I'll do"), frontIsStart = false))
+    }
+
+    @Test
+    fun `not after Send cleared the field, a jump elsewhere, or more typing`() {
+        val front = "my web "
+        assertFalse(CorrectionUndo.standsBehind(front, "can", "", frontIsStart = false))
+        assertFalse(CorrectionUndo.standsBehind(front, "can", ask("other text can ", front, "can"), frontIsStart = false))
+        assertFalse(CorrectionUndo.standsBehind(front, "can", ask("${front}can I", front, "can"), frontIsStart = false))
+        assertFalse(CorrectionUndo.standsBehind(front, "can", ask("${front}can  ", front, "can"), frontIsStart = false))
+    }
+}

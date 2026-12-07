@@ -732,7 +732,10 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             null
         }
         pendingAutoCorrection = if (replaced.isNotEmpty() && replaced != inserted) {
-            AutoCorrection(inserted = inserted, replaced = replaced, wordBefore = spot, front = front)
+            AutoCorrection(
+                inserted = inserted, replaced = replaced, wordBefore = spot, front = front,
+                frontIsStart = at != null && front != null && at - front.length == 0,
+            )
         } else {
             null
         }
@@ -777,13 +780,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     private fun chipStillHere(correction: AutoCorrection): Boolean {
         val front = correction.front ?: return false
         if (editorInstance.activeContent.selection.isSelectionMode) return false
-        val written = front + correction.inserted
-        val asked = written.length + 1
-        val got = editorInstance.textBeforeCursorFromEditor(asked) ?: return false
-        // Fewer characters than asked for: the text starts there, so it must be exactly the correction's.
-        val atStart = got.length < asked
-        fun matches(text: String) = if (atStart) text == written else text.endsWith(written)
-        return matches(got) || (got.isNotEmpty() && !got.last().isLetterOrDigit() && matches(got.dropLast(1)))
+        val got = editorInstance.textBeforeCursorFromEditor(front.length + correction.inserted.length + 2) ?: return false
+        return CorrectionUndo.standsBehind(front, correction.inserted, got, correction.frontIsStart)
     }
 
     /**
@@ -894,9 +892,6 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         flushGlideUsage()
         editedWord = null
         lastAutoFixed = null
-        // The text a correction stood in may be gone (Send, another field): the ↶ chip goes. Backspace keeps its
-        // own check against the editor, as before.
-        PersonalWords.dropUndoChip()
         lastGlided = null
         pendingGlideFix = null
         pendingGlideUsage = null
@@ -1369,6 +1364,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             pendingAutoCorrection = AutoCorrection(
                 inserted = text, replaced = glided, glidedFix = true, wordBefore = spotOfGlide,
                 front = written?.second?.let { textInFrontOf(it) },
+                frontIsStart = written != null && written.second - (textInFrontOf(written.second)?.length ?: -1) == 0,
             )
             countStat(LearningStats.Event.AUTO_FIX)
             pendingAutoCorrection?.let { showUndoChip(it) }
@@ -1561,6 +1557,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
          * chip only acts while the cursor still stands right behind this very correction ([chipStillHere]).
          */
         val front: String? = null,
+        /** TypeBetter: [front] was the whole text in front of the correction (it stood at the start of the field). */
+        val frontIsStart: Boolean = false,
     )
 
     /**
@@ -2188,9 +2186,11 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val fixed = nlpManager.nextWordFixNow(at.before, anchor, at.next) ?: return
         if (fixed == anchor) return
         // The text in front of the anchor, read from the editor like [text] (the cached content may lag here).
-        val anchorFront = text.substring(0, text.length - at.length).takeLast(CONTEXT_PROOF)
-        // Taken back with the ↶ chip after this same word before: left as typed here.
-        val spot = com.typebetter.personal.ContextBlocks.wordBefore(anchorFront)
+        val uncut = text.substring(0, text.length - at.length)
+        val anchorFront = uncut.takeLast(CONTEXT_PROOF)
+        // Taken back with the ↶ chip after this same word before: left as typed here. Read from the uncut text, so
+        // a long word in front is the same word the Space path reads.
+        val spot = com.typebetter.personal.ContextBlocks.wordBefore(uncut)
         if (PersonalWords.rules.value.isBlockedAt(anchor, fixed, spot)) return
         val inserted = "$fixed ${at.next}"
         editorInstance.autoSpace.setInactive()
@@ -2207,6 +2207,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         pendingAutoCorrection = AutoCorrection(
             inserted = inserted, replaced = "$anchor ${at.next}", typedWord = anchor, fixedWord = fixed, wordBefore = spot,
             front = anchorFront,
+            frontIsStart = anchorFront.length == uncut.length && text.length < LOOK_BACK_CHARS,
         )
         pendingAutoCorrection?.let { showUndoChip(it) }
         // [lastWordCorrection] stays as it was: it is about the word Space just ended, which still ends the text.

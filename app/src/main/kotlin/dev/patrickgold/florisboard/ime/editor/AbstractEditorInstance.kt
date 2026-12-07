@@ -188,7 +188,10 @@ abstract class AbstractEditorInstance(context: Context) {
 
         // TypeBetter: the cursor went to the start without an edit of ours, so the app cleared or replaced the
         // text (a chat's Send button). Words remembered for learning belong to the old text.
-        if (newSelection.start == 0 && oldSelection.start > 0) keyboardManager.forgetHandEdits()
+        if (newSelection.start == 0 && oldSelection.start > 0) {
+            keyboardManager.forgetHandEdits()
+            com.typebetter.keyboard.PersonalWords.dropUndoChip() // the ↶ chip's word went with the text
+        }
 
         // Get Text
         val textBeforeSelection =
@@ -215,11 +218,13 @@ abstract class AbstractEditorInstance(context: Context) {
 
     open fun handleFinishInputView() {
         keyboardManager.forgetHandEdits() // before the text is gone: a pending glide fix is learned against it
+        com.typebetter.keyboard.PersonalWords.dropUndoChip()
         reset()
     }
 
     open fun handleFinishInput() {
         keyboardManager.forgetHandEdits() // before the text is gone: a pending glide fix is learned against it
+        com.typebetter.keyboard.PersonalWords.dropUndoChip()
         reset()
         currentInputConnection()?.requestCursorUpdates(CursorUpdateNone)
     }
