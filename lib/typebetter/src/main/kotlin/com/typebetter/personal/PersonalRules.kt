@@ -336,11 +336,19 @@ data class PersonalRules(
      * returned; otherwise null. [typedIsWord] says the dictionary knows [typed] (`fox` for fix): such a fix
      * only puts the meant word first ([FixMode.SUGGEST]), because swapping a real word every time would
      * break the sentences where it was meant. A count older than [ManualFixes.FORGET_AFTER_MS] starts over.
+     * [heard] says a dictation wrote [typed]: then a word that only sounds like it counts too
+     * ([ManualFixes.isHeardPair]).
      * Nothing is learned over a fix already on the list (the user's
      * own wins, and a learned one is not flipped back and forth) or against a "Never change" for the pair.
      */
-    fun recordManualFix(typed: String, fixed: String, typedIsWord: Boolean, now: Long = 0L): Pair<PersonalRules, Fix?> {
-        if (!ManualFixes.isLearnablePair(typed, fixed)) return this to null
+    fun recordManualFix(
+        typed: String,
+        fixed: String,
+        typedIsWord: Boolean,
+        now: Long = 0L,
+        heard: Boolean = false,
+    ): Pair<PersonalRules, Fix?> {
+        if (!ManualFixes.isLearnable(typed, fixed, heard)) return this to null
         if (fixFor(typed) != null || isBlocked(typed, fixed)) return this to null
         val key = pairKey(typed, fixed)
         val seen = manualFixSeen[key]

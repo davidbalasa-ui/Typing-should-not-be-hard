@@ -969,6 +969,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // Not confirmed from here: the app's Send has already cleared the text by now, and a restart of the same
         // field says nothing about the word. The keyboard's own Enter or Send key confirms in onInputKeyUp.
         undoneAwaitingKeep = null
+        dictatedWords.clear()
         lastGlided = null
         pendingGlideFix = null
         pendingGlideUsage = null
@@ -1132,6 +1133,25 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
 
 
 
+    /**
+     * TypeBetter: the words dictations wrote into this field (in [com.typebetter.personal.keyOf] form), so a
+     * hand fix of one is judged by ear as well as by letters ([com.typebetter.personal.ManualFixes.isHeardPair]).
+     * In memory only, gone with the field ([forgetHandEdits]).
+     */
+    private val dictatedWords: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** [dictatedWords] starts over past this many, far more than one message holds. */
+    private val maxDictatedWords = 4_000
+    private val notInAWord = Regex("[^\\p{L}\\p{M}'’-]+")
+
+    /** TypeBetter: a dictation just wrote [text] into the keyboard's field ([dictatedWords]). */
+    fun noteDictatedText(text: String) {
+        if (dictatedWords.size > maxDictatedWords) dictatedWords.clear()
+        for (word in text.split(notInAWord)) {
+            if (word.length >= 3) dictatedWords += com.typebetter.personal.keyOf(word.trim('\'', '’', '-'))
+        }
+    }
+
     /** Offers [before] → [finished] to [PersonalWords.onManualFix], where learning is allowed. */
     private fun offerHandFix(before: String, finished: String) {
         if (before == finished || finished.isBlank()) return
@@ -1139,7 +1159,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         if (isVerbatimField() || !prefs.wordLearningIsOn) return
         countStat(LearningStats.Event.HAND_FIX)
         val subtypes = (listOf(subtypeManager.activeSubtype) + subtypeManager.subtypes).distinct()
-        PersonalWords.onManualFix(before, finished) { w ->
+        // A word a dictation wrote in this field: what it was changed into may only sound like it.
+        val heard = com.typebetter.personal.keyOf(before) in dictatedWords
+        PersonalWords.onManualFix(before, finished, heard) { w ->
             subtypes.any { subtype ->
                 nlpManager.getFrequencyForWord(subtype, w) > 0.0 ||
                     nlpManager.getFrequencyForWord(subtype, w.lowercase()) > 0.0
