@@ -32,9 +32,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -80,7 +82,8 @@ fun DictateMappingsScreen() = FlorisScreen {
 
     // Index of the rule being edited; -1 = adding a new one; null = dialog closed. Declared out here
     // because the overflow menu and the content share it.
-    var editingIndex by remember { mutableStateOf<Int?>(null) }
+    // Saved, with the editor's fields, so a rotation or a theme change keeps the dialog and what was typed (A5-06).
+    var editingIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     // Rules read out of a file, waiting for the user to confirm what they would do (issue #389).
     var pendingImport by remember { mutableStateOf<DictateMappingsText.ImportReport?>(null) }
 
@@ -199,7 +202,8 @@ fun DictateMappingsScreen() = FlorisScreen {
             )
         }
 
-        editingIndex?.let { idx ->
+        // Keyed to the rule, so the editor's saved fields (A5-06) belong to this rule alone.
+        editingIndex?.let { idx -> key(idx) {
             val existing = mappings.items.getOrNull(idx)
             MappingEditorDialog(
                 mapping = existing ?: DictateMappings.Mapping(from = "", to = ""),
@@ -214,7 +218,7 @@ fun DictateMappingsScreen() = FlorisScreen {
                     null
                 },
             )
-        }
+        } }
     }
 }
 
@@ -225,10 +229,10 @@ private fun MappingEditorDialog(
     onSave: (DictateMappings.Mapping) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
-    var from by remember { mutableStateOf(mapping.from) }
-    var to by remember { mutableStateOf(mapping.to) }
-    var matchCase by remember { mutableStateOf(mapping.matchCase) }
-    var wholeWord by remember { mutableStateOf(mapping.wholeWord) }
+    var from by rememberSaveable { mutableStateOf(mapping.from) }
+    var to by rememberSaveable { mutableStateOf(mapping.to) }
+    var matchCase by rememberSaveable { mutableStateOf(mapping.matchCase) }
+    var wholeWord by rememberSaveable { mutableStateOf(mapping.wholeWord) }
 
     JetPrefAlertDialog(
         scrollModifier = florisDialogScroll(),

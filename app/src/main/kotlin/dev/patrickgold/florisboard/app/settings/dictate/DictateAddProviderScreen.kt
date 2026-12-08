@@ -28,6 +28,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,7 +83,8 @@ fun DictateAddProviderScreen() = FlorisScreen {
 
         var query by rememberSaveable { mutableStateOf("") }
         var filters by remember { mutableStateOf(emptySet<ProviderListing.Filter>()) }
-        var editingId by remember { mutableStateOf<String?>(null) }
+        // Saved, with the editor's fields, across a rotation or a theme change (A5-06).
+        var editingId by rememberSaveable { mutableStateOf<String?>(null) }
 
         val activeIds = setOf(transcriptionId, rewordingId)
         val shown = ProviderRegistry.presets
@@ -156,7 +158,8 @@ fun DictateAddProviderScreen() = FlorisScreen {
             onClick = { editingId = ProviderAccount.newCustomId() },
         )
 
-        editingId?.let { id ->
+        // Keyed to the provider, so the editor's saved fields (A5-06) belong to this provider alone.
+        editingId?.let { id -> key(id) {
             val preset = ProviderRegistry.byId(id)
             ProviderEditorDialog(
                 preset = preset,
@@ -174,6 +177,6 @@ fun DictateAddProviderScreen() = FlorisScreen {
                 // Nothing to delete: a server being added here does not exist until it is saved.
                 onDelete = null,
             )
-        }
+        } }
     }
 }
