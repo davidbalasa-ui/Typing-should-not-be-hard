@@ -2992,7 +2992,8 @@ object DictateController {
         if (outputTarget == OutputTarget.IME && inField.isNotEmpty()) {
             runCatching { appContext.keyboardManager().value.forgetUndoForNewText() }
             // A word of this dictation fixed by hand afterwards is judged by ear too (ManualFixes.isHeardPair).
-            runCatching { appContext.keyboardManager().value.noteDictatedText(outputText) }
+            // Only what was heard: a reworded or prompted text was written by a model, not misheard.
+            if (isPureTranscript) runCatching { appContext.keyboardManager().value.noteDictatedText(outputText) }
         }
         if (lastChange != null && outputTarget == OutputTarget.IME && inField.endsWith(outputText) &&
             !prefs.dictate.autoEnter.get()

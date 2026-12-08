@@ -349,6 +349,9 @@ data class PersonalRules(
         heard: Boolean = false,
     ): Pair<PersonalRules, Fix?> {
         if (!ManualFixes.isLearnable(typed, fixed, heard)) return this to null
+        // By ear only: a word another correction writes (Naya → Niah) changed back by hand (Niah → Nia, another
+        // person) must not become a correction against it. That one stays the user's to remove.
+        if (heard && !ManualFixes.isLearnablePair(typed, fixed) && fixes.any { keyOf(it.meant) == keyOf(typed) }) return this to null
         if (fixFor(typed) != null || isBlocked(typed, fixed)) return this to null
         val key = pairKey(typed, fixed)
         val seen = manualFixSeen[key]

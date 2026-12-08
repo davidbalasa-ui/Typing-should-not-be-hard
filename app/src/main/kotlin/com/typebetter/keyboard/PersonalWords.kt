@@ -709,7 +709,9 @@ object PersonalWords {
             val typedKnown = known(typed)
             // A real word changed into one no dictionary or My words knows is taking back a correction (or a
             // name being typed), not fixing a slip.
-            if (typedKnown && !known(fixed) && !known(fixed.lowercase())) return@launch
+            // Not so for a dictated word: the speech model writes a real word for a name it does not know
+            // (`silos` for Xylos), and that still only ever becomes an offer (typedKnown → SUGGEST).
+            if (!heard && typedKnown && !known(fixed) && !known(fixed.lowercase())) return@launch
             // A capital that came only from where the word stood (a sentence start) is not part of the fix:
             // "Nof" → "Not" there is nof → not everywhere else. A name keeps its capital.
             val (t, f) = if (typed.firstOrNull()?.isUpperCase() == true && fixed.firstOrNull()?.isUpperCase() == true &&

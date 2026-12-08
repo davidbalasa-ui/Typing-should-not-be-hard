@@ -1142,13 +1142,15 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
 
     /** [dictatedWords] starts over past this many, far more than one message holds. */
     private val maxDictatedWords = 4_000
-    private val notInAWord = Regex("[^\\p{L}\\p{M}'’-]+")
+    private val notInAWord = Regex("[^\\p{L}\\p{M}'’]+")
 
     /** TypeBetter: a dictation just wrote [text] into the keyboard's field ([dictatedWords]). */
     fun noteDictatedText(text: String) {
+        // The keyboard's own boxes (search, translate) are not the text hand fixes are learned in.
+        if (activeInternalField() != null) return
         if (dictatedWords.size > maxDictatedWords) dictatedWords.clear()
         for (word in text.split(notInAWord)) {
-            if (word.length >= 3) dictatedWords += com.typebetter.personal.keyOf(word.trim('\'', '’', '-'))
+            if (word.length >= 3) dictatedWords += com.typebetter.personal.keyOf(word.trim('\'', '’'))
         }
     }
 

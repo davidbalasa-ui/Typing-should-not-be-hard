@@ -136,4 +136,12 @@ class ManualFixesTest {
         assertEquals(FixMode.SUGGEST, rules.fixFor("silos")?.mode)
         assertEquals("the silos are full", TranscriptFixer(rules).apply("the silos are full"))
     }
+
+    @Test
+    fun `a name a correction wrote, changed back by hand, is not learned against it`() {
+        var rules = PersonalRules().withFix(Fix("Naya", "Niah"))
+        repeat(3) { rules = rules.recordManualFix("Niah", "Nia", typedIsWord = false, now = 1, heard = true).first }
+        assertNull(rules.fixFor("Niah"))
+        assertEquals("Niah", rules.fixFor("Naya")?.meant)
+    }
 }
