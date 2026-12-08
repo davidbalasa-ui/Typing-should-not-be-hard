@@ -1622,11 +1622,16 @@ object DictateController {
                 if (isSensitiveDictationField(appContext)) recordingFieldSensitive = true
             }
         }
-        // Starting a fresh recording supersedes any kept audio (a failed retry or an interrupted
-        // recording the user chose not to send), so drop it instead of leaving a stale offer behind.
+        // Starting a fresh recording supersedes a failed retry's kept audio, so that is dropped instead
+        // of leaving a stale offer behind. An interrupted recording is not: it was never sent and has no
+        // history row, so this would be the only copy going, on a tap that says nothing about it (audit
+        // A3-01). It stays on disk and its offer comes back with the next keyboard open.
         // A continuation keeps its carry-over (seeded above), so only drop it for a normal start.
         if (seedAccumulatedMs == 0L) {
-            discardRetainedAudio()
+            when (RetainedAudioPolicy.onFreshRecording(retained?.reason)) {
+                RetainedAudioPolicy.FreshStart.SET_ASIDE -> setInterruptedOfferAside()
+                RetainedAudioPolicy.FreshStart.DISCARD -> discardRetainedAudio()
+            }
             discardCarryOver()
         }
         // A server that has to be woken (#189) gets the length of this dictation to do it in: the
@@ -4004,11 +4009,42 @@ object DictateController {
         return true
     }
 
-    /** Deletes the kept audio (if any), forgets it, and clears the persisted interrupted-audio marker. */
+    /**
+     * Deletes the kept audio (if any) and forgets it. The persisted interrupted-audio marker is cleared
+     * with it when the audio dropped was the interrupted recording.
+     *
+     * Only then, because the marker can stand for a recording that is not the one held here: an offer set
+     * aside by a fresh recording ([setInterruptedOfferAside]), which is still waiting in its slot while a
+     * failed retry of the new dictation comes and goes (audit A3-01). A marker left without a file is
+     * cleared by [maybeOfferInterruptedRecording].
+     */
     fun discardRetainedAudio() {
-        retained?.file?.takeIf { it.exists() }?.delete()
+        val dropped = retained
+        dropped?.file?.takeIf { it.exists() }?.delete()
         retained = null
-        scope.launch { clearInterruptedAudioPref() }
+        if (RetainedAudioPolicy.clearsInterruptedMarker(dropped?.reason)) scope.launch { clearInterruptedAudioPref() }
+    }
+
+    /**
+     * Takes the interrupted-recording offer off the bar without giving the recording up (audit A3-01):
+     * the user started a fresh recording while it was offered. The file stays in its slot and the
+     * persisted marker stays set, so the next keyboard open offers it again
+     * ([maybeOfferInterruptedRecording]), and a new interruption before then is added onto its end
+     * rather than written over it ([stashRecording]).
+     */
+    private fun setInterruptedOfferAside() {
+        val r = retained ?: return
+        if (!r.file.exists() || r.file.length() == 0L) {
+            discardRetainedAudio()
+            return
+        }
+        retained = null
+        // Set again rather than trusted: a resend that was stopped has already cleared the marker.
+        scope.launch {
+            prefs.dictate.interruptedAudioSeconds.set(r.seconds)
+            prefs.dictate.interruptedAudioLive.set(r.wasLive)
+            prefs.dictate.interruptedAudioPending.set(true)
+        }
     }
 
     /**
@@ -4281,13 +4317,33 @@ object DictateController {
         if (prefs.dictate.instantRecording.get()) {
             audioFile?.takeIf { it.exists() }?.delete()
             discardCarryOver()
-            scope.launch { clearInterruptedAudioPref() }
+            // The marker goes only when nothing is waiting behind it: an interrupted recording from before
+            // instant recording was switched on keeps its marker, or its file would be left with no way
+            // back to it (A3-01).
+            val waiting = interruptedAudioFile(context)
+            if (!waiting.exists() || waiting.length() == 0L) scope.launch { clearInterruptedAudioPref() }
             return
         }
 
-        val carry = carryOverAudio
-        carryOverAudio = null
         val dest = interruptedAudioFile(context)
+        // An interrupted recording that is still waiting in the slot: its offer was set aside when this
+        // recording started ([setInterruptedOfferAside], A3-01), or the keyboard has not shown it yet.
+        // The slot holds one recording, and moving the new one in used to write over it. It is treated
+        // like a carried-over segment instead: the new recording is added onto its end and the two are
+        // offered together.
+        val waitingSeconds = if (carryOverAudio == null && prefs.dictate.interruptedAudioPending.get() &&
+            dest.exists() && dest.length() > 0L
+        ) {
+            prefs.dictate.interruptedAudioSeconds.get().coerceAtLeast(0L)
+        } else {
+            null
+        }
+        val carry = carryOverAudio ?: dest.takeIf { waitingSeconds != null }
+        carryOverAudio = null
+        // Length of the earlier segment alone, and of both together. A continuation's timer was seeded
+        // with its carry-over, so [seconds] already is the total there.
+        val carrySeconds = waitingSeconds ?: carryOverSeconds
+        val totalSeconds = if (waitingSeconds != null) waitingSeconds + seconds else seconds
         val newValid = audioFile != null && audioFile.exists() && audioFile.length() > 0L
         // Resolve the audio to keep (and its length). dest == carry for a continuation, so when both
         // segments are present they are merged into a cache temp first and then moved onto dest.
@@ -4305,7 +4361,7 @@ object DictateController {
                             merged.delete()
                         }
                     }
-                    if (dest.exists() && dest.length() > 0L) seconds else null
+                    if (dest.exists() && dest.length() > 0L) totalSeconds else null
                 } else {
                     merged.delete()
                     // Merge failed, usually for lack of room (#39). The carry-over is already at dest, so add the
@@ -4315,13 +4371,13 @@ object DictateController {
                     audioFile.delete()
                     when {
                         !carry.exists() || carry.length() == 0L -> null
-                        appended -> seconds
-                        else -> carryOverSeconds
+                        appended -> totalSeconds
+                        else -> carrySeconds
                     }
                 }
             }
             // Continuation, but the new segment is unusable: keep the carried-over segment alone.
-            carry != null -> if (carry.exists() && carry.length() > 0L) carryOverSeconds else null
+            carry != null -> if (carry.exists() && carry.length() > 0L) carrySeconds else null
             // Plain recording interrupted: move the finalized segment out of the cache into filesDir.
             newValid -> {
                 runCatching {
@@ -4343,9 +4399,11 @@ object DictateController {
             return
         }
         // Persist the marker + metadata so the offer can be restored even after a process death.
+        // A waiting recording that had nothing usable added to it keeps the mode it was made in.
+        val keptLive = if (waitingSeconds != null && !newValid) prefs.dictate.interruptedAudioLive.get() else wasLive
         scope.launch {
             prefs.dictate.interruptedAudioSeconds.set(keptSeconds)
-            prefs.dictate.interruptedAudioLive.set(wasLive)
+            prefs.dictate.interruptedAudioLive.set(keptLive)
             prefs.dictate.interruptedAudioPending.set(true)
         }
     }
