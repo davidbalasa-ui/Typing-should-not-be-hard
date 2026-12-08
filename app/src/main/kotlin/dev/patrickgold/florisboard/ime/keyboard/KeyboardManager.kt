@@ -1373,7 +1373,11 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             countStat(LearningStats.Event.AUTO_FIX)
             pendingAutoCorrection?.let { showUndoChip(it) }
         } else if (shorter != null) {
-            pendingAutoCorrection = AutoCorrection(inserted = text, replaced = shorter, fromGlide = true)
+            pendingAutoCorrection = AutoCorrection(
+                inserted = text, replaced = shorter, fromGlide = true,
+                front = written?.second?.let { textInFrontOf(it) },
+                frontIsStart = written != null && written.second - (textInFrontOf(written.second)?.length ?: -1) == 0,
+            )
         }
     }
 
@@ -1746,6 +1750,11 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         lastWordCorrection = null
         PersonalWords.dropUndoChip()
         if (cursorMovedSinceKeep()) return false
+        // Backspace asks for the proof the ↶ chip always asked for (it has checked already): the cursor still
+        // stands right behind this very correction, in the text it was written in. A tap elsewhere changes no
+        // key state, and "the text ends in the corrected word" alone also holds behind an earlier `the`, or
+        // behind `breathe`, which the backspace then rewrote.
+        if (!byChip && correction.front != null && !chipStillHere(correction)) return false
         val boundary = boundaryAfter(correction) ?: return false
         if (!editorInstance.replaceTextBeforeCursor(
                 correction.inserted.length + boundary.length,
@@ -2161,9 +2170,15 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val (word, capitalized) = pending ?: return
         // The editor has to still end in the word that was read before the boundary; if anything moved
         // in between, the safe thing is to leave the text exactly as the user left it.
-        if (!editorInstance.activeContent.textBeforeSelection.endsWith(word)) return
+        val content = editorInstance.activeContent
+        if (!content.textBeforeSelection.endsWith(word)) return
+        // Where the word stands, for the Backspace that may take the capital back ([chipStillHere]).
+        val front = content.textBeforeSelection.dropLast(word.length).takeLast(CONTEXT_PROOF)
+        val frontIsStart = content.selection.start - word.length - front.length == 0
         if (!editorInstance.replaceTextBeforeCursor(word.length, capitalized)) return
-        pendingAutoCorrection = AutoCorrection(inserted = capitalized, replaced = word)
+        pendingAutoCorrection = AutoCorrection(
+            inserted = capitalized, replaced = word, front = front, frontIsStart = frontIsStart,
+        )
         lastWordCorrection = pendingAutoCorrection
         countStat(LearningStats.Event.AUTO_FIX)
     }
