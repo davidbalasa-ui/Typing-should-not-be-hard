@@ -162,7 +162,12 @@ object StarterPack {
      */
     fun remove(rules: PersonalRules): Pair<PersonalRules, List<String>> {
         val words = rules.starterWords
-        return rules.copy(fixes = rules.fixes.filterNot { it.source == Source.STARTER }, starterWords = emptyList()) to words
+        return rules.copy(
+            fixes = rules.fixes.filterNot { it.source == Source.STARTER },
+            starterWords = emptyList(),
+            // A pack correction switched off by undos must not come back when that stop is taken back later.
+            neverChange = rules.neverChange.map { if (it.replacedFix?.source == Source.STARTER) it.copy(replacedFix = null) else it },
+        ) to words
     }
 
     /** True while any starter entry is still in place. */

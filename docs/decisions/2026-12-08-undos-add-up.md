@@ -75,3 +75,9 @@ correction it switched off and taking it back restores it; the undo is counted a
 cannot be weighed against a stale count; no file write for a pair that is not counted; the field-change
 path only clears (the doc said Send counts, it cannot). Left: a letter straight after a glided fix is
 undone is read as changing the word (a miss at worst, never a false count).
+
+Third review on 2d3a08e: 2 low, 2 nits. Fixed: switching the starter pack off also drops a stopped pack
+correction for good; deleting a learned stop from My words gives its correction back like the other two
+places. Answered: an undo before the rules file has loaded can miss the one-time question (as before this
+change); a backup from a future version with unknown values inside a stop's remembered correction would
+be refused whole (not reachable today).

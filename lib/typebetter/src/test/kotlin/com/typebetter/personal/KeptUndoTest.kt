@@ -120,6 +120,14 @@ class KeptUndoTest {
     }
 
     @Test
+    fun `switching the starter pack off keeps a stopped pack correction away`() {
+        var rules = PersonalRules().withFix(Fix("teh", "the", source = Source.STARTER))
+        repeat(3) { rules = rules.confirmUndo("teh", "the", "w$it", it.toLong()).rules }
+        val off = StarterPack.remove(rules).first
+        assertNull(off.withoutLearnedStop("teh", "the").fixFor("teh"))
+    }
+
+    @Test
     fun `a stop with its switched-off correction survives saving`() {
         var rules = PersonalRules().withFix(Fix("teh", "the", source = Source.STARTER))
         repeat(3) { rules = rules.confirmUndo("teh", "the", "w$it", it.toLong()).rules }
