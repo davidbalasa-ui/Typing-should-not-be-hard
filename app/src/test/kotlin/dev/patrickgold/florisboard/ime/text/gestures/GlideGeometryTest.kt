@@ -143,4 +143,25 @@ class GlideGeometryTest {
         assertTrue(points.size > 2_000, "the trace is long: ${points.size}")
         assertEquals("keyboard", glide.swipe(points).firstOrNull())
     }
+
+    @Test
+    fun `a word glided before a rotation is still found after it`() {
+        val board = Board()
+        board.layOut(1080f)
+        val glide = StatisticalGlideTypingClassifier(FixedVocabulary(vocabulary))
+        glide.setLayout(board.keys, SUBTYPE)
+        for (word in listOf("that", "keyboard", "throughout")) {
+            assertEquals(word, glide.swipe(board.trace(word, step = 12f)).firstOrNull(), "portrait $word")
+        }
+        // Rotated: the same key objects, twice as wide. The layout is not set again.
+        board.layOut(2160f)
+        for (word in listOf("that", "keyboard", "throughout")) {
+            assertEquals(word, glide.swipe(board.trace(word, step = 12f)).firstOrNull(), "landscape $word")
+        }
+        // And back.
+        board.layOut(1080f)
+        for (word in listOf("that", "keyboard", "throughout")) {
+            assertEquals(word, glide.swipe(board.trace(word, step = 12f)).firstOrNull(), "portrait again $word")
+        }
+    }
 }

@@ -412,6 +412,7 @@ class StatisticalGlideTypingClassifier internal constructor(
 
             val key = keys.firstOrNull() ?: return arrayListOf()
             val radius = min(key.visibleBounds.height, key.visibleBounds.width)
+            forgetLengthsUnless(KeyGeometry.of(keys))
             val userLength = userGesture.getLength()
             for (word in words) {
                 // Kept once if any way of swiping it is about as long as the swipe. It used to be added once per
@@ -425,6 +426,24 @@ class StatisticalGlideTypingClassifier internal constructor(
 
         private val cachedIdealLengths = ConcurrentHashMap<String, FloatArray>()
 
+        /** The key geometry [cachedIdealLengths] were measured on. */
+        @Volatile
+        private var lengthsMeasuredOn: KeyGeometry? = null
+
+        /**
+         * Path lengths are in pixels between key centres, so they hold only for the key size they were measured
+         * on. A pruner outlives a rotation (it is cached per subtype and the keys are re-laid out in place), and
+         * pruning landscape swipes with portrait lengths threw medium and long words out before they were
+         * scored (audit A2-05).
+         */
+        private fun forgetLengthsUnless(geometry: KeyGeometry?) {
+            if (geometry == lengthsMeasuredOn) return
+            synchronized(cachedIdealLengths) {
+                if (geometry == lengthsMeasuredOn) return
+                cachedIdealLengths.clear()
+                lengthsMeasuredOn = geometry
+            }
+        }
         private fun idealLengths(word: String, keyMap: GlideKeyMap): FloatArray {
             return cachedIdealLengths.getOrPut(word) {
                 Gesture.generateIdealGestures(word, keyMap).map { it.getLength() }.toFloatArray()
