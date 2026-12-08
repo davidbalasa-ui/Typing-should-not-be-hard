@@ -339,12 +339,22 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
          * The language check is what makes the rule safe rather than merely useful. Polish writes `i`
          * for *and* and Italian uses it as a plural article; both are among the commonest words in
          * those languages, and both would be visibly wrecked by an unguarded rule.
+         *
+         * The pronoun's contractions belong to the same rule: `i'm`, `i'll`, `i've`, `i'd`, written with
+         * either apostrophe. The dictionary lists them in lower case, so a word typed with its apostrophe
+         * stayed lower case mid-sentence, and so did one a glide produced (it writes the dictionary's
+         * spelling). Both paths ask here.
          */
         internal fun standaloneCapitalizationIn(word: String, language: String): String? = when {
             !language.equals("en", ignoreCase = true) -> null
             word == "i" -> "I"
+            word.length > 2 && word[0] == 'i' && (word[1] == '\'' || word[1] == '\u2019') &&
+                word.substring(2) in PRONOUN_I_CONTRACTION_ENDINGS -> "I" + word.substring(1)
             else -> null
         }
+
+        /** What may follow `i'` for the word to be the pronoun: I'm, I'll, I've, I'd. */
+        private val PRONOUN_I_CONTRACTION_ENDINGS = setOf("m", "ll", "ve", "d")
 
         // Legacy ISO-639 codes that java.util.Locale still reports; map them to the modern code the
         // dictionary files use.

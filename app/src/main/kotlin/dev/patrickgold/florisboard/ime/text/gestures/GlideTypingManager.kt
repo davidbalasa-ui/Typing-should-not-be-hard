@@ -129,7 +129,7 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
                         suggestions.subList(
                             1.coerceAtMost(min(commit.compareTo(false), suggestions.size)),
                             maxSuggestionsToShow.coerceAtMost(suggestions.size)
-                        ).map { keyboardManager.fixCase(it) }.forEach {
+                        ).map { keyboardManager.glideCase(it) }.forEach {
                             add(WordSuggestionCandidate(it, confidence = 1.0))
                         }
                     }

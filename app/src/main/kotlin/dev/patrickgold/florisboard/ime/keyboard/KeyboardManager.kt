@@ -63,6 +63,7 @@ import dev.patrickgold.florisboard.ime.nlp.SuggestionCandidate
 import dev.patrickgold.florisboard.ime.nlp.WordOrigin
 import dev.patrickgold.florisboard.ime.nlp.WordSuggestionCandidate
 import dev.patrickgold.florisboard.ime.nlp.latin.DictFold
+import dev.patrickgold.florisboard.ime.nlp.latin.LatinLanguageProvider
 import dev.patrickgold.florisboard.ime.nlp.latin.NextWordCheck
 import dev.patrickgold.florisboard.ime.nlp.latin.TouchTrace
 import dev.patrickgold.florisboard.ime.nlp.latin.WordLearningGate
@@ -1317,7 +1318,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         lastWordCorrection = null
         // A glide produces a whole word at once, so there are no per-character taps to reason about (#242).
         TouchTrace.reset()
-        val glided = fixCase(word)
+        val glided = glideCase(word)
         // A glide never passes through onInputKeyDown, so the emoji/GIF search interception there never
         // sees it — swiping a word while searching used to drop it into the app's text field instead of
         // the search box. Route it to the query the same way a typed character goes.
@@ -1337,7 +1338,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         }
         val text = personalFix ?: glided
         // Cased together with the word, before the commit can move the shift state on.
-        val shorter = if (personalFix != null) null else CorrectionUndo.glideUndoTarget(text, alternatives.map { fixCase(it) })
+        val shorter = if (personalFix != null) null else CorrectionUndo.glideUndoTarget(text, alternatives.map { glideCase(it) })
         val glideAt = editorInstance.activeContent.selection.start
         flushGlideFix()
         flushGlideUsage()
@@ -1406,6 +1407,27 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // replace them with suggestions for the word they are alternatives to.
         heldFieldText = fieldText(field)
         return true
+    }
+
+    /**
+     * A glided [word] (the dictionary's spelling) in the case it is written in, for the word itself and for
+     * its alternatives in the strip.
+     *
+     * English `i'm`, `i'll`, `i've`, `i'd` are in the dictionary in lower case, and a glide never passes
+     * through Space, where a typed word gets its capital I: the same rule is asked here
+     * ([LatinLanguageProvider.standaloneCapitalizationIn]), on the terms the typed path asks it on (not with
+     * auto-capitalisation off, not in a correction box or a password field). Then the shift state ([fixCase]).
+     */
+    fun glideCase(word: String): String {
+        val spelled = if (prefs.correction.autoCapitalization.get() && !isVerbatimField() &&
+            activeState.keyVariation != KeyVariation.PASSWORD
+        ) {
+            LatinLanguageProvider.standaloneCapitalizationIn(word, subtypeManager.activeSubtype.primaryLocale.language)
+                ?: word
+        } else {
+            word
+        }
+        return fixCase(spelled)
     }
 
     /**

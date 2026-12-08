@@ -65,6 +65,31 @@ class StandaloneCapitalizationTest {
     }
 
     @Test
+    fun `English capitalises the contractions of I`() {
+        // Typed with the apostrophe mid-sentence, or glided (the dictionary spells them in lower case).
+        assertEquals("I'm", cap("i'm", "en"))
+        assertEquals("I'll", cap("i'll", "en"))
+        assertEquals("I've", cap("i've", "en"))
+        assertEquals("I'd", cap("i'd", "en"))
+        // The typographic apostrophe some layouts type is kept as it is.
+        assertEquals("I\u2019m", cap("i\u2019m", "en"))
+    }
+
+    @Test
+    fun `only the four contractions, only in English, and only from lower case`() {
+        for (word in listOf("i's", "i't", "i'", "i'mm", "i'll's", "it's", "is", "im", "ill", "id", "i-m")) {
+            assertNull(cap(word, "en"), "$word is not a contraction of I")
+        }
+        // Italian elides before a vowel and Polish has no such word: neither may be touched.
+        for (language in listOf("it", "pl", "fr", "de")) {
+            assertNull(cap("i'm", language), "$language must not capitalise i'm")
+            assertNull(cap("i'd", language), "$language must not capitalise i'd")
+        }
+        assertNull(cap("I'm", "en"))
+        assertNull(cap("I'M", "en"))
+    }
+
+    @Test
     fun `an already capital I is not rewritten`() {
         // Nothing to do, and returning "I" here would arm a backspace-undo that restores what is already
         // on screen — a keystroke that appears to do nothing.
