@@ -2283,7 +2283,11 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             // The split took Space, or it is as likely as the one-word fix: either way no other fix is swapped.
             val splitHolds = !tapsDecide && (
                 splitAuto || missingSpace?.contested == true ||
-                    (missingSpace?.autoCommit == true && autoCorrectOn && !slotClaimed && mayFix(CorrectionRule.MISSING_SPACE))
+                    (
+                        missingSpace?.autoCommit == true && autoCorrectOn && !slotClaimed &&
+                            // A name or capitals stays protected from a key-slip swap even while the split is careful.
+                            (mayFix(CorrectionRule.MISSING_SPACE) || shoutedOrName)
+                        )
                 )
             val allowAutoCommit = autoCorrectOn && !slotClaimed && !splitHolds && when {
                 // Decoded from the taps: act only when the fingers really were near that key. This replaces
