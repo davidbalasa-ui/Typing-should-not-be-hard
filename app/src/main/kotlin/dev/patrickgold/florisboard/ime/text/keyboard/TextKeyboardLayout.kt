@@ -571,6 +571,8 @@ private class TextKeyboardLayoutController(
                     pointerMap.removeById(oldPointer.id)
                 }
                 // Finish the keys other fingers still hold, so keys type in touch-down order (KeyRollover)
+                val landingCode = keyboard.getKeyForPos(event.getX(pointerIndex), event.getY(pointerIndex))
+                    ?.takeIf { it.isEnabled }?.let { it.computedData.code }
                 for (pointer in pointerMap) {
                     val activeKey = pointer.activeKey
                     if (activeKey != null && KeyRollover.releasesOnNextDown(
@@ -578,6 +580,7 @@ private class TextKeyboardLayoutController(
                             showsPopups = popupUiController.isSuitableForPopups(activeKey),
                             gestureStarted = pointer.hasTriggeredGestureMove || pointer.hasTriggeredLongPress ||
                                 pointer.hasTriggeredMassSelection,
+                            landingCode = landingCode,
                         )
                     ) {
                         swipeGestureDetector.onTouchCancel(event, pointer)

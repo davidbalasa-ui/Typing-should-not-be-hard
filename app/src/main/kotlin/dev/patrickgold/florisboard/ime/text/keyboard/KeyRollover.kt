@@ -21,11 +21,19 @@ import dev.patrickgold.florisboard.ime.text.key.KeyCode
  * letter tapped after Backspace was deleted by it (audit A2-15). They are finished too now — unless their
  * finger has already started something of its own (a space-bar or delete swipe, a long press, the delete
  * repeat), which only that finger may end. Shift and the layer keys stay held: holding them is their purpose.
+ *
+ * A second finger landing on the same Space or Backspace (both thumbs on the space bar, or one fat thumb read
+ * as two contacts) does not finish the held one: that would type two spaces, which double-space-period turns
+ * into `. `, or delete two characters. The dispatcher then sees the same key code still down and ignores the
+ * second press, so the pair types one space or deletes one character, as before rollover. [landingCode] is the
+ * code of the key under the landing finger, or null when it landed on no enabled key.
  */
 internal object KeyRollover {
-    fun releasesOnNextDown(code: Int, showsPopups: Boolean, gestureStarted: Boolean): Boolean = when {
-        showsPopups -> true
-        code == KeyCode.SPACE || code == KeyCode.CJK_SPACE || code == KeyCode.DELETE -> !gestureStarted
-        else -> false
-    }
+    fun releasesOnNextDown(code: Int, showsPopups: Boolean, gestureStarted: Boolean, landingCode: Int?): Boolean =
+        when {
+            showsPopups -> true
+            code == KeyCode.SPACE || code == KeyCode.CJK_SPACE || code == KeyCode.DELETE ->
+                !gestureStarted && landingCode != code
+            else -> false
+        }
 }
