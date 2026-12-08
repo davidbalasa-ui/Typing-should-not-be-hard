@@ -342,6 +342,10 @@ fun MyWordsScreen() = FlorisScreen {
             NeverChangeDialog(
                 entry = entry,
                 onDismiss = { editingBlock = null },
+                // Saving a block for a pair that is also a correction removes that correction: the dialog says so.
+                removes = { typed, blocked ->
+                    rules.fixFor(typed)?.takeIf { keyOf(it.meant) == keyOf(blocked) }
+                },
                 onSave = { updated ->
                     if (entry.typed.isNotBlank()) PersonalWords.removeNeverChange(entry.typed, entry.blocked)
                     PersonalWords.setNeverChange(updated)
@@ -535,12 +539,14 @@ internal fun FixDialog(
 private fun NeverChangeDialog(
     entry: NeverChange,
     onDismiss: () -> Unit,
+    removes: (typed: String, blocked: String) -> Fix?,
     onSave: (NeverChange) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
     var typed by rememberSaveable { mutableStateOf(entry.typed) }
     var blocked by rememberSaveable { mutableStateOf(entry.blocked) }
-    val valid = typed.isNotBlank() && blocked.isNotBlank()
+    // The same word twice is not a change the keyboard could make: saving it did nothing (audit A4-18).
+    val valid = typed.isNotBlank() && blocked.isNotBlank() && keyOf(typed) != keyOf(blocked)
 
     JetPrefAlertDialog(
         scrollModifier = florisDialogScroll(),
@@ -584,6 +590,13 @@ private fun NeverChangeDialog(
                 keyboardOptions = VerbatimKeyboardOptions,
             )
             HintText(stringRes(R.string.typebetter__never_hint))
+            if (!valid && (typed.isNotEmpty() || blocked.isNotEmpty())) {
+                HintText(stringRes(R.string.typebetter__fix_invalid))
+            }
+            val removed = if (valid) removes(typed, blocked) else null
+            if (removed != null) {
+                HintText(stringRes(R.string.typebetter__never_removes_fix, "fix" to "${removed.typed}  →  ${removed.meant}"))
+            }
         }
     }
 }

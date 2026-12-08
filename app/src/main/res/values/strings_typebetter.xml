@@ -34,6 +34,7 @@
     <string name="typebetter__never_typed">When I type</string>
     <string name="typebetter__never_blocked">Never change it to</string>
     <string name="typebetter__never_hint">The rest of autocorrect keeps working.</string>
+    <string name="typebetter__never_removes_fix">Saving removes your correction {fix}: the keyboard cannot both make a change and never make it.</string>
 
     <string name="typebetter__words_group">My words ({count})</string>
     <string name="typebetter__words_empty">Words here are never corrected and are suggested early. Tap + in the suggestions after a new word to add it.</string>
@@ -76,11 +77,11 @@
     <string name="typebetter__import">Restore from a file</string>
     <string name="typebetter__export_done">Saved</string>
     <string name="typebetter__export_failed">Could not save the file</string>
-    <string name="typebetter__import_done">Added {words} words and {fixes} fixes. Nothing was removed.</string>
     <string name="typebetter__export_done_without_words">Saved, but without My words: the personal dictionary is off or could not be read. Switch it on (Settings, Dictionary) and back up again.</string>
     <string name="typebetter__backup_words_left_out">The personal dictionary is off or could not be read, so this backup may not hold all of My words. Switch it on (Settings, Dictionary) and back up again.</string>
     <string name="typebetter__restore_lists_failed">My corrections and Never change could not be read from this backup. Everything else was restored.</string>
     <string name="typebetter__restore_words_missing">Some of My words could not be added: switch on the personal dictionary (Settings, Dictionary) and restore again. Everything else was restored.</string>
+    <string name="typebetter__import_done">Added {words} words and {fixes} fixes. Nothing was removed.</string>
     <string name="typebetter__import_failed">That file is not a TypeBetter backup</string>
     <string name="typebetter__import_failed_now">Could not restore right now. Try again in a moment.</string>
     <string name="typebetter__import_confirm">Add them</string>
