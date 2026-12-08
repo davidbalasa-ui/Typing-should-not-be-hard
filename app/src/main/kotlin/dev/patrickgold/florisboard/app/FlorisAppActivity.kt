@@ -136,7 +136,12 @@ class FlorisAppActivity : ComponentActivity() {
                     }
                 }
             }
-            onNewIntent(intent)
+            // Only on a fresh start. After a rotation, theme flip or process restore the navigation
+            // state is restored as it was, and replaying the launching link would jump back to its
+            // screen (or push the import screen a second time).
+            if (savedInstanceState == null) {
+                onNewIntent(intent)
+            }
         }
     }
 
