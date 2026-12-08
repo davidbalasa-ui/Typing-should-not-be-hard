@@ -69,3 +69,20 @@ class DictationUndoTest {
         assertEquals("Niah", changes.single().wordBefore)
     }
 }
+
+class DictationUndoTwoPassTest {
+    private fun frequencyOf(w: String): Int? = mapOf("the" to 255)[w.lowercase()]
+
+    @Test
+    fun `a spot recorded after a name the second pass fixed is honoured`() {
+        val rules = PersonalRules().withFix(Fix("teh", "the")).withContextBlock("teh", "the", "Niah")
+        val first = TranscriptFixer(rules).applyTracked("Naya teh")
+        assertEquals("Naya the", first.text)
+        val second = HeardNameFixer(listOf("Niah"), rules).applyTracked(first.text, ::frequencyOf)
+        val done = TranscriptChanges.finish(second.text, TranscriptChanges.compose(first.changes, second.changes)) { h, w, spot ->
+            rules.isBlockedAt(h, w, spot)
+        }
+        assertEquals("Niah teh", done.text)
+        assertEquals(listOf(TranscriptChange(0, "Naya", "Niah", "")), done.changes)
+    }
+}

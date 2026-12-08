@@ -35,6 +35,30 @@ object TranscriptChanges {
     }
 
     /**
+     * The fixed transcript once both passes ran: every change checked again, left to right, against the spot it
+     * has in the finished text, and put back as heard where that spot is blocked ([PersonalRules.isBlockedAt]).
+     * The first pass checked the word in front as it stood then; a later pass may have changed that word (`Naya teh`
+     * → `Niah the`), and the ↶ chip records the word the user sees. Spots are then read from the result.
+     */
+    fun finish(text: String, changes: List<TranscriptChange>, blocked: (heard: String, written: String, spot: String) -> Boolean): FixedTranscript {
+        var out = text
+        var shift = 0
+        val kept = ArrayList<TranscriptChange>(changes.size)
+        for (c in changes.sortedBy { it.start }) {
+            val start = c.start + shift
+            if (start < 0 || start + c.written.length > out.length || !out.startsWith(c.written, start)) continue
+            val spot = ContextBlocks.wordBefore(out.subSequence(0, start))
+            if (blocked(c.heard, c.written, spot)) {
+                out = out.substring(0, start) + c.heard + out.substring(start + c.written.length)
+                shift += c.heard.length - c.written.length
+            } else {
+                kept += c.copy(start = start, wordBefore = spot)
+            }
+        }
+        return FixedTranscript(out, kept)
+    }
+
+    /**
      * The spot of every change read again from the finished [text] ([ContextBlocks.wordBefore] of what stands in
      * front of it), so a block saved from the ↶ chip names the word the user sees there, even where a fix changed
      * that word too.

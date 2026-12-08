@@ -112,7 +112,8 @@ object PersonalWords {
         synchronized(offerLock) {
             if (ticket == offerTicket) {
                 _offers.value = offers
-                anchored = atWord?.let { offers to it }
+                // The list the strip holds: a flow keeps its old value for an equal new one.
+                anchored = atWord?.let { _offers.value to it }
             }
         }
     }
@@ -527,10 +528,9 @@ object PersonalWords {
             val names = cachedNameFixer?.takeIf { (r, w, _) -> r === rules && w === words }?.third
                 ?: HeardNameFixer(words, rules).also { cachedNameFixer = Triple(rules, words, it) }
             val named = names.applyTracked(fixed.text, frequencyOf)
-            FixedTranscript(
-                named.text,
-                TranscriptChanges.withSpotsFrom(named.text, TranscriptChanges.compose(fixed.changes, named.changes)),
-            )
+            TranscriptChanges.finish(named.text, TranscriptChanges.compose(fixed.changes, named.changes)) { h, w, spot ->
+                rules.isBlockedAt(h, w, spot)
+            }
         }.getOrDefault(fixed)
     }
 
@@ -700,14 +700,28 @@ object PersonalWords {
      */
     fun dropStaleOffers(shown: List<StripOffer>) {
         synchronized(offerLock) {
-            // Anchored offers are the keyboard's to end (at the next key); the strip only hides them meanwhile.
-            if (_offers.value === shown && anchored?.first !== shown) _offers.value = emptyList()
+            // The ↶ chip is the keyboard's to end (at the next key); the strip only hides it meanwhile.
+            val keyboardOwns = anchored?.first === shown && shown.any { it is StripOffer.Undo }
+            if (_offers.value === shown && !keyboardOwns) _offers.value = emptyList()
+        }
+    }
+
+    /**
+     * Ends the anchored offers ([anchored]: the ↶ chip and what its tap brought) at a key that edits the text. Other
+     * offers are left to the strip, which ends them when the next word is started.
+     */
+    fun dropAnchoredOffers() {
+        synchronized(offerLock) {
+            val a = anchored ?: return
+            anchored = null
+            if (_offers.value === a.first) _offers.value = emptyList()
         }
     }
 
     /** Ends every offer, shown or still being worked out (a new field, or an offer was tapped). */
     fun clearOffers() {
         synchronized(offerLock) {
+            anchored = null
             offerTicket++
             if (_offers.value.isNotEmpty()) _offers.value = emptyList()
         }

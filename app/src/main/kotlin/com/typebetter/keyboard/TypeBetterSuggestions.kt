@@ -140,7 +140,10 @@ object TypeBetterSuggestions {
         // The ↶ chip and the offers its tap brings stay at the word the cursor stood at (after a dictation its last
         // word); a strip worked out for a word as typed can land late, so that word still counts for the chip.
         val anchor = PersonalWords.anchorOf(offers)
-        val stillOnWord = composing.isEmpty() || (anchor != null && keyOf(anchor) == keyOf(composing)) ||
+        // Loosely: the keyboard and the editor may split a word like "well-known" differently.
+        val atAnchor = anchor != null && anchor.isNotEmpty() &&
+            (keyOf(composing).endsWith(keyOf(anchor)) || keyOf(anchor).endsWith(keyOf(composing)))
+        val stillOnWord = composing.isEmpty() || atAnchor ||
             offers.all { keyOf(it.word) == keyOf(composing) || (it is StripOffer.Undo && keyOf(it.typed) == keyOf(composing)) }
         if (!stillOnWord || isPrivateField) {
             PersonalWords.dropStaleOffers(offers)

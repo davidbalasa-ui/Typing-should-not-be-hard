@@ -1696,22 +1696,23 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     }
 
     /**
+     * TypeBetter: text was written without a key (a dictation landed): whatever correction could be taken back
+     * before is behind it now, and its ↶ chip goes. [offerDictationUndo] then shows the new one, if any.
+     */
+    fun forgetUndoForNewText() {
+        if (pendingAutoCorrection != null) PersonalWords.dropUndoChip()
+        PersonalWords.dropAnchoredOffers()
+        pendingAutoCorrection = null
+        lastWordCorrection = null
+    }
+
+    /**
      * TypeBetter (stage 2): a dictation just landed and a fix changed [heard] into [written] in it, [tail] being the
      * text from that word to the end of the dictation, which the field must still end in. Shows the ↶ chip for it:
      * a tap puts [heard] back (the rest of [tail] stays) and blocks the fix after [wordBefore], in dictation and
      * typing alike. Too far back in a long dictation ([MAX_DICTATION_UNDO_TAIL]), or the field no longer ends in the
      * dictation: no chip.
      */
-    /**
-     * TypeBetter: text was written without a key (a dictation landed): whatever correction could be taken back
-     * before is behind it now, and its ↶ chip goes. [offerDictationUndo] then shows the new one, if any.
-     */
-    fun forgetUndoForNewText() {
-        if (pendingAutoCorrection != null) PersonalWords.dropUndoChip()
-        pendingAutoCorrection = null
-        lastWordCorrection = null
-    }
-
     fun offerDictationUndo(tail: String, heard: String, written: String, wordBefore: String) {
         forgetUndoForNewText()
         if (tail.length > MAX_DICTATION_UNDO_TAIL || !tail.startsWith(written) || heard == written) return
@@ -2795,6 +2796,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             } else {
                 // The ↶ chip goes with the undo it offers: after this key it could not take the correction back.
                 if (pendingAutoCorrection != null) PersonalWords.dropUndoChip()
+                // …and what a tap on it brought ("+ teh", "Don't fix") goes at the next key that edits.
+                if (!CorrectionUndo.keepsUndo(data.code)) PersonalWords.dropAnchoredOffers()
                 pendingExpansion = null
                 pendingAutoCorrection = null
                 pendingGlideWord = null
