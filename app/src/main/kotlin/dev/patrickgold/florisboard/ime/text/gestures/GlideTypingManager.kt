@@ -76,7 +76,14 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
      */
     private var glideGeneration = 0
 
-    /** The decode of the last lifted glide, until its word is written. Main thread only. */
+    /**
+     * The decode of the last lifted glide, until its word is written. Main thread only.
+     *
+     * Neither this nor [glideGeneration] has a lock: [flushPendingCommit] and [finishCommit] rely on every key
+     * event that writes text running on Main too — key-up, and the held-Backspace repeat ticks, which
+     * [dev.patrickgold.florisboard.ime.input.InputEventDispatcher] runs on Main since audit A2-09. A key path
+     * moved off Main would race the glided word's write and needs a lock here first.
+     */
     private var pendingCommit: PendingCommit? = null
 
     private class PendingCommit(val decode: Deferred<List<String>>) {
