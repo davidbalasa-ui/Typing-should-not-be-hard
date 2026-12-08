@@ -48,7 +48,9 @@ class GlideKeyMap(keys: List<TextKey>, private val locale: Locale) {
 
     init {
         for (key in keys) {
-            val letter = letterOf(key.glideCode()) ?: continue
+            // An apostrophe or hyphen key is never a stop on a word's path (audit A2-08): the custom bottom row
+            // can put one on the letters keyboard, and `don't` was then routed through it.
+            val letter = letterOf(key.glideCode())?.takeIf { isSwipedThrough(it) } ?: continue
             ownKey.putIfAbsent(letter, key)
         }
         for (key in keys) {

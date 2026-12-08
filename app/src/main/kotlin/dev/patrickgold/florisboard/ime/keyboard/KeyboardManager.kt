@@ -87,6 +87,7 @@ import dev.patrickgold.florisboard.lib.lowercase
 import dev.patrickgold.florisboard.lib.titlecase
 import dev.patrickgold.florisboard.lib.uppercase
 import dev.patrickgold.florisboard.lib.util.InputMethodUtils
+import dev.patrickgold.florisboard.glideTypingManager
 import dev.patrickgold.florisboard.nlpManager
 import dev.patrickgold.florisboard.subtypeManager
 import java.lang.ref.WeakReference
@@ -94,6 +95,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import com.typebetter.keyboard.LearningStatsStore
 import com.typebetter.personal.LearningStats
 import com.typebetter.personal.StripOffer
+import com.typebetter.personal.ProperNouns
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -126,6 +128,12 @@ private const val LOOK_BACK_CHARS = 96
 private const val MAX_DICTATION_UNDO_TAIL = 400
 
 /**
+ * The marks that end a name the way Space does (`thanks david!` → David!, [KeyboardManager.applyStandaloneCapitalization]).
+ * Not the full stop: `london.gov.uk` and other addresses are typed through it.
+ */
+private val NAME_ENDING_MARKS = setOf(",", "!", "?", ";", ":")
+
+/**
  * Whether a keystroke belongs to an open in-keyboard search rather than to the app's text field.
  *
  * Stated as what a search *takes*, not as the one thing it refuses. The rule used to name the single
@@ -148,6 +156,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     private val extensionManager by context.extensionManager()
     private val nlpManager by context.nlpManager()
     private val subtypeManager by context.subtypeManager()
+    /** Not delegated: a key must not create the glide machinery just to learn there is no glide pending. */
+    private val glideTypingManager = context.glideTypingManager()
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     val layoutManager = LayoutManager(context)
@@ -785,6 +795,17 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     private var undoneAwaitingKeep: UndoneCorrection? = null
 
     /**
+     * TypeBetter: a name whose capital Backspace just took back (`David ` → `david `), until the next key says
+     * whether the lower case was kept. Its own field: [chipFor] gives a change of case no chip, so no
+     * [UndoneCorrection] is armed for it. [stem] goes to [namesKeptLowerCase] once a key that writes follows with
+     * [tail] still standing ([confirmUndoKept]); a Backspace (only swapping the space) or anything that cancels
+     * [undoneAwaitingKeep] drops it.
+     */
+    private data class NameUndone(val stem: String, val tail: String, val wordOpen: Boolean)
+
+    private var nameUndoneAwaitingKeep: NameUndone? = null
+
+    /**
      * TypeBetter: the user went on after a Backspace undo, so the typed word was kept. That says what a tap on
      * the ↶ chip says: the correction is not made again after the same word, and kept undos of one correction
      * add up ([PersonalWords.onUndoKept]). Only while the cursor still stands right behind the restored word
@@ -795,6 +816,14 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * leaves the strip as it is (a glide has just put its other readings there).
      */
     private fun confirmUndoKept(changesOpenWord: Boolean, refreshStrip: Boolean = true) {
+        nameUndoneAwaitingKeep?.let { name ->
+            nameUndoneAwaitingKeep = null
+            if (!(name.wordOpen && changesOpenWord) && !editorInstance.activeContent.selection.isSelectionMode &&
+                editorInstance.textBeforeCursorFromEditor(name.tail.length) == name.tail
+            ) {
+                namesKeptLowerCase += name.stem
+            }
+        }
         val undone = undoneAwaitingKeep ?: return
         undoneAwaitingKeep = null
         if (undone.wordOpen && changesOpenWord) return
@@ -971,6 +1000,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // field says nothing about the word. The keyboard's own Enter or Send key confirms in onInputKeyUp.
         undoneAwaitingKeep = null
         dictatedWords.clear()
+        nameUndoneAwaitingKeep = null
         lastGlided = null
         pendingGlideFix = null
         pendingGlideUsage = null
@@ -1533,7 +1563,10 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * English `i'm`, `i'll`, `i've`, `i'd` are in the dictionary in lower case, and a glide never passes
      * through Space, where a typed word gets its capital I: the same rule is asked here
      * ([LatinLanguageProvider.standaloneCapitalizationIn]), on the terms the typed path asks it on (not with
-     * auto-capitalisation off, not in a correction box or a password field). Then the shift state ([fixCase]).
+     * auto-capitalisation off, not in a correction box or a password field). The same rule capitalises English
+     * days, months, names and places (`monday` → Monday), unless the user keeps the word as typed
+     * ([keepsTypedCase]) or the field is no place for it ([nameCapitalOffHere]: a user name, e-mail or web
+     * address). Then the shift state ([fixCase]).
      *
      * [startsSentence] is [glideStartsSentence]'s answer; a caller casing several words of one glide asks
      * it once and hands it in, because it reads the text before the cursor each time.
@@ -1543,6 +1576,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             activeState.keyVariation != KeyVariation.PASSWORD
         ) {
             LatinLanguageProvider.standaloneCapitalizationIn(word, subtypeManager.activeSubtype.primaryLocale.language)
+                ?.takeUnless { keepsTypedCase(word, it) || nameCapitalOffHere(word, it, wordInText = false) }
                 ?: word
         } else {
             word
@@ -1939,6 +1973,14 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                 correction.replaced + boundary,
             )
         ) return false
+        // A name's capital taken back: once the lower case is kept (the next key that writes), that name stays as
+        // typed until the keyboard restarts ([keepsTypedCase]). A second Backspace (only meant to swap the space)
+        // drops it ([nameUndoneAwaitingKeep]).
+        nameUndoneAwaitingKeep = if (correction.typedWord == null && isNameCapital(correction.replaced, correction.inserted)) {
+            NameUndone(nameStem(correction.replaced), tail = correction.replaced + boundary, wordOpen = boundary.isEmpty())
+        } else {
+            null
+        }
         // The restored word is the user's own spelling again; nothing about the taps that produced it
         // still describes what is in the editor (issue #242).
         TouchTrace.reset()
@@ -2063,6 +2105,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     private fun handleBackwardDelete(unit: OperationUnit) {
         // TypeBetter: a second Backspace after an undo is deleting the word, not keeping it (also a held key).
         undoneAwaitingKeep = null
+        nameUndoneAwaitingKeep = null
         if (inputEventDispatcher.isPressed(KeyCode.SHIFT)) {
             return handleForwardDelete(unit)
         }
@@ -2355,7 +2398,58 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val word = content.composingText
         if (word.isEmpty()) return null
         val capitalized = nlpManager.standaloneCapitalization(word) ?: return null
+        if (keepsTypedCase(word, capitalized) || nameCapitalOffHere(word, capitalized, wordInText = true)) return null
         return word to capitalized
+    }
+
+    /**
+     * TypeBetter: the user has said [word] stays as typed rather than becoming [capitalized] (`london` → London):
+     * a Never change entry for the pair, or [word] in My words in exactly this spelling, which the "+ word" offer
+     * after taking the capital back with Backspace adds, or a name whose capital Backspace took back (and kept) since the
+     * keyboard started ([namesKeptLowerCase]). Read from the cached lists only: safe on the main thread.
+     */
+    private fun keepsTypedCase(word: String, capitalized: String): Boolean =
+        nameStem(word) in namesKeptLowerCase ||
+            PersonalWords.rules.value.isBlocked(word, capitalized) || PersonalWords.myWordsCached().any { it == word }
+
+    /**
+     * TypeBetter: names whose capital the user took back with Backspace right after it was written and then kept
+     * ([takeBackCorrection], [confirmUndoKept]), as typed and by their stem ([nameStem]: `david's` keeps `david`).
+     * Left as typed from then on until the keyboard restarts. Memory only, nothing is saved: learning a lasting
+     * rule from it is [PersonalWords]' business, and that does not learn from a change of case alone.
+     */
+    private val namesKeptLowerCase = HashSet<String>()
+
+    /** [word] without a possessive `'s` or `’s` (`david's` → david), as [ProperNouns.capitalised] reads it. */
+    private fun nameStem(word: String): String {
+        for (ending in arrayOf("'s", "’s")) {
+            if (word.length > ending.length && word.endsWith(ending)) return word.dropLast(ending.length)
+        }
+        return word
+    }
+
+    /** TypeBetter: [capitalized] is the English list's capital for [word] (`david` → David), not the pronoun `i` → I. */
+    private fun isNameCapital(word: String, capitalized: String): Boolean =
+        ProperNouns.capitalised(word) == capitalized
+
+    /**
+     * TypeBetter: a name's capital (`david` → David) does not belong in this field: an e-mail or web address field,
+     * where `david` is likely a user name or part of an address, or a field that asked for no capitals at all (no
+     * caps flag, the same fields where a sentence does not start with a capital either). The pronoun `i` is not
+     * affected; it keeps its own, older terms.
+     *
+     * Nor right behind `@` or `#` (`@david`, `#london`): a handle or a tag, written as the user wrote it. Read from
+     * the cached text before the cursor: [wordInText] is true when [word] is the composing word standing at the end
+     * of it (Space, punctuation), false for a glide not yet written (the text ends where the word will go).
+     */
+    private fun nameCapitalOffHere(word: String, capitalized: String, wordInText: Boolean): Boolean {
+        if (!isNameCapital(word, capitalized)) return false
+        val variation = activeState.keyVariation
+        if (variation == KeyVariation.EMAIL_ADDRESS || variation == KeyVariation.URI) return true
+        val before = editorInstance.activeContent.textBeforeSelection
+        val charBefore = (if (wordInText) before.removeSuffix(word) else before).lastOrNull()
+        if (charBefore == '@' || charBefore == '#') return true
+        return editorInstance.activeInfo.inputAttributes.capsMode == InputAttributes.CapsMode.NONE
     }
 
     /**
@@ -2363,25 +2457,39 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * other silent correction gets (issue #295): a backspace right after puts the typed spelling back,
      * which is the escape hatch for the rare place where the lowercase form was meant.
      *
-     * Only reached from [handleSpace]. A word ended by a full stop is deliberately left alone — "i.e."
+     * Reached from [handleSpace], and for a name (not the pronoun) from a comma, `!`, `?`, `;` or `:`
+     * ([NAME_ENDING_MARKS]). A word ended by a full stop is deliberately left alone — "i.e."
      * would otherwise become "I.e." with no way to notice in time, and the pronoun is followed by a
      * space almost every time it is written, because a verb follows it.
+     *
+     * True when the capital was written. Then, for a name, [wordLeftAsTyped] holds the word as it now stands, so
+     * the next Space can still find it ([lookBackAtWordBefore]); the pronoun leaves it as before.
+     *
+     * [armUndo] off (a name ended by punctuation): no Backspace undo is armed, so the Backspace after `David,`
+     * deletes the comma, as the user meant, instead of taking the capital back.
      */
-    private fun applyStandaloneCapitalization(pending: Pair<String, String>?) {
-        val (word, capitalized) = pending ?: return
+    private fun applyStandaloneCapitalization(pending: Pair<String, String>?, armUndo: Boolean = true): Boolean {
+        val (word, capitalized) = pending ?: return false
         // The editor has to still end in the word that was read before the boundary; if anything moved
         // in between, the safe thing is to leave the text exactly as the user left it.
         val content = editorInstance.activeContent
-        if (!content.textBeforeSelection.endsWith(word)) return
+        if (!content.textBeforeSelection.endsWith(word)) return false
         // Where the word stands, for the Backspace that may take the capital back ([chipStillHere]).
         val front = content.textBeforeSelection.dropLast(word.length).takeLast(CONTEXT_PROOF)
         val frontIsStart = content.selection.start - word.length - front.length == 0
-        if (!editorInstance.replaceTextBeforeCursor(word.length, capitalized)) return
-        pendingAutoCorrection = AutoCorrection(
-            inserted = capitalized, replaced = word, front = front, frontIsStart = frontIsStart,
-        )
-        lastWordCorrection = pendingAutoCorrection
+        if (!editorInstance.replaceTextBeforeCursor(word.length, capitalized)) return false
+        if (armUndo) {
+            pendingAutoCorrection = AutoCorrection(
+                inserted = capitalized, replaced = word, front = front, frontIsStart = frontIsStart,
+            )
+            lastWordCorrection = pendingAutoCorrection
+        }
         countStat(LearningStats.Event.AUTO_FIX)
+        if (wordLeftAsTyped == word && isNameCapital(word, capitalized)) {
+            wordLeftAsTyped = capitalized
+            wordLeftAsTypedEnd += capitalized.length - word.length
+        }
+        return true
     }
 
     /**
@@ -2402,9 +2510,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             content.selection.end == wordLeftAsTypedEnd + 1 + content.composingText.length
         }
         val candidate = endOfWord()
-        if (candidate == null) {
-            applyStandaloneCapitalization(standaloneCapitalization)
-        }
+        val capitalWritten = candidate == null && applyStandaloneCapitalization(standaloneCapitalization)
         if (prefs.keyboard.spaceBarSwitchesToCharacters.get()) {
             when (activeState.keyboardMode) {
                 KeyboardMode.NUMERIC_ADVANCED,
@@ -2435,9 +2541,16 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                 candidate != null) { /* Do nothing */ } else {
             editorInstance.commitText(KeyCode.SPACE.toChar().toString())
         }
-        // Not when this Space already changed something (a fix of this word, or `i` → I): one Space, one
-        // change, so the one Backspace after it takes back exactly what it did.
-        if (candidate == null && standaloneCapitalization == null) lookBackAtWordBefore(wordBefore)
+        // Not when this Space already fixed this word, or wrote `i` → I: one Space, one change, so the one
+        // Backspace after it takes back exactly what it did. A name's capital (`Ill monday` → I'll Monday) does not
+        // stop it: the look-back's undo then puts both words back as typed.
+        if (candidate == null) {
+            if (standaloneCapitalization == null) {
+                lookBackAtWordBefore(wordBefore)
+            } else if (capitalWritten && isNameCapital(standaloneCapitalization.first, standaloneCapitalization.second)) {
+                lookBackAtWordBefore(wordBefore, capitalizedNext = standaloneCapitalization)
+            }
+        }
     }
 
     /**
@@ -2447,8 +2560,11 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * the space just written, and never with a selection. The text is read from the editor itself, not
      * from the cached content, which lags behind the commits above. Arms the same one-keystroke undo as any
      * silent correction: Backspace right after puts the word back as it was typed.
+     *
+     * [capitalizedNext]: the word after the anchor as typed and as this same Space capitalised it (`monday`,
+     * Monday). The undo then puts that word back as typed too, so one Backspace takes back all that Space did.
      */
-    private fun lookBackAtWordBefore(anchor: String?) {
+    private fun lookBackAtWordBefore(anchor: String?, capitalizedNext: Pair<String, String>? = null) {
         if (anchor.isNullOrEmpty()) return
         if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return
         if (editorInstance.activeContent.selection.isSelectionMode) return
@@ -2466,6 +2582,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val spot = com.typebetter.personal.ContextBlocks.wordBefore(uncut)
         if (PersonalWords.rules.value.isBlockedAt(anchor, fixed, spot)) return
         val inserted = "$fixed ${at.next}"
+        val nextAsTyped = capitalizedNext?.takeIf { it.second == at.next }?.first ?: at.next
         editorInstance.autoSpace.setInactive()
         editorInstance.phantomSpace.setInactive()
         // Checked (#39): an editor that ignores the delete would otherwise get the fix written after the
@@ -2478,7 +2595,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // The new word moved with the fix (`Ill` → I'll is one longer), so it can still be judged next Space.
         if (wordLeftAsTyped != null) wordLeftAsTypedEnd += fixed.length - anchor.length
         pendingAutoCorrection = AutoCorrection(
-            inserted = inserted, replaced = "$anchor ${at.next}", typedWord = anchor, fixedWord = fixed, wordBefore = spot,
+            inserted = inserted, replaced = "$anchor $nextAsTyped", typedWord = anchor, fixedWord = fixed, wordBefore = spot,
             front = anchorFront,
             frontIsStart = anchorFront.length == uncut.length && text.length < LOOK_BACK_CHARS,
             rule = com.typebetter.personal.CorrectionRule.NEXT_WORD,
@@ -2989,6 +3106,15 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     }
 
     override fun onInputKeyUp(data: KeyData) = activeState.batchEdit {
+        // A glide lifted just before this key is written first, so the key acts behind its word (audit A2-06).
+        // One that cannot be written in time is dropped if this key writes text, so it never lands behind or
+        // inside what is typed now (A8-01 review); Shift and the layer keys write none (except Shift over a
+        // selection, which cycles its capitals) and leave it to be written once it is decoded.
+        if (glideTypingManager.isInitialized()) {
+            val keyWritesText = !CorrectionUndo.keepsUndo(data.code) ||
+                editorInstance.activeContent.selection.isSelectionMode
+            glideTypingManager.value.flushPendingCommit(keyWritesText)
+        }
         // Both undos last until the next keystroke that edits: anything but a plain backspace lets them
         // go, and the expansion and the correction re-arm themselves further down (issues #283, #295).
         // Shift and the layer keys change no text, so they keep it (CorrectionUndo.keepsUndo) — except
@@ -2999,6 +3125,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // Keys that write nothing (Shift, arrows, layers) leave it open; the text is checked when it is confirmed.
         if (data.code == KeyCode.DELETE) {
             undoneAwaitingKeep = null
+            nameUndoneAwaitingKeep = null
         } else if (data.code > 0) {
             val joinsWord = Character.isLetterOrDigit(data.code) || data.code == '\''.code || data.code == '’'.code || data.code == '-'.code
             confirmUndoKept(changesOpenWord = joinsWord)
@@ -3271,9 +3398,18 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                                         // which marks may take the space is the editor's call.
                                         val spaceConfirmedCorrection =
                                             lastWordCorrection?.let { boundaryAfter(it) } == " "
+                                        // A name ended by a comma, `!`, `?`, `;` or `:` gets its capital as at
+                                        // Space (`thanks david!`); read while the word is still composing.
+                                        val nameCapital = if (text in NAME_ENDING_MARKS) {
+                                            pendingStandaloneCapitalization()?.takeIf { isNameCapital(it.first, it.second) }
+                                        } else {
+                                            null
+                                        }
                                         // Punctuation ends the word: correct it or learn it, then drop
                                         // the tap evidence (issues #242, #318).
-                                        endOfWord()
+                                        // No Backspace undo for it: the Backspace after `David,` is meant
+                                        // for the comma, not the capital.
+                                        if (endOfWord() == null) applyStandaloneCapitalization(nameCapital, armUndo = false)
                                         editorInstance.commitChar(text, spaceConfirmedCorrection)
                                     }
                                 }

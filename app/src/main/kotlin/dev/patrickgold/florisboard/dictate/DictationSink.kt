@@ -30,8 +30,9 @@ import dev.patrickgold.florisboard.keyboardManager
 interface DictationSink {
     /**
      * Inserts [text] at the cursor, replacing the active selection if any. Returns whether the write
-     * actually landed: the keyboard path always succeeds, but the accessibility/overlay path can fail
-     * silently on some app fields (Compose/WebView), so callers can avoid flashing a false success (#156).
+     * actually landed: the keyboard path fails only once it has no input connection (A3-04), while the
+     * accessibility/overlay path can fail silently on some app fields (Compose/WebView), so callers can
+     * avoid flashing a false success (#156).
      */
     fun commitText(text: String, verify: Boolean = true): Boolean
 
@@ -97,6 +98,13 @@ interface DictationSink {
      * preview text of their own in a field answer true.
      */
     fun holdsPreview(prevText: String): Boolean = true
+
+    /**
+     * Names the field this sink writes to right now ([DictationField.key]), or null when it is attached to
+     * none, so a transcription that ends after the user moved on writes into the field it was dictated
+     * into or nowhere (audit A3-04). Null by default: a sink that cannot name its field writes as before.
+     */
+    fun fieldKey(): String? = null
 }
 
 /**
@@ -122,8 +130,25 @@ class ImeDictationSink(context: Context) : DictationSink {
             keyboardManager.reevaluateInputShiftState()
             return true
         }
-        editorInstance.commitText(text)
-        return true // the keyboard writes through its own InputConnection; this never silently no-ops
+        // The editor's own answer (audit A3-04): false when the keyboard has no input connection any more,
+        // which is where a transcription that ends after the field was left used to vanish while the bar
+        // showed success.
+        return editorInstance.commitText(text)
+    }
+
+    override fun fieldKey(): String? {
+        // The field the keyboard service is bound to, not the editor instance's active info: that one is
+        // reset whenever the keyboard window is merely hidden (a back gesture while "Transcribing…"), with
+        // the field still focused and its connection still good, and a dictation must not count that as
+        // leaving the field. Only no connection, or a different field, does.
+        val info = dev.patrickgold.florisboard.FlorisImeService.boundEditorInfo()
+        return DictationField.key(
+            packageName = info?.packageName,
+            fieldId = info?.fieldId ?: 0,
+            fieldName = info?.fieldName,
+            inputType = info?.inputType ?: 0,
+            internalField = field()?.name,
+        )
     }
 
     override fun selectedText(): String =

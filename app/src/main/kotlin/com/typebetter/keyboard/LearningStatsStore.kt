@@ -138,6 +138,34 @@ object LearningStatsStore {
         }
     }
 
+    /**
+     * The counts as the saved file holds them, for the app's Backup: the counts in memory once the file has
+     * loaded, else the saved file. Null when there is none.
+     */
+    fun exportText(): String? {
+        if (loaded) return synchronized(fileLock) { stats.toText() }
+        val context = appContext ?: return null
+        return runCatching { File(File(context.filesDir, DIR), FILE).takeIf { it.exists() }?.readText() }.getOrNull()
+    }
+
+    /**
+     * A Backup's counts ([exportText]) restored: merged with the ones here, keeping the larger
+     * count of each ([LearningStats.mergeLarger]), so restoring this phone's own backup doubles nothing; or with
+     * [replace] (an Erase restore) in place of them. Saved a few seconds later, like any change.
+     */
+    fun importText(text: String, replace: Boolean) {
+        synchronized(fileLock) {
+            if (replace) {
+                stats.clearAll()
+                stats.load(text)
+            } else {
+                stats.mergeLarger(text)
+            }
+        }
+        _changes.update { it + 1 }
+        scheduleSave()
+    }
+
     /** Starts the counts afresh ("Forget all learned words"). */
     fun clear() {
         val context = appContext

@@ -28,3 +28,7 @@ reading the list by hand. Names and real words were left in (the review kept, fo
 micheal, focussed, benefitted, descendents). No outside word list was downloaded.
 
 > Superseded in part on 2026-12-01: the real-word rule and the contraction list are replaced by a word-pair model, see [2026-12-01-real-word-slips-and-apostrophes.md](2026-12-01-real-word-slips-and-apostrophes.md).
+
+> Glide, 2026-12-08 (audit A2-08): an apostrophe key on the letters keyboard is never a stop on a swipe, so with it
+> present `its`/`it's`, `were`/`we're` and `well`/`we'll` draw one path; frequency × usage picks the word and the
+> other is offered as an alternative.

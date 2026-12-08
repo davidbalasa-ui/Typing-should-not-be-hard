@@ -72,6 +72,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -191,11 +192,13 @@ fun DictateProvidersScreen() = FlorisScreen {
         )
 
         // The provider currently being edited in the dialog (null = closed).
-        var editingId by remember { mutableStateOf<String?>(null) }
+        // Saved, like the editor's fields, so a rotation, a theme change or Android stopping the app in the
+        // background reopens the editor with what was typed (A5-06).
+        var editingId by rememberSaveable { mutableStateOf<String?>(null) }
         // Set when the editor was opened by the setup wizard to *create* an endpoint. Someone who adds a
         // server while being asked how the app should transcribe means to use it, so saving it makes it
         // active instead of leaving them to go and select it by hand.
-        var activateOnSave by remember { mutableStateOf(false) }
+        var activateOnSave by rememberSaveable { mutableStateOf(false) }
         // Set when the user was sent here to pick an on-device model from the full list: by the setup
         // wizard (issue #343), or by "All voice models" under the Voice model list in Dictation settings
         // (TypeBetter, 2026-11-27), where a model picked in the list above it also becomes the engine at
@@ -203,10 +206,10 @@ fun DictateProvidersScreen() = FlorisScreen {
         // question, and from that link it is what the list next to it does. Opening the editor from this
         // screen's own rows never does: it would move a working configuration underneath someone who only
         // came to download a second model.
-        var localFromSetup by remember { mutableStateOf(false) }
+        var localFromSetup by rememberSaveable { mutableStateOf(false) }
         // Set when the editor was opened from elsewhere with [ProviderSetupHandoff.returnWhenClosed]:
         // closing it goes straight back there instead of leaving the user on this screen.
-        var returnAfterEditor by remember { mutableStateOf(false) }
+        var returnAfterEditor by rememberSaveable { mutableStateOf(false) }
 
         fun writeKeyring(updated: ProviderAccounts) {
             scope.launch { prefs.dictate.providerAccounts.set(updated) }
@@ -226,7 +229,8 @@ fun DictateProvidersScreen() = FlorisScreen {
                     localFromSetup = target == ProviderRegistry.LOCAL.id
                 }
             }
-            returnAfterEditor = ProviderSetupHandoff.openEditorFor != null && ProviderSetupHandoff.returnWhenClosed
+            // Only on arrival with a request: after the screen is recreated the saved value stands.
+            if (ProviderSetupHandoff.openEditorFor != null) returnAfterEditor = ProviderSetupHandoff.returnWhenClosed
             ProviderSetupHandoff.openEditorFor = null
             ProviderSetupHandoff.returnWhenClosed = false
         }
@@ -377,7 +381,8 @@ fun DictateProvidersScreen() = FlorisScreen {
             )
         }
 
-        editingId?.let { id ->
+        // Keyed to the provider, so the editor's saved fields (A5-06) belong to this provider alone.
+        editingId?.let { id -> key(id) {
             val preset = ProviderRegistry.byId(id)
             ProviderEditorDialog(
                 preset = preset,
@@ -426,7 +431,7 @@ fun DictateProvidersScreen() = FlorisScreen {
                     null
                 },
             )
-        }
+        } }
 
     }
 }
@@ -845,13 +850,15 @@ internal fun ProviderEditorDialog(
     val regions = preset?.regions.orEmpty()
     val showChat = preset?.capabilities?.chat ?: true
 
-    var displayName by remember { mutableStateOf(account.displayName) }
-    var apiKey by remember { mutableStateOf(account.apiKey) }
+    // The fields being typed in survive a rotation, a theme change or Android stopping the app in the
+    // background (A5-06): kept in the activity's saved state, which stays on the phone.
+    var displayName by rememberSaveable { mutableStateOf(account.displayName) }
+    var apiKey by rememberSaveable { mutableStateOf(account.apiKey) }
     // Whether an on-device model was actually chosen in here, as opposed to merely looked at or deleted
     // (issue #343). Reported on confirm, because that is when the choice of model is stored too — the
     // two are one decision and must not be able to land separately.
-    var chosenOnDevice by remember { mutableStateOf(false) }
-    var baseUrl by remember {
+    var chosenOnDevice by rememberSaveable { mutableStateOf(false) }
+    var baseUrl by rememberSaveable {
         mutableStateOf(
             account.customBaseUrl.ifBlank { if (preset?.allowsCustomBaseUrl == true) preset.baseUrl else "" },
         )
@@ -875,7 +882,7 @@ internal fun ProviderEditorDialog(
     // pick it was never meant to be.
     val isLocalProvider = preset?.transcriptionApi == TranscriptionApi.LOCAL_ONDEVICE
     val legacyStreamingPick = isLocalProvider && LocalModelCatalog.isStreaming(account.transcriptionModel)
-    var transcriptionModel by remember {
+    var transcriptionModel by rememberSaveable {
         mutableStateOf(
             when {
                 legacyStreamingPick -> ""
@@ -886,10 +893,10 @@ internal fun ProviderEditorDialog(
             },
         )
     }
-    var chatModel by remember { mutableStateOf(account.chatModel) }
+    var chatModel by rememberSaveable { mutableStateOf(account.chatModel) }
     // The rewording model's reasoning effort, in its own words (provider catalog, 2026-11-04).
-    var chatReasoning by remember { mutableStateOf(account.chatReasoning) }
-    var realtimeModel by remember {
+    var chatReasoning by rememberSaveable { mutableStateOf(account.chatReasoning) }
+    var realtimeModel by rememberSaveable {
         mutableStateOf(if (legacyStreamingPick) account.transcriptionModel else account.realtimeModel)
     }
     var showRealtimePicker by remember { mutableStateOf(false) }
@@ -897,14 +904,14 @@ internal fun ProviderEditorDialog(
     var cachedModels by remember { mutableStateOf(account.cachedModels) }
     var cachedAudioModels by remember { mutableStateOf(account.cachedAudioModels) }
     var cachedTranscriptionModels by remember { mutableStateOf(account.cachedTranscriptionModels) }
-    var transcriptionViaChat by remember { mutableStateOf(account.transcriptionViaChat) }
+    var transcriptionViaChat by rememberSaveable { mutableStateOf(account.transcriptionViaChat) }
     // Self-hosted streaming (#249): whether this endpoint speaks the OpenAI realtime protocol. Nothing in
     // a catalog reveals that, so the user says so.
-    var customRealtime by remember { mutableStateOf(account.customRealtime) }
+    var customRealtime by rememberSaveable { mutableStateOf(account.customRealtime) }
     // Wake-on-demand (#189): whether this endpoint sits in front of a machine that sleeps between jobs.
-    var customWarmUp by remember { mutableStateOf(account.customWarmUp) }
+    var customWarmUp by rememberSaveable { mutableStateOf(account.customWarmUp) }
     // User-installed CAs, for this endpoint alone (#383).
-    var trustUserCerts by remember { mutableStateOf(account.trustUserCerts) }
+    var trustUserCerts by rememberSaveable { mutableStateOf(account.trustUserCerts) }
     var pickerKind by remember { mutableStateOf<ModelKind?>(null) }
 
     // Effective preset to drive the model picker / connection test. Custom endpoints get a base-URL-only

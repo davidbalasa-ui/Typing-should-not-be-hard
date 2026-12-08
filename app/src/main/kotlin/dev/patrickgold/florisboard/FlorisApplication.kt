@@ -128,6 +128,15 @@ class FlorisApplication : Application() {
 
     fun init() {
         cacheDir?.deleteContentsRecursively()
+        // Recordings are made outside the cache now so that a dictation survives the process dying (A3-02);
+        // one with no recovery marker (a password or incognito field's, #383) goes at every start, as it did
+        // with the cache, not only when the keyboard is next used. Off the main thread; a recording this
+        // process starts meanwhile is never touched (see [RecordingFiles.deleteUnmarked]).
+        scope.launch(Dispatchers.IO) {
+            dev.patrickgold.florisboard.dictate.audio.RecordingFiles.deleteUnmarked(
+                dev.patrickgold.florisboard.dictate.audio.RecordingFiles.liveDir(noBackupFilesDir),
+            )
+        }
         scope.launch {
             // A settings file that cannot be read is kept rather than written over (#383): the migrators
             // below write at once, and a write replaces the whole file.

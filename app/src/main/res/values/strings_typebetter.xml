@@ -71,9 +71,27 @@
     <string name="typebetter__learn_done">Added {count} words to My words</string>
 
     <string name="typebetter__weekly_title">Restore a weekly copy</string>
-    <string name="typebetter__weekly_hint">A copy of all three lists is kept every week (the last 8), updated whenever they change. Restoring adds back what is missing and removes nothing.</string>
+    <string name="typebetter__weekly_hint">A copy of all three lists is kept every week (the last 8), updated whenever they change. Pick one to see what it would change before anything is restored.</string>
     <string name="typebetter__weekly_none">No weekly copy yet. The first is made once you have words or fixes.</string>
     <string name="typebetter__weekly_item">Week of {date}</string>
+    <string name="typebetter__weekly_before_item">Before the restore of {date}</string>
+    <string name="typebetter__weekly_unreadable">This copy could not be read. Pick another one.</string>
+    <string name="typebetter__weekly_preview_title">Restore this copy?</string>
+    <string name="typebetter__weekly_add_summary">Add back: {words} words and {fixes} corrections that are missing now. Nothing is removed.</string>
+    <string name="typebetter__weekly_nothing_missing">Nothing in this copy is missing from your lists.</string>
+    <string name="typebetter__weekly_replace_summary">Or replace: your lists become exactly this copy. That adds {words_added} words and {fixes_added} corrections and removes {words_removed} words and {fixes_removed} corrections. A weekly copy also holds what you deleted that week, so those come back. Your lists as they are now are kept first, as a copy in this list.</string>
+    <string name="typebetter__weekly_replace_summary_no_words">Or replace: your corrections become exactly this copy\'s. That adds {fixes_added} corrections and removes {fixes_removed}. This copy does not hold your full word list, so no word is removed. It adds {words_added} words. A weekly copy also holds what you deleted that week, so those come back. Your lists as they are now are kept first, as a copy in this list.</string>
+    <string name="typebetter__weekly_replace_unavailable">Replacing is not possible right now: My words could not be read. Switch on the personal dictionary (Settings, Dictionary) to replace.</string>
+    <string name="typebetter__weekly_same">Your lists already match this copy.</string>
+    <string name="typebetter__weekly_add">Add back</string>
+    <string name="typebetter__weekly_replace">Replace</string>
+    <string name="typebetter__weekly_replace_done">Lists replaced: {words_added} words and {fixes_added} corrections added, {words_removed} words and {fixes_removed} corrections removed.</string>
+    <string name="typebetter__recovered_card">Your corrections could not be read, so they were brought back from the weekly copy of {date}. Tap for details.</string>
+    <string name="typebetter__recovered_empty_card">Your corrections could not be read and no weekly copy could be used, so the lists started empty. Tap for details.</string>
+    <string name="typebetter__recovered_title">Your lists were brought back</string>
+    <string name="typebetter__recovered_message">The file holding My corrections, Never change and the spots left as typed was damaged, and so was its spare copy. TypeBetter put back the weekly copy of {date}. Changes made after that day are missing, and any corrections you deleted that week are back. My words were not affected. The damaged files are kept on the phone.</string>
+    <string name="typebetter__recovered_empty_message">The file holding My corrections, Never change and the spots left as typed was damaged, and so was its spare copy, and no weekly copy could be read. Those lists start empty; My words were not affected. The damaged files are kept on the phone. If you have a backup file, restore it from My words, Restore from a file.</string>
+    <string name="typebetter__recovered_open">Open My words</string>
     <string name="typebetter__export">Back up to a file</string>
     <string name="typebetter__import">Restore from a file</string>
     <string name="typebetter__export_done">Saved</string>
@@ -341,6 +359,8 @@
     <string name="typebetter__voice_offline_hint">Works offline. Your voice stays on your phone.</string>
     <string name="typebetter__voice_names_section">Names it listens for</string>
     <string name="typebetter__voice_names_summary">From My words, so names like these come out spelled your way.</string>
+    <string name="typebetter__voice_names_section_on_device" comment="Dictation settings section title while an on-device speech model is in use. The model itself cannot be given a word list; My words are applied to its text after dictation (audit A3-06).">Names fixed after dictation</string>
+    <string name="typebetter__voice_names_summary_on_device" comment="Explains the list below while an on-device speech model is in use: the model is not given these words; when it writes a sound-alike of one of these one-word names, the name is put in after dictation. Short words, acronyms and phrases are not fixed this way (audit A3-06).">From My words. The on-device model can\'t be given this list, so these are fixed after dictation instead: when it writes a sound-alike of a one-word name, your spelling goes in. Short words, acronyms and phrases stay as heard.</string>
     <string name="typebetter__voice_names_add">+ Add in My words</string>
     <string name="typebetter__voice_names_more">and {count} more</string>
     <string name="typebetter__voice_online_hint">Dictation uses an online service now. Pick a model here to dictate offline instead.</string>

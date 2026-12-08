@@ -17,6 +17,7 @@
 package dev.patrickgold.florisboard.ime.nlp.latin
 
 import com.typebetter.personal.CorrectionRule
+import com.typebetter.personal.ProperNouns
 import com.typebetter.personal.WordUsage
 import android.content.Context
 import dev.patrickgold.florisboard.appContext
@@ -346,13 +347,22 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
          * either apostrophe. The dictionary lists them in lower case, so a word typed with its apostrophe
          * stayed lower case mid-sentence, and so did one a glide produced (it writes the dictionary's
          * spelling). Both paths ask here.
+         *
+         * English proper nouns too (audit A1-03): days, months, common first names, countries, nationalities,
+         * big cities ([ProperNouns]). `en.json` stores every one of them in lower case, so the noun path in
+         * [suggest] never saw a capital to apply, and `see you on monday in london` stayed as typed. The list is
+         * kept to names whose lower-case spelling is rarely anything else: it leaves out names that are also an
+         * everyday word (`may`, `mark`, `turkey`, `polish`) and only recognises, never capitalises, those that are
+         * too often a word or a one-key slip of one (`china`, `amy`/any, `tim`/time, `paris`/pairs). What is left
+         * is capitalised wherever it stands; a wrong capital can still happen and is taken back with Backspace.
+         * Only a word typed all in lower case is matched, alone or with a possessive `'s`.
          */
         internal fun standaloneCapitalizationIn(word: String, language: String): String? = when {
             !language.equals("en", ignoreCase = true) -> null
             word == "i" -> "I"
             word.length > 2 && word[0] == 'i' && (word[1] == '\'' || word[1] == '\u2019') &&
                 word.substring(2) in PRONOUN_I_CONTRACTION_ENDINGS -> "I" + word.substring(1)
-            else -> null
+            else -> ProperNouns.capitalised(word)
         }
 
         /**
@@ -1426,7 +1436,54 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             }
         }
         runCatching { forgetAccentlessLearnedWords(subtype) }
+        warmIndexes(subtype)
         Unit
+    }
+
+    /**
+     * Builds, ahead of the first keystroke, what [suggest] would otherwise build on it (A8-05): the folded
+     * index and the indexes derived from it, the ranked and prefix-ordered word lists, the bigram and trigram
+     * tables, the user's vocabulary and the learned-word snapshot. Until these were built the first words
+     * after a cold start or a language switch got no suggestions and no autocorrect, because Space's budget
+     * ran out while the keystroke built them.
+     *
+     * Each through the very function and cache lock the keystroke uses, so what is built is the same and a
+     * keystroke arriving meanwhile simply waits for that one table, as it would have built it. Called from
+     * [preload], which runs off the main thread and no longer under the provider lookup lock (A8-04). Each
+     * step on its own: one that fails is left for the keystroke to build, as before.
+     *
+     * Only for the language the keyboard is on, and only when it will suggest or correct (A8-05 review):
+     * [preload] also runs for the spell checker's language and for every language passed while cycling the
+     * globe key (preloads queue, so by the time one gets here the keyboard has usually moved on), and warming
+     * those would spend seconds and megabytes on tables no keystroke asks for. They are built on first use,
+     * as before.
+     */
+    private suspend fun warmIndexes(subtype: Subtype) {
+        if (!prefs.suggestion.enabled.get() && !prefs.suggestion.autoCorrect.get()) return
+        if (runCatching { subtypeManager.activeSubtype }.getOrNull() != subtype) return
+        suspend fun step(what: String, build: suspend () -> Unit) {
+            try {
+                build()
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                flogDebug { "TypeBetter: warming $what failed, left for the first keystroke: $e" }
+            }
+        }
+        step("folded index") {
+            val index = lowerIndexFor(subtype)
+            soundIndexFor(index)
+            contractionIndexFor(index)
+        }
+        step("prefix index") { prefixIndexFor(subtype) }
+        step("ranked words") {
+            val ranked = rankedWordsFor(subtype)
+            prefixOrderFor(subtype, ranked, rankedFoldKeysFor(subtype, ranked))
+        }
+        step("bigrams") { bigramDataFor(subtype) }
+        step("trigrams") { trigramsFor(subtype) }
+        step("user vocabulary") { userVocabularyFor(subtype) }
+        step("learned words") { learnedSnapshotFor(subtype) }
     }
 
     /**

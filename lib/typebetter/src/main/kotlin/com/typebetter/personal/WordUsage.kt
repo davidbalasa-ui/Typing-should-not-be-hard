@@ -153,6 +153,39 @@ class WordUsage(private val clock: () -> Long = System::currentTimeMillis) {
         return read
     }
 
+    /**
+     * Reads what [toText] wrote, keeping per word the larger of the score here and the one read (a restore
+     * that keeps what is here). A backup restored on the phone it came from then changes nothing, where
+     * [load] would double every score. Broken lines are skipped. Returns how many lines were taken.
+     */
+    @Synchronized
+    fun mergeLarger(text: String): Int {
+        var read = 0
+        for (line in text.lineSequence()) {
+            val parts = line.split('\t')
+            if (parts.size != 4 || parts[0].isEmpty() || parts[1].isEmpty()) continue
+            val score = parts[2].toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: continue
+            val at = parts[3].toLongOrNull() ?: continue
+            val key = keyOf(parts[0], parts[1])
+            val here = entries[key]
+            read++
+            if (here == null) {
+                entries[key] = Entry(score, at)
+                dirty = true
+                continue
+            }
+            val now = maxOf(here.at, at)
+            val theirs = decayed(Entry(score, at), now)
+            if (theirs > decayed(here, now)) {
+                here.score = theirs
+                here.at = now
+                dirty = true
+            }
+        }
+        if (entries.size > MAX_WORDS + MAX_WORDS / 10) prune(clock())
+        return read
+    }
+
     @Synchronized
     fun clearAll() {
         entries.clear()

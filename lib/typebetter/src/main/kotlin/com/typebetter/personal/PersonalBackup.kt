@@ -141,6 +141,14 @@ data class PersonalBackup(
     /** The user's Auto/Careful choice per rule ([PersonalRules.ruleModes]). Empty in older files. */
     val ruleModes: Map<String, String> = emptyMap(),
 ) {
+    /**
+     * False when this copy does not hold the full list of My words: a saved rules file read as a backup (an
+     * old weekly copy, see [PersonalCodec.decodeBackup]), or a copy written while My words could not be read.
+     * Both have [exportedAt] 0. A Replace from such a copy never removes a word ([PersonalRestore.replace]).
+     * Not a stored field: derived, so the file format is unchanged.
+     */
+    val hasWordList: Boolean get() = exportedAt != 0L
+
     companion object {
         const val FORMAT = "typebetter-personal-words"
 
@@ -202,7 +210,17 @@ data class ImportResult(
 )
 
 object PersonalImport {
-    fun merge(current: PersonalRules, currentWords: Collection<String>, backup: PersonalBackup): ImportResult {
+    /**
+     * [removeDeletedStarter] false keeps the import purely additive even on a phone with only the starter pack:
+     * a weekly copy of this very phone is restored that way, since it would otherwise silently take out the
+     * starter entries it does not hold.
+     */
+    fun merge(
+        current: PersonalRules,
+        currentWords: Collection<String>,
+        backup: PersonalBackup,
+        removeDeletedStarter: Boolean = true,
+    ): ImportResult {
         val knownWords = currentWords.map { keyOf(it) }.toHashSet()
         val newWords = backup.words
             .map { it.trim() }
@@ -218,7 +236,7 @@ object PersonalImport {
         var removedWords = emptyList<String>()
         // A stop the keyboard made by itself after undos ([PersonalRules.confirmUndo]) is not the user's own list.
         val freshPhone = rules.neverChange.all { it.source == Source.LEARNED } && rules.fixes.all { it.source == Source.STARTER }
-        if (freshPhone && backup.starterPackVersion != null && backup.starterPackVersion >= StarterPack.VERSION) {
+        if (removeDeletedStarter && freshPhone && backup.starterPackVersion != null && backup.starterPackVersion >= StarterPack.VERSION) {
             val keptStarter = backup.fixes.filter { it.source == Source.STARTER }.map { it.key }.toSet()
             removed = rules.fixes.filter { it.source == Source.STARTER && it.key !in keptStarter }
             rules = rules.copy(fixes = rules.fixes - removed.toSet())

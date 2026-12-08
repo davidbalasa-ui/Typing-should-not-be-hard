@@ -69,19 +69,42 @@ class StatisticalGlideTypingClassifier internal constructor(
     private val gesture = Gesture()
     private var keyMap = GlideKeyMap(emptyList(), Locale.ROOT)
     private var words: List<String> = emptyList()
+    // Volatile: replaced on the glide manager's worker (A8-01), read on the main thread by [refreshGeometry].
+    @Volatile
     private var keys: ArrayList<TextKey> = arrayListOf()
     private lateinit var pruner: Pruner
+    // Volatile: written on the glide manager's worker, read on the main thread through [ready] (A8-01).
+    @Volatile
     private var wordDataSubtype: Subtype? = null
+    @Volatile
     private var layoutSubtype: Subtype? = null
+    @Volatile
     private var currentSubtype: Subtype? = null
     val ready: Boolean
         get() = currentSubtype == layoutSubtype && wordDataSubtype == layoutSubtype && wordDataSubtype != null
+
+    /**
+     * The language of the layout the index was last built for. A build for a new language that failed leaves
+     * this, and [ready], on the previous one; the glide manager compares it with the language it handed over.
+     */
+    val builtSubtype: Subtype?
+        get() = layoutSubtype
     private val prunerCache = LruCache<Subtype, Pruner>(PRUNER_CACHE_SIZE)
 
     /**
-     * The minimum distance between points to be added to a gesture.
+     * The minimum distance between points to be added to a gesture: a quarter of a key, squared. Measured from
+     * the keys as they are laid out ([refreshGeometry]), on the main thread as a glide starts; 0 until they have
+     * a size.
      */
+    @Volatile
     private var distanceThresholdSquared = 0
+
+    /**
+     * The key geometry [distanceThresholdSquared] was measured on. Volatile: [setLayout] runs on the glide
+     * manager's worker (A8-01) and forgets it there, so the main thread measures the new keys at the next glide.
+     */
+    @Volatile
+    private var measuredGeometry: KeyGeometry? = null
 
     companion object {
         /**
@@ -122,6 +145,9 @@ class StatisticalGlideTypingClassifier internal constructor(
     }
 
     override fun addGesturePoint(position: GlideTypingGesture.Detector.Position) {
+        // The first point of every glide: the keys have been laid out by now, and may have been re-laid out at
+        // another size (rotation, resize, one-handed) since the layout was last set (audit A2-04, A2-05).
+        if (gesture.isEmpty) refreshGeometry()
         if (!gesture.isEmpty) {
             val dx = gesture.getLastX() - position.x
             val dy = gesture.getLastY() - position.y
@@ -135,28 +161,65 @@ class StatisticalGlideTypingClassifier internal constructor(
     }
 
     override fun setLayout(keyViews: List<TextKey>, subtype: Subtype) {
+        setLayout(keyViews, subtype, GlideKeyMap(keyViews, subtype.primaryLocale.base))
+    }
+
+    /**
+     * [setLayout] with the key map built by the caller beforehand. The glide manager hands the layout over on
+     * the main thread, where it builds the key map (it reads the keys' popups), and builds the vocabulary and
+     * index on a worker (A8-01). The point spacing is not set here: the keys may have no bounds yet, and the
+     * worker must not read them while the main thread lays them out; the main thread measures them as the
+     * next glide starts ([refreshGeometry]).
+     */
+    fun setLayout(
+        keyViews: List<TextKey>,
+        subtype: Subtype,
+        keyMap: GlideKeyMap = GlideKeyMap(keyViews, subtype.primaryLocale.base),
+    ) {
         setWordData(subtype)
-        // stop duplicate calls
-        if (layoutSubtype == subtype && keys == keyViews) {
+        // stop duplicate calls: this layout is already set and its pruner built
+        if (layoutSubtype == subtype && keys == keyViews && currentSubtype == subtype) {
             return
         }
 
         // if only layout changed but not subtype
         val layoutChanged = layoutSubtype == subtype
 
-        keys.clear()
-        keys.addAll(keyViews)
-        keyMap = GlideKeyMap(keyViews, subtype.primaryLocale.base)
-        layoutSubtype = subtype
-        distanceThresholdSquared = (keyViews.first().visibleBounds.width / 4).toInt()
-        distanceThresholdSquared *= distanceThresholdSquared
-
-        if (
-            (wordDataSubtype == layoutSubtype)
-            || layoutChanged // should force a re-initialize
-        ) {
-            initializePruner(layoutChanged)
+        // Everything is built before anything is replaced (A8-01 review): the build runs on a worker that
+        // retries a layout whose build threw, and a half-replaced state (new keys, old key map or pruner)
+        // would both decode swipes against the previous layout and turn that retry into a "duplicate" no-op.
+        val newPruner = if (wordDataSubtype == subtype || layoutChanged) {
+            buildPruner(subtype, words, keyMap, invalidateCache = layoutChanged)
+        } else {
+            null
         }
+
+        keys = ArrayList(keyViews)
+        this.keyMap = keyMap
+        if (newPruner != null) pruner = newPruner
+        layoutSubtype = subtype
+        if (newPruner != null) currentSubtype = subtype
+        // The new keys are measured on the main thread as the next glide starts (A2-04), not here on the
+        // worker; answers worked out on the previous keys and index are not answers on these.
+        measuredGeometry = null
+        lruSuggestionCache.evictAll()
+    }
+
+    /**
+     * Re-measures the point spacing when the keys' size or place has changed. setLayout runs while the keyboard
+     * is being composed, before its keys have bounds, and returns early for the same key objects — which is
+     * what a rotation re-lays out in place — so measuring only there left the spacing at 0 for good: every
+     * touch sample was kept, and a long or slow glide hit the gesture's point cap before it ended (A2-04).
+     * Main thread, at the first point of every glide: the keys' bounds are laid out there, and since A8-01
+     * [setLayout] runs on a worker.
+     */
+    private fun refreshGeometry() {
+        val geometry = KeyGeometry.of(keys) ?: return
+        if (geometry == measuredGeometry) return
+        measuredGeometry = geometry
+        distanceThresholdSquared = pointSpacingSquared(geometry.keyWidth)
+        // Answers for a point sequence on the old geometry are not answers on this one.
+        lruSuggestionCache.evictAll()
     }
 
     override fun setWordData(subtype: Subtype) {
@@ -165,12 +228,18 @@ class StatisticalGlideTypingClassifier internal constructor(
             return
         }
 
-        this.words = vocabulary.words(subtype)
-
-        this.wordDataSubtype = subtype
-        if (wordDataSubtype == layoutSubtype) {
-            initializePruner(false)
+        // Built before anything is replaced, as in [setLayout].
+        val newWords = vocabulary.words(subtype)
+        val newPruner = if (subtype == layoutSubtype) {
+            buildPruner(subtype, newWords, keyMap, invalidateCache = false)
+        } else {
+            null
         }
+
+        this.words = newWords
+        if (newPruner != null) pruner = newPruner
+        this.wordDataSubtype = subtype
+        if (newPruner != null) currentSubtype = subtype
     }
 
     override fun invalidateWordData(subtype: Subtype) {
@@ -186,35 +255,31 @@ class StatisticalGlideTypingClassifier internal constructor(
         wordDataSubtype = null
         try {
             setWordData(subtype)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             // The vocabulary could not be read. Left as it was here, the word data would stay unset and
             // [ready] false, and gliding would be dead until the layout is next set; the vocabulary from
             // before the edit is better than none. The pruner field still holds the one built from it
             // (it is only replaced once a new one has been built).
             words = previousWords
             wordDataSubtype = previousSubtype
-            if (e is CancellationException) throw e
+            if (e is CancellationException || e !is Exception) throw e
             flogError { "TypeBetter: glide vocabulary rebuild failed, kept the old one: ${e.stackTraceToString()}" }
         }
     }
 
     /**
-     * Exists because Pruner requires both word data and layout are initialized,
-     * however we don't know what order they're initialized in.
+     * The pruner for [subtype] from [words] and [keyMap], from the cache unless [invalidateCache]. Exists
+     * because Pruner requires both word data and layout are initialized, however we don't know what order
+     * they're initialized in. Only builds: the caller installs it once everything else is built too.
      */
-    private fun initializePruner(invalidateCache: Boolean) {
-        val currentSubtype = this.layoutSubtype!!
-        val cached = when {
-            invalidateCache -> null
-            else -> prunerCache.get(currentSubtype)
-        }
-        if (cached == null) {
-            this.pruner = Pruner(PRUNING_LENGTH_THRESHOLD, this.words, keyMap)
-            prunerCache.put(currentSubtype, this.pruner)
-        } else {
-            this.pruner = cached
-        }
-        this.currentSubtype = currentSubtype
+    private fun buildPruner(
+        subtype: Subtype,
+        words: List<String>,
+        keyMap: GlideKeyMap,
+        invalidateCache: Boolean,
+    ): Pruner {
+        val cached = if (invalidateCache) null else prunerCache.get(subtype)
+        return cached ?: Pruner(PRUNING_LENGTH_THRESHOLD, words, keyMap).also { prunerCache.put(subtype, it) }
     }
 
     override fun initGestureFromPointerData(pointerData: GlideTypingGesture.Detector.PointerData) {
@@ -224,29 +289,38 @@ class StatisticalGlideTypingClassifier internal constructor(
     }
 
     private val lruSuggestionCache = LruCache<Pair<Gesture, Int>, List<String>>(SUGGESTION_CACHE_SIZE)
-    override fun getSuggestions(maxSuggestionCount: Int, gestureCompleted: Boolean): List<String> {
-        return when (val cached = lruSuggestionCache.get(Pair(this.gesture, maxSuggestionCount))) {
-            null -> {
-                val suggestions = unCachedGetSuggestions(maxSuggestionCount)
-                lruSuggestionCache.put(Pair(this.gesture.clone(), maxSuggestionCount), suggestions)
+    override fun getSuggestions(maxSuggestionCount: Int, gestureCompleted: Boolean): List<String> =
+        getSuggestions(this.gesture.clone(), maxSuggestionCount)
 
-                suggestions
-            }
-            else -> {
-                cached
-            }
-        }
+    /**
+     * Decodes [path], a copy of a glide's path that nothing else writes to ([snapshotGesture],
+     * [detachGesture]). The live path is written on the main thread as the finger moves, and a decode
+     * running on a worker used to read it while it grew, or after the next glide had begun in it (audit A2-06).
+     */
+    fun getSuggestions(path: Gesture, maxSuggestionCount: Int): List<String> {
+        val cacheKey = Pair(path, maxSuggestionCount)
+        lruSuggestionCache.get(cacheKey)?.let { return it }
+        return unCachedGetSuggestions(path, maxSuggestionCount).also { lruSuggestionCache.put(cacheKey, it) }
     }
 
-    private fun unCachedGetSuggestions(maxSuggestionCount: Int): List<String> {
+    /** A copy of the glide's path as it stands, for a preview decoded while the finger goes on. Main thread. */
+    fun snapshotGesture(): Gesture = gesture.clone()
+
+    /**
+     * The finished glide's path, handed over for its decode; the classifier starts the next glide on an empty
+     * one, so a quick second glide neither lengthens nor wipes the first one's path. Main thread.
+     */
+    fun detachGesture(): Gesture = gesture.clone().also { gesture.clear() }
+
+    private fun unCachedGetSuggestions(path: Gesture, maxSuggestionCount: Int): List<String> {
         val candidates = arrayListOf<String>()
         val candidateWeights = arrayListOf<Float>()
         val key = keys.firstOrNull() ?: return listOf()
         val radius = min(key.visibleBounds.height, key.visibleBounds.width)
-        var remainingWords = pruner.pruneByExtremities(gesture, this.keys)
-        val userGesture = gesture.resample(SAMPLING_POINTS)
+        var remainingWords = pruner.pruneByExtremities(path, this.keys)
+        val userGesture = path.resample(SAMPLING_POINTS)
         val normalizedUserGesture: Gesture = userGesture.normalizeByBoxSide()
-        remainingWords = pruner.pruneByLength(gesture, remainingWords, keyMap, keys)
+        remainingWords = pruner.pruneByLength(path, remainingWords, keyMap, keys)
 
         val usageBoost = vocabulary.usageBoosts(currentSubtype!!)
         for (word in remainingWords) {
@@ -390,6 +464,7 @@ class StatisticalGlideTypingClassifier internal constructor(
 
             val key = keys.firstOrNull() ?: return arrayListOf()
             val radius = min(key.visibleBounds.height, key.visibleBounds.width)
+            forgetLengthsUnless(KeyGeometry.of(keys))
             val userLength = userGesture.getLength()
             for (word in words) {
                 // Kept once if any way of swiping it is about as long as the swipe. It used to be added once per
@@ -402,6 +477,25 @@ class StatisticalGlideTypingClassifier internal constructor(
         }
 
         private val cachedIdealLengths = ConcurrentHashMap<String, FloatArray>()
+
+        /** The key geometry [cachedIdealLengths] were measured on. */
+        @Volatile
+        private var lengthsMeasuredOn: KeyGeometry? = null
+
+        /**
+         * Path lengths are in pixels between key centres, so they hold only for the key size they were measured
+         * on. A pruner outlives a rotation (it is cached per subtype and the keys are re-laid out in place), and
+         * pruning landscape swipes with portrait lengths threw medium and long words out before they were
+         * scored (audit A2-05).
+         */
+        private fun forgetLengthsUnless(geometry: KeyGeometry?) {
+            if (geometry == lengthsMeasuredOn) return
+            synchronized(cachedIdealLengths) {
+                if (geometry == lengthsMeasuredOn) return
+                cachedIdealLengths.clear()
+                lengthsMeasuredOn = geometry
+            }
+        }
         private fun idealLengths(word: String, keyMap: GlideKeyMap): FloatArray {
             return cachedIdealLengths.getOrPut(word) {
                 Gesture.generateIdealGestures(word, keyMap).map { it.getLength() }.toFloatArray()
@@ -446,8 +540,13 @@ class StatisticalGlideTypingClassifier internal constructor(
                     // starts and ends on (issue #426). This used to strip the accent instead, so `állatkert` sat
                     // under `a` while its swipe starts on `á`, and a word ending in `ß` or `ł` sat nowhere.
                     // [GlideKeyMap] lower-cases, so a capitalised noun is filed like any other word (issue #127).
-                    for (first in keyMap.keysFor(word.first())) {
-                        for (last in keyMap.keysFor(word.last())) {
+                    // Its first and last letter *with a key*, like the path: `'em`, `'tis`, `goin'` and `ol'`
+                    // start or end on an apostrophe or hyphen, which is never a stop (audit A2-08), and were
+                    // filed nowhere, so they could not be glided at all.
+                    val firstChar = word.firstOrNull { keyMap.keysFor(it).isNotEmpty() } ?: continue
+                    val lastChar = word.lastOrNull { keyMap.keysFor(it).isNotEmpty() } ?: continue
+                    for (first in keyMap.keysFor(firstChar)) {
+                        for (last in keyMap.keysFor(lastChar)) {
                             wordTree.getOrPut(first.glideCode() to last.glideCode()) { arrayListOf() }.add(word)
                         }
                     }
@@ -709,10 +808,15 @@ class StatisticalGlideTypingClassifier internal constructor(
             return true
         }
 
+        // Over the points in use only, as [equals] compares them: hashing the whole buffer (with whatever an
+        // earlier, longer glide left behind it) gave equal paths different hashes, so the suggestion cache
+        // never answered the commit with what the last preview had just worked out.
         override fun hashCode(): Int {
-            var result = xs.contentHashCode()
-            result = 31 * result + ys.contentHashCode()
-            result = 31 * result + size
+            var result = size
+            for (i in 0 until size) {
+                result = 31 * result + xs[i].hashCode()
+                result = 31 * result + ys[i].hashCode()
+            }
             return result
         }
     }

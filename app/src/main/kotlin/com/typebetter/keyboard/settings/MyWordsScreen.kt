@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Block
@@ -112,6 +114,8 @@ fun MyWordsScreen() = FlorisScreen {
     title = stringRes(R.string.typebetter__words_title)
     previewFieldVisible = true
     iconSpaceReserved = true
+    // The content is one lazy list (A8-06), which scrolls by itself.
+    scrollable = false
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -133,6 +137,8 @@ fun MyWordsScreen() = FlorisScreen {
     var editingWord by rememberSaveable { mutableStateOf<String?>(null) }
     var learning by rememberSaveable { mutableStateOf(false) }
     var restoringWeekly by rememberSaveable { mutableStateOf(false) }
+    // A weekly copy picked, waiting for "Add back" or "Replace" (WeeklyRestoreDialog below).
+    var weeklyPreview by remember { mutableStateOf<PersonalWords.WeeklyPreview?>(null) }
     var importPreview by remember { mutableStateOf<PersonalWords.ImportPreview?>(null) }
     // A delete waiting for "Delete?" to be confirmed: what it removes (shown) and how.
     var pendingDelete by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
@@ -217,113 +223,135 @@ fun MyWordsScreen() = FlorisScreen {
         var filter by rememberSaveable { mutableStateOf(WordFilter.ALL) }
         var query by rememberSaveable { mutableStateOf("") }
         val shown = remember(entries, filter, query) { entries.filter { it.matches(filter) && it.matches(query) } }
+        // Once per list, not on every keystroke in the search box (A8-06).
+        val counts = remember(entries) { WordFilter.entries.associateWith { f -> entries.count { it.matches(f) } } }
+        val rowKeys = remember(shown) { uniqueRowKeys(shown.map { keyOf(it.word) }) }
+        val screenScope = this
 
-        TbIntro(
-            text = stringRes(R.string.typebetter__words_intro),
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
-        )
-        QuickAddForm()
+        // One lazy list (A8-06): only the rows on screen are composed, so the list may grow with learning
+        // without the screen, or each keystroke in its search box, laying out every word.
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            item {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    TbIntro(
+                        text = stringRes(R.string.typebetter__words_intro),
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
+                    )
+                    QuickAddForm()
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            WordFilter.entries.forEach { f ->
-                FilterChip(
-                    selected = filter == f,
-                    onClick = { filter = f },
-                    label = {
-                        Text(
-                            stringRes(
-                                when (f) {
-                                    WordFilter.ALL -> R.string.typebetter__filter_all
-                                    WordFilter.FIXES -> R.string.typebetter__filter_fixes
-                                    WordFilter.SUGGEST -> R.string.typebetter__filter_suggest
-                                    WordFilter.NEVER_CHANGE -> R.string.typebetter__filter_never
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        WordFilter.entries.forEach { f ->
+                            FilterChip(
+                                selected = filter == f,
+                                onClick = { filter = f },
+                                label = {
+                                    Text(
+                                        stringRes(
+                                            when (f) {
+                                                WordFilter.ALL -> R.string.typebetter__filter_all
+                                                WordFilter.FIXES -> R.string.typebetter__filter_fixes
+                                                WordFilter.SUGGEST -> R.string.typebetter__filter_suggest
+                                                WordFilter.NEVER_CHANGE -> R.string.typebetter__filter_never
+                                            },
+                                            "count" to (counts[f] ?: 0),
+                                        ),
+                                    )
                                 },
-                                "count" to entries.count { it.matches(f) },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        placeholder = { Text(stringRes(R.string.typebetter__words_search)) },
+                        singleLine = true,
+                        keyboardOptions = VerbatimKeyboardOptions,
+                    )
+
+                    if (shown.isEmpty()) {
+                        HintText(
+                            stringRes(
+                                if (entries.isEmpty()) R.string.typebetter__words_list_empty else R.string.typebetter__words_no_match,
                             ),
                         )
+                    }
+                }
+            }
+            items(count = shown.size, key = { i -> rowKeys[i] }) { i ->
+                val entry = shown[i]
+                WordEntryRow(
+                    entry = entry,
+                    onWord = {
+                        when {
+                            entry.isMyWord -> editingWord = entry.word
+                            entry.fixes.isNotEmpty() -> editingFix = entry.fixes.first()
+                            else -> editingBlock = entry.blocks.first()
+                        }
                     },
+                    onFix = { editingFix = it },
+                    onBlock = { editingBlock = it },
+                    onAddTypo = { editingFix = Fix(typed = "", meant = entry.word) },
                 )
             }
-        }
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            placeholder = { Text(stringRes(R.string.typebetter__words_search)) },
-            singleLine = true,
-            keyboardOptions = VerbatimKeyboardOptions,
-        )
+            item {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    TbSectionLabel(stringRes(R.string.typebetter__words_more_section))
+                    TbRow(
+                        title = stringRes(R.string.typebetter__learn_title),
+                        summary = stringRes(R.string.typebetter__learn_summary),
+                        icon = Icons.Default.ContentPaste,
+                        onClick = { learning = true },
+                    )
+                    TbRow(
+                        title = stringRes(R.string.typebetter__word_add),
+                        summary = stringRes(R.string.typebetter__word_add_summary),
+                        icon = Icons.Default.Star,
+                        onClick = { editingWord = "" },
+                    )
+                    TbRow(
+                        title = stringRes(R.string.typebetter__fix_add),
+                        summary = stringRes(R.string.typebetter__fix_add_summary),
+                        icon = Icons.Default.AutoFixHigh,
+                        onClick = { editingFix = Fix(typed = "", meant = "") },
+                    )
+                    TbRow(
+                        title = stringRes(R.string.typebetter__never_add),
+                        summary = stringRes(R.string.typebetter__never_add_summary),
+                        icon = Icons.Default.Block,
+                        onClick = { editingBlock = NeverChange(typed = "", blocked = "") },
+                    )
 
-        if (shown.isEmpty()) {
-            HintText(
-                stringRes(
-                    if (entries.isEmpty()) R.string.typebetter__words_list_empty else R.string.typebetter__words_no_match,
-                ),
-            )
-        }
-        shown.forEach { entry ->
-            WordEntryRow(
-                entry = entry,
-                onWord = {
-                    when {
-                        entry.isMyWord -> editingWord = entry.word
-                        entry.fixes.isNotEmpty() -> editingFix = entry.fixes.first()
-                        else -> editingBlock = entry.blocks.first()
+                    with(screenScope) {
+                        PreferenceGroup(title = stringRes(R.string.typebetter__starter_group)) {
+                            // With the personal dictionary off the pack's words can be neither added nor
+                            // removed: the switch is disabled and says so, instead of doing nothing.
+                            val dictionaryOn by prefs.dictionary.enableFlorisUserDictionary.collectAsState()
+                            SwitchRow(
+                                title = stringRes(R.string.typebetter__starter_title),
+                                summary = stringRes(
+                                    if (dictionaryOn) {
+                                        R.string.typebetter__starter_summary
+                                    } else {
+                                        R.string.typebetter__starter_needs_dictionary
+                                    },
+                                ),
+                                checked = StarterPack.isActive(rules),
+                                enabled = dictionaryOn,
+                                onCheckedChange = { PersonalWords.setStarterPack(it) },
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
                     }
-                },
-                onFix = { editingFix = it },
-                onBlock = { editingBlock = it },
-                onAddTypo = { editingFix = Fix(typed = "", meant = entry.word) },
-            )
-        }
-
-        TbSectionLabel(stringRes(R.string.typebetter__words_more_section))
-        TbRow(
-            title = stringRes(R.string.typebetter__learn_title),
-            summary = stringRes(R.string.typebetter__learn_summary),
-            icon = Icons.Default.ContentPaste,
-            onClick = { learning = true },
-        )
-        TbRow(
-            title = stringRes(R.string.typebetter__word_add),
-            summary = stringRes(R.string.typebetter__word_add_summary),
-            icon = Icons.Default.Star,
-            onClick = { editingWord = "" },
-        )
-        TbRow(
-            title = stringRes(R.string.typebetter__fix_add),
-            summary = stringRes(R.string.typebetter__fix_add_summary),
-            icon = Icons.Default.AutoFixHigh,
-            onClick = { editingFix = Fix(typed = "", meant = "") },
-        )
-        TbRow(
-            title = stringRes(R.string.typebetter__never_add),
-            summary = stringRes(R.string.typebetter__never_add_summary),
-            icon = Icons.Default.Block,
-            onClick = { editingBlock = NeverChange(typed = "", blocked = "") },
-        )
-
-        PreferenceGroup(title = stringRes(R.string.typebetter__starter_group)) {
-            // With the personal dictionary off the pack's words can be neither added nor removed: the switch
-            // is disabled and says so, instead of doing nothing.
-            val dictionaryOn by prefs.dictionary.enableFlorisUserDictionary.collectAsState()
-            SwitchRow(
-                title = stringRes(R.string.typebetter__starter_title),
-                summary = stringRes(
-                    if (dictionaryOn) R.string.typebetter__starter_summary else R.string.typebetter__starter_needs_dictionary,
-                ),
-                checked = StarterPack.isActive(rules),
-                enabled = dictionaryOn,
-                onCheckedChange = { PersonalWords.setStarterPack(it) },
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            )
+                }
+            }
         }
 
         editingFix?.let { fix ->
@@ -413,12 +441,38 @@ fun MyWordsScreen() = FlorisScreen {
                 onDismiss = { restoringWeekly = false },
                 onPick = { copy ->
                     restoringWeekly = false
+                    // Nothing changes until the user has seen what the copy adds and removes.
                     scope.launch {
-                        val summary = withContext(Dispatchers.IO) { PersonalWords.restoreWeekly(copy) }
-                        if (summary == null) {
-                            context.showLongToast(R.string.typebetter__import_failed)
+                        val preview = withContext(Dispatchers.IO) { PersonalWords.previewWeekly(copy) }
+                        if (preview == null) {
+                            context.showLongToast(R.string.typebetter__weekly_unreadable)
                         } else {
-                            context.showImportDone(summary)
+                            weeklyPreview = preview
+                        }
+                    }
+                },
+            )
+        }
+
+        weeklyPreview?.let { preview ->
+            WeeklyRestoreDialog(
+                preview = preview,
+                onDismiss = { weeklyPreview = null },
+                onRestore = { replace ->
+                    weeklyPreview = null
+                    scope.launch {
+                        val summary = withContext(Dispatchers.IO) { PersonalWords.restoreWeekly(preview, replace) }
+                        when {
+                            summary == null -> context.showLongToast(R.string.typebetter__import_failed_now)
+                            // What the replace really did, not what the preview expected.
+                            replace && summary.wordsNotAdded == 0 -> context.showLongToast(
+                                R.string.typebetter__weekly_replace_done,
+                                "words_added" to summary.words,
+                                "fixes_added" to summary.fixes,
+                                "words_removed" to summary.wordsRemoved,
+                                "fixes_removed" to summary.fixesRemoved,
+                            )
+                            else -> context.showImportDone(summary)
                         }
                     }
                 },
@@ -839,7 +893,78 @@ private fun ImportDialog(
 
 private const val MAX_PREVIEW_FIXES = 30
 
-/** The weekly copies, newest first; picking one adds back what it holds (nothing is removed). */
+/**
+ * What a weekly copy would change, before anything does: "Add back" only adds what is missing; "Replace"
+ * makes the lists exactly the copy's, after keeping the current ones as a copy of their own.
+ */
+@Composable
+private fun WeeklyRestoreDialog(
+    preview: PersonalWords.WeeklyPreview,
+    onDismiss: () -> Unit,
+    onRestore: (replace: Boolean) -> Unit,
+) {
+    val add = preview.add
+    val replace = preview.replace
+    val nothingMissing = add.wordsAdded == 0 && add.correctionsAdded == 0
+    val canReplace = replace != null && !replace.isEmpty
+    JetPrefAlertDialog(
+        scrollModifier = florisDialogScroll(),
+        title = stringRes(R.string.typebetter__weekly_preview_title),
+        confirmLabel = stringRes(if (nothingMissing) R.string.typebetter__learn_close else R.string.typebetter__weekly_add),
+        onConfirm = { if (nothingMissing) onDismiss() else onRestore(false) },
+        neutralLabel = if (canReplace) stringRes(R.string.typebetter__weekly_replace) else null,
+        onNeutral = { onRestore(true) },
+        dismissLabel = stringRes(R.string.action__cancel),
+        onDismiss = onDismiss,
+    ) {
+        Column {
+            if (nothingMissing) {
+                Text(stringRes(R.string.typebetter__weekly_nothing_missing))
+            } else {
+                Text(
+                    stringRes(
+                        R.string.typebetter__weekly_add_summary,
+                        "words" to add.wordsAdded,
+                        "fixes" to add.correctionsAdded,
+                    ),
+                )
+                if (preview.autoFixes.isNotEmpty()) {
+                    HintText(stringRes(R.string.typebetter__import_auto_hint))
+                    preview.autoFixes.take(MAX_PREVIEW_FIXES).forEach { fix ->
+                        Text("${fix.typed}  →  ${fix.meant}", modifier = Modifier.padding(top = 4.dp))
+                    }
+                    if (preview.autoFixes.size > MAX_PREVIEW_FIXES) {
+                        HintText(stringRes(R.string.typebetter__import_more, "count" to preview.autoFixes.size - MAX_PREVIEW_FIXES))
+                    }
+                }
+            }
+            when {
+                replace == null -> HintText(stringRes(R.string.typebetter__weekly_replace_unavailable))
+                replace.isEmpty -> HintText(stringRes(R.string.typebetter__weekly_same))
+                // A copy without the full word list: Replace changes the corrections and removes no word.
+                !preview.hasWordList -> HintText(
+                    stringRes(
+                        R.string.typebetter__weekly_replace_summary_no_words,
+                        "words_added" to replace.wordsAdded,
+                        "fixes_added" to replace.correctionsAdded,
+                        "fixes_removed" to replace.correctionsRemoved,
+                    ),
+                )
+                else -> HintText(
+                    stringRes(
+                        R.string.typebetter__weekly_replace_summary,
+                        "words_added" to replace.wordsAdded,
+                        "fixes_added" to replace.correctionsAdded,
+                        "words_removed" to replace.wordsRemoved,
+                        "fixes_removed" to replace.correctionsRemoved,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+/** The weekly copies (and the copies kept before a restore), newest first; picking one shows what it would change. */
 @Composable
 private fun WeeklyDialog(
     onDismiss: () -> Unit,
@@ -863,7 +988,10 @@ private fun WeeklyDialog(
                 list.isEmpty() -> Text(stringRes(R.string.typebetter__weekly_none), modifier = Modifier.padding(top = 8.dp))
                 else -> list.forEach { copy ->
                     Text(
-                        text = stringRes(R.string.typebetter__weekly_item, "date" to formatter.format(java.util.Date(copy.savedAt))),
+                        text = stringRes(
+                            if (copy.beforeRestore) R.string.typebetter__weekly_before_item else R.string.typebetter__weekly_item,
+                            "date" to formatter.format(java.util.Date(copy.savedAt)),
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onPick(copy) }

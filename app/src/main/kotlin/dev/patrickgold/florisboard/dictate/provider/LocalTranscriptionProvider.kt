@@ -91,6 +91,12 @@ class LocalTranscriptionProvider(
     private var startedNanos: Long = 0L
 
     /**
+     * The budget of the current decode: [timeoutMillis], grown with the length of the audio once that is
+     * known (audit A3-07, see [OnDeviceBudget]). Set once per [transcribe] call.
+     */
+    private var budgetMillis: Long = timeoutMillis
+
+    /**
      * How long a stretch this model may be given in one decode — see [LocalModelSpec.maxSegmentSeconds].
      *
      * This used to be 28 s for everything, which is Whisper's ceiling and nobody else's: Parakeet
@@ -123,17 +129,19 @@ class LocalTranscriptionProvider(
      * adding to it is the one form of this that can overflow.
      */
     private fun checkDeadline() {
-        if (timeoutMillis <= 0L) return
-        if (System.nanoTime() - startedNanos < timeoutMillis * 1_000_000L) return
+        val budget = budgetMillis
+        if (budget <= 0L) return
+        if (System.nanoTime() - startedNanos < budget * 1_000_000L) return
         throw DictateApiException(
             DictateApiException.Kind.TIMEOUT,
-            "On-device transcription exceeded the ${timeoutMillis / 1000} s budget",
+            "On-device transcription exceeded the ${budget / 1000} s budget",
         )
     }
 
     override suspend fun transcribe(request: TranscriptionRequest): TranscriptionResult =
         withContext(Dispatchers.Default) {
             startedNanos = System.nanoTime()
+            budgetMillis = timeoutMillis
             // What "installed" means depends on the model: Whisper wants an encoder/decoder pair, a
             // transducer adds a joiner, SenseVoice has a single model file. The catalog entry says which.
             val missing = requiredFiles(modelDir.name).filterNot { File(modelDir, it).exists() }
@@ -157,6 +165,11 @@ class LocalTranscriptionProvider(
                     t,
                 )
             }
+
+            // A long recording gets time in proportion to its length (A3-07); the setting is the floor.
+            budgetMillis = OnDeviceBudget.millis(
+                timeoutMillis, samples.size.toLong() * 1000L / AudioDecode.TARGET_SAMPLE_RATE,
+            )
 
             val language = recognizerLanguage(request.language)
 
