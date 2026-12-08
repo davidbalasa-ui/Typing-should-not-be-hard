@@ -143,9 +143,6 @@ fun TextKeyboardLayout(
     val characterKeys = remember(keyboard) {
         if (keyboard.mode == KeyboardMode.CHARACTERS) keyboard.keys().asSequence().toList() else emptyList()
     }
-    // Feed key geometry to the autocorrect proximity model regardless of glide (which is off for
-    // many users); the glide classifier still only gets it when glide is enabled.
-    KeyProximityInfo.update(characterKeys)
     // After composition rather than during it (A8-01). Still on the main thread and before this frame's
     // layout pass, so the key width the glide manager reads is the one it always read; the manager only
     // hands the layout over and builds the vocabulary and index off the main thread.
@@ -278,6 +275,12 @@ fun TextKeyboardLayout(
                 keyboard.layout(keyboardWidth, keyboardHeight, desiredKey, true, splitGap)
             }
         }
+
+        // Feed key geometry to the autocorrect proximity model regardless of glide (which is off for many
+        // users). Here, right after `keyboard.layout(...)` above, so it reads the bounds of this layout rather
+        // than the previous one; and keyed on that layout, so the arrays are rebuilt once per layout rather
+        // than on every recomposition (A8-16).
+        remember(desiredKey, characterKeys) { characterKeys.also { KeyProximityInfo.update(it) } }
 
         // The momentary layer (issue #366) asked for this keyboard while a finger was already down, and
         // has been holding that finger's re-binding back until it arrived. Reported from here rather than
