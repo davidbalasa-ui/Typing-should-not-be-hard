@@ -49,6 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.typebetter.keyboard.PersonalWords
@@ -161,7 +163,13 @@ fun MyWordsScreen() = FlorisScreen {
 
     actions {
         var menuExpanded by remember { mutableStateOf(false) }
-        FlorisIconButton(onClick = { menuExpanded = true }, icon = Icons.Default.MoreVert)
+        // FlorisIconButton draws its icon without a spoken name, so the button carries it.
+        val menuLabel = stringRes(R.string.typebetter__words_menu)
+        FlorisIconButton(
+            onClick = { menuExpanded = true },
+            modifier = Modifier.semantics { contentDescription = menuLabel },
+            icon = Icons.Default.MoreVert,
+        )
         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
             DropdownMenuItem(
                 leadingIcon = { Icon(Icons.Default.ContentPaste, contentDescription = null) },

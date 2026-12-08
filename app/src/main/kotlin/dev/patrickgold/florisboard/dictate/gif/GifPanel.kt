@@ -221,7 +221,7 @@ fun GifPanel(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = null,
+                    contentDescription = stringRes(R.string.action__back),
                     modifier = Modifier.size(FlorisImeSizing.mediaHeaderIconSize),
                 )
             }
@@ -270,7 +270,7 @@ fun GifPanel(
             ) {
                 Icon(
                     imageVector = Icons.Default.Settings,
-                    contentDescription = null,
+                    contentDescription = stringRes(R.string.settings__title),
                     modifier = Modifier.size(FlorisImeSizing.mediaHeaderIconSize),
                 )
             }

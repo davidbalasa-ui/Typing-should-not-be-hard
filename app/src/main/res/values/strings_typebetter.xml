@@ -290,6 +290,7 @@
     <string name="typebetter__words_list_empty">No words yet. Add one above, or learn them from a chat below.</string>
     <string name="typebetter__words_no_match">Nothing matches. Clear the search or pick All.</string>
     <string name="typebetter__words_more_section">More ways to add</string>
+    <string name="typebetter__words_menu" comment="Spoken name of the three-dot menu button on My words (learn from text, export, import, weekly copies)">More options</string>
     <string name="typebetter__filter_all">All {count}</string>
     <string name="typebetter__filter_fixes">Fix typos {count}</string>
     <string name="typebetter__filter_suggest">Suggest only {count}</string>
