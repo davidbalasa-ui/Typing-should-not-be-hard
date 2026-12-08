@@ -1562,14 +1562,11 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val front: String? = null,
         /** TypeBetter: [front] was the whole text in front of the correction (it stood at the start of the field). */
         val frontIsStart: Boolean = false,
-<<<<<<< HEAD
         /**
          * TypeBetter: only the ↶ chip may take it back, not Backspace: a fix inside a dictation ([offerDictationUndo]),
          * where the Backspace after it is meant for the end of the text, not for a word some way back.
          */
         val chipOnly: Boolean = false,
-=======
->>>>>>> b26a49b2edab34cf5ab8f8d1ec8a085d11c41f82
     )
 
     /**
@@ -1689,20 +1686,16 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
 
     private fun undoAutoCorrection(): Boolean {
         val correction = pendingAutoCorrection ?: return false
-<<<<<<< HEAD
         if (correction.chipOnly) {
             // Backspace edits the text: the dictation's chip goes, and the key deletes as usual.
             pendingAutoCorrection = null
             PersonalWords.dropUndoChip()
             return false
         }
-=======
->>>>>>> b26a49b2edab34cf5ab8f8d1ec8a085d11c41f82
         return takeBackCorrection(correction, byChip = false)
     }
 
     /**
-<<<<<<< HEAD
      * TypeBetter (stage 2): a dictation just landed and a fix changed [heard] into [written] in it, [tail] being the
      * text from that word to the end of the dictation, which the field must still end in. Shows the ↶ chip for it:
      * a tap puts [heard] back (the rest of [tail] stays) and blocks the fix after [wordBefore], in dictation and
@@ -1736,8 +1729,6 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     }
 
     /**
-=======
->>>>>>> b26a49b2edab34cf5ab8f8d1ec8a085d11c41f82
      * Puts back what [correction] replaced, for Backspace ([undoAutoCorrection]) or the ↶ chip ([byChip],
      * [undoCorrectionFromChip]). The two differ only in what is learned: the chip also blocks the correction after
      * the same word in front ([PersonalWords.onChipUndo]).
