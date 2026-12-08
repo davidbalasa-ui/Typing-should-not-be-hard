@@ -108,6 +108,18 @@ class FlorisImeService : LifecycleInputMethodService() {
         }
 
         /**
+         * The editor the keyboard is bound to right now, whether or not its window is showing, or null when
+         * it has no input connection (audit A3-04). Unlike the editor instance's active info, this is not
+         * reset when the keyboard window is merely hidden (a back gesture) while the field keeps its focus:
+         * only the end of the input itself ([onFinishInput]) or a new one ([onStartInput]) changes it.
+         */
+        fun boundEditorInfo(): EditorInfo? {
+            val ims = FlorisImeServiceReference.get() ?: return null
+            if (ims.currentInputConnection == null) return null
+            return ims.boundEditorInfo
+        }
+
+        /**
          * Hides the IME and launches [FlorisAppActivity]. When [deepLinkPath] is given (e.g.
          * `"settings/dictate/prompts"`), the activity opens directly on that screen via the same
          * `ui://florisboard/...` deep-link mechanism used for external links.
@@ -261,6 +273,9 @@ class FlorisImeService : LifecycleInputMethodService() {
 
     private val wallpaperChangeReceiver = WallpaperChangeReceiver()
 
+    /** See [boundEditorInfo]: set by [onStartInput], cleared by [onFinishInput] only. */
+    private var boundEditorInfo: EditorInfo? = null
+
     init {
         setTheme(R.style.FlorisImeTheme)
     }
@@ -383,6 +398,7 @@ class FlorisImeService : LifecycleInputMethodService() {
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
         flogInfo { "restarting=$restarting info=${info?.debugSummarize()}" }
         super.onStartInput(info, restarting)
+        boundEditorInfo = info
         if (info == null) return
         val editorInfo = FlorisEditorInfo.wrap(info)
         editorInstance.handleStartInput(editorInfo)
@@ -408,6 +424,8 @@ class FlorisImeService : LifecycleInputMethodService() {
             activeState.isSelectionMode = editorInfo.initialSelection.isSelectionMode
             editorInstance.handleStartInputView(editorInfo, isRestart = restarting)
         }
+        // A recording running on into a password or incognito field may not be offered after a crash (A3-02).
+        dev.patrickgold.florisboard.dictate.DictateController.onKeyboardFieldStarted(this)
 
         // Typed snippet triggers (issue #283) are plain local text and must work without rewording ever
         // being switched on — so they get their own refresh here rather than riding on the prompt strip's.
@@ -527,6 +545,7 @@ class FlorisImeService : LifecycleInputMethodService() {
     override fun onFinishInput() {
         flogInfo { "(no args)" }
         super.onFinishInput()
+        boundEditorInfo = null
         editorInstance.handleFinishInput()
         NlpInlineAutofill.clearInlineSuggestions()
     }

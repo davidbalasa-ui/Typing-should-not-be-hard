@@ -168,7 +168,7 @@ internal fun VoiceModelSection(onOpenWords: () -> Unit, onOpenAllModels: () -> U
         }
     }
 
-    NamesItListensFor(onOpenWords = onOpenWords)
+    NamesItListensFor(onDevice = providerId == ProviderRegistry.LOCAL.id, onOpenWords = onOpenWords)
 }
 
 @Composable
@@ -255,10 +255,15 @@ private fun LevelBar(label: String, level: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** The words dictation is primed with: what the transcription prompt really carries, first ones first. */
+/**
+ * The words dictation is primed with: what the transcription prompt really carries, first ones first.
+ *
+ * [onDevice]: the on-device model takes no prompt at all, so the list is not something it listens for; My
+ * words reach its text only afterwards, as sound-alike fixes. Said so instead of promising more (A3-06).
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NamesItListensFor(onOpenWords: () -> Unit) {
+private fun NamesItListensFor(onDevice: Boolean, onOpenWords: () -> Unit) {
     val prefs by FlorisPreferenceStore
     val changes by PersonalWords.changes.collectAsState()
     val customWords by prefs.dictate.customWords.collectPrefAsState()
@@ -266,10 +271,16 @@ private fun NamesItListensFor(onOpenWords: () -> Unit) {
     LaunchedEffect(changes, customWords) {
         names = withContext(Dispatchers.IO) { runCatching { customWordList(prefs) }.getOrDefault(emptyList()) }
     }
-    TbSectionLabel(stringRes(R.string.typebetter__voice_names_section))
+    TbSectionLabel(
+        stringRes(
+            if (onDevice) R.string.typebetter__voice_names_section_on_device else R.string.typebetter__voice_names_section,
+        ),
+    )
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
         Text(
-            text = stringRes(R.string.typebetter__voice_names_summary),
+            text = stringRes(
+                if (onDevice) R.string.typebetter__voice_names_summary_on_device else R.string.typebetter__voice_names_summary,
+            ),
             fontSize = 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

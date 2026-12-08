@@ -15,6 +15,7 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.delay
@@ -22,7 +23,8 @@ import java.io.File
 import java.io.RandomAccessFile
 
 /**
- * Records microphone audio into a 16 kHz mono PCM16 **WAV** file in the app cache.
+ * Records microphone audio into a 16 kHz mono PCM16 **WAV** file, made outside the app cache so that it
+ * survives the process dying mid-recording (audit A3-02) and handed over to the cache at [stop].
  *
  * WAV is used (rather than the previous AAC/m4a) because it is universally accepted by every
  * transcription path — including the multimodal `chat/completions` `input_audio` endpoint (issue #130),
@@ -124,12 +126,23 @@ class RecordingController(private val context: Context) {
         if (recording) return
         val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL, ENCODING)
         require(minBuf > 0) { "AudioRecord unavailable on this device" }
-        val bufferSize = minBuf * 2
+        // Read in small frames as before (the meter, the live transcriber and the dead-route check all
+        // work per frame), but let the recorder itself hold about a second (audit A3-10): twice the
+        // minimum is well under 100 ms, and the capture thread shares the phone with the early decoder's
+        // native threads, so a short stall overflowed it and dropped speech without a trace.
+        val readSize = minBuf * 2
+        val bufferSize = captureBufferBytes(minBuf)
         val rec = acquire(audioSource, bufferSize) ?: error("AudioRecord failed to initialize")
         // A file of its own: a stopped transcription that is still unwinding deletes its recording when it
         // ends, and with one shared name that was this one (see [RecordingFiles]).
         RecordingFiles.sweep(context.cacheDir, keepFiles)
-        val file = RecordingFiles.next(context.cacheDir)
+        // Made outside the cache folder, which every process start empties, so a recording the process dies
+        // in the middle of is still there to offer (audit A3-02). The cache is the fallback only when that
+        // folder cannot be made at all, which is no worse than before.
+        val liveDir = RecordingFiles.liveDir(context.noBackupFilesDir)
+        val dir = if (liveDir.isDirectory || liveDir.mkdirs()) liveDir else context.cacheDir
+        if (dir == liveDir) RecordingFiles.sweep(liveDir, keepFiles)
+        val file = RecordingFiles.next(dir)
         val out = try {
             RandomAccessFile(file, "rw").apply {
                 setLength(0)
@@ -149,6 +162,7 @@ class RecordingController(private val context: Context) {
         capturedSamples = 0
         peak = 0
         paused = false
+        recoverableWithdrawn = false
         recording = true
         activeSource = audioSource
         this.bufferSize = bufferSize
@@ -156,7 +170,10 @@ class RecordingController(private val context: Context) {
         longestSilentMs = 0L
         rec.startRecording()
         thread = Thread {
-            val buf = ByteArray(bufferSize)
+            // Audio priority, as the platform's own recorders run at (A3-10): this thread must not wait
+            // behind the decoder that transcribes what it captures.
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
+            val buf = ByteArray(readSize)
             // When the first of an unbroken run of failed reads happened, or 0 while frames are arriving.
             var failingSince = 0L
             // The same, for frames that arrive but contain nothing but zeros.
@@ -384,7 +401,14 @@ class RecordingController(private val context: Context) {
             if (bytes > 0 && base != null) {
                 val seg = RecordingFiles.nextSegment(context.cacheDir)
                 seg.delete()
-                if (base.renameTo(seg)) seg else null
+                // Into the cache, like any finished recording (see [stop]); beside the live one if that rename
+                // is refused, rather than losing the segment.
+                if (base.renameTo(seg)) {
+                    seg
+                } else {
+                    val beside = RecordingFiles.nextSegment(base.parentFile ?: context.cacheDir)
+                    if (base.renameTo(beside)) beside else null
+                }
             } else null
         } catch (_: Throwable) {
             null
@@ -452,21 +476,75 @@ class RecordingController(private val context: Context) {
                     bytes <= 0 -> {
                         lostReason = if (writeFailures > 0) RecordingLostReason.WRITE_FAILED else RecordingLostReason.NOTHING_CAPTURED
                         file?.delete()
+                        file?.let { forgetRecoverable(it) }
                         null
                     }
                     file == null || !file.exists() -> {
                         lostReason = RecordingLostReason.FILE_REMOVED
+                        file?.let { forgetRecoverable(it) }
                         null
                     }
-                    else -> file
+                    else -> handOver(file)
                 }
             } catch (_: Throwable) {
                 runCatching { out.close() }
                 file?.delete()
+                file?.let { forgetRecoverable(it) }
                 lostReason = RecordingLostReason.FINISH_FAILED
                 null
             }
         }
+    }
+
+    /**
+     * Marks the running recording as one the next process may offer if this one dies before the stop
+     * (audit A3-02). The owner calls this once it knows the field is not a password or incognito field
+     * (#383, A3-08); a recording never marked is deleted by the next process instead of offered. No-op
+     * when not recording.
+     */
+    fun markRecoverable() {
+        if (!recording || recoverableWithdrawn) return
+        val file = outputFile ?: return
+        runCatching { RecordingFiles.recoverableMarker(file).createNewFile() }
+    }
+
+    /**
+     * Takes [markRecoverable] back for the rest of this recording: the keyboard moved on to a password or
+     * incognito field while it ran (#383), so a process dying from here on leaves it to be deleted, not
+     * offered. A later [markRecoverable] for the same recording does nothing. No-op when not recording.
+     */
+    fun withdrawRecoverable() {
+        if (!recording) return
+        recoverableWithdrawn = true
+        outputFile?.let { forgetRecoverable(it) }
+    }
+
+    /** Set by [withdrawRecoverable] until the next [start]. */
+    @Volatile private var recoverableWithdrawn = false
+
+    /** Removes [file]'s "may be recovered" marker: the recording is no longer one a dead process left. */
+    private fun forgetRecoverable(file: File) {
+        runCatching { RecordingFiles.recoverableMarker(file).delete() }
+    }
+
+    /**
+     * A stopped recording leaves the live folder for the cache folder (audit A3-02), where everything after
+     * the stop has always found it: the transcription deletes it from there, a kept copy is moved on from
+     * there, and a process that dies from here on takes it with the cache, as before (the history row has
+     * its own copy by then). Stays where it is if the move is refused, but no longer marked, so the next
+     * process deletes it rather than offering a recording that was already handled.
+     */
+    private fun handOver(file: File): File {
+        val cache = context.cacheDir
+        val moved = if (file.parentFile == cache) {
+            file
+        } else {
+            val target = File(cache, file.name)
+            if (runCatching { file.renameTo(target) }.getOrDefault(false)) target else file
+        }
+        forgetRecoverable(file)
+        outputFile = moved
+        return moved
     }
 
     /** The peak microphone amplitude (0..32767) since the previous call, or 0 when not recording. */
@@ -489,6 +567,7 @@ class RecordingController(private val context: Context) {
     /** Stops and discards the current recording without returning it. */
     fun cancel() {
         stop()
+        outputFile?.let { forgetRecoverable(it) }
         outputFile?.delete()
     }
 
@@ -530,6 +609,17 @@ class RecordingController(private val context: Context) {
             val after = (capturedSamples - cutAtSample).coerceAtLeast(0L) * 2
             return after.coerceAtMost(pcmBytes - pcmBytes % 2)
         }
+        /**
+         * The size of the recorder's own buffer for a platform minimum of [minBuf] bytes (audit A3-10): about
+         * one second of audio, so the capture thread can be held up that long without losing a frame; never
+         * less than the twice-the-minimum it used to be, and always whole samples.
+         */
+        internal fun captureBufferBytes(minBuf: Int): Int {
+            val oneSecond = SAMPLE_RATE * CHANNELS * BITS_PER_SAMPLE / 8
+            val size = maxOf(minBuf.coerceAtLeast(0) * 2, oneSecond)
+            return size - size % 2
+        }
+
         /** Roughly half a second of patience for a busy microphone, then the start genuinely failed. */
         private const val ACQUIRE_ATTEMPTS = 5
         private const val ACQUIRE_RETRY_MS = 120L
