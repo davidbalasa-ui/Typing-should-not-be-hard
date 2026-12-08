@@ -427,6 +427,7 @@ object PersonalWords {
     /**
      * Changes [old] to [new] in My words. The new spelling is written before the old one is removed, so a
      * failed write never loses the word. Returns false (and changes nothing) when it could not be saved.
+     * The word's corrections and Never change entries follow it to the new spelling.
      */
     fun renameWord(old: String, new: String): Boolean = synchronized(wordsLock) {
         val word = new.trim()
@@ -436,14 +437,28 @@ object PersonalWords {
             // Only the capitals change: the dictionary holds one entry per word, so swap it.
             val wasPackWord = _rules.value.starterWords.any { keyOf(it) == keyOf(old) }
             removeWords(listOf(old))
-            if (addWord(word)) return true
+            if (addWord(word)) {
+                carryRulesOver(old, word)
+                return true
+            }
             // Put it back as it was, including being the pack's (removeWords forgot that).
             if (addWord(old) && wasPackWord) update { StarterPack.recordWordsAdded(it, listOf(old)) }
             return false
         }
         if (!addWord(word)) return false
         removeWords(listOf(old))
+        carryRulesOver(old, word)
         return true
+    }
+
+    /**
+     * After a rename in My words: the corrections that meant [old], and the Never change and "left as typed"
+     * entries naming it, now name [new] ([PersonalRules.withWordRenamed]). They used to stay behind under
+     * the old spelling, which typing the typo then still produced.
+     */
+    private fun carryRulesOver(old: String, new: String) {
+        if (_rules.value.withWordRenamed(old, new) === _rules.value) return
+        update { it.withWordRenamed(old, new) }
     }
 
     fun addWord(word: String): Boolean = addWords(listOf(word)).isNotEmpty()
