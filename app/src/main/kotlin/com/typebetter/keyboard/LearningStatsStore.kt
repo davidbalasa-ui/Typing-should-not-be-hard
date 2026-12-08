@@ -14,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.LocalDate
@@ -57,7 +58,7 @@ object LearningStatsStore {
                 runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull()?.let { stats.load(it) }
                 loaded = true
             }
-            _changes.value++
+            _changes.update { it + 1 }
             if (stats.dirty) scheduleSave()
         }
     }
@@ -68,14 +69,14 @@ object LearningStatsStore {
     fun add(event: LearningStats.Event, n: Int = 1) {
         if (n <= 0) return
         stats.add(event, today(), n)
-        _changes.value++
+        _changes.update { it + 1 }
         scheduleSave()
     }
 
     /** Counts an automatic fix by [rule], or one taken back ([undone]); the totals are counted with [add]. */
     fun addRule(rule: CorrectionRule, undone: Boolean) {
         stats.addRule(rule, undone, today())
-        _changes.value++
+        _changes.update { it + 1 }
         scheduleSave()
     }
 
@@ -144,7 +145,7 @@ object LearningStatsStore {
                 stats.clearAll()
                 context?.let { File(File(it.filesDir, DIR), FILE).delete() }
             }
-            _changes.value++
+            _changes.update { it + 1 }
         }
     }
 }

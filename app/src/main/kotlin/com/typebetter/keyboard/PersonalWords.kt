@@ -256,7 +256,9 @@ object PersonalWords {
             // added this week, can still be restored from it. Restoring only adds, so that costs nothing.
             val earlier = if (target.exists()) runCatching { PersonalCodec.decodeBackup(target.readText()) }.getOrNull() else null
             val backup = PersonalBackup.of(_rules.value, words, System.currentTimeMillis()).keepingEarlier(earlier)
-            if (backup.words.isEmpty() && backup.fixes.isEmpty() && backup.neverChange.isEmpty() && backup.contextBlocks.isEmpty()) return
+            if (backup.words.isEmpty() && backup.fixes.isEmpty() && backup.neverChange.isEmpty() && backup.contextBlocks.isEmpty() &&
+                backup.ruleModes.isEmpty()
+            ) return
             val temp = File(folder, "${target.name}.tmp")
             temp.writeText(PersonalCodec.encodeBackup(backup))
             if (!temp.renameTo(target)) {
@@ -799,7 +801,7 @@ object PersonalWords {
     // Export and import
 
     /** What an import did. [wordsNotAdded]: words it holds that could not be added (dictionary off or failing). */
-    data class ImportSummary(val words: Int, val fixes: Int, val blocks: Int, val wordsNotAdded: Int = 0, val spots: Int = 0)
+    data class ImportSummary(val words: Int, val fixes: Int, val blocks: Int, val wordsNotAdded: Int = 0, val spots: Int = 0, val ruleModes: Int = 0)
 
     /** Everything, in the export format: what Export writes and the app's own Backup includes. */
     fun exportText(): String =
@@ -828,6 +830,8 @@ object PersonalWords {
         val autoFixes: List<Fix>,
         /** "Left as you typed it" entries ([com.typebetter.personal.ContextBlock]) the file would add. */
         val spots: Int = 0,
+        /** Auto/Careful choices per rule the file would add. */
+        val ruleModes: Int = 0,
         /** Starter fixes the backup's owner had deleted, taken out again (only on a phone not yet in use). */
         val removedStarter: List<Fix>,
     )
@@ -861,6 +865,7 @@ object PersonalWords {
                 fixes = result.addedFixes,
                 blocks = result.addedBlocks,
                 spots = result.addedSpots,
+                ruleModes = result.addedRuleModes,
                 autoFixes = newFixes.filter { it.mode == com.typebetter.personal.FixMode.AUTO },
                 removedStarter = result.removedStarterFixes,
             )
@@ -891,7 +896,7 @@ object PersonalWords {
             val wanted = merged.newWords.count { isValidWord(it) }
             ImportSummary(
                 added.size, merged.addedFixes, merged.addedBlocks,
-                wordsNotAdded = (wanted - added.size).coerceAtLeast(0), spots = merged.addedSpots,
+                wordsNotAdded = (wanted - added.size).coerceAtLeast(0), spots = merged.addedSpots, ruleModes = merged.addedRuleModes,
             )
         }.getOrElse {
             flogError { "TypeBetter: import failed: $it" }

@@ -239,7 +239,12 @@ fun LearningStatsScreen() = FlorisScreen {
             val state = when {
                 !rule.mayTurnCareful -> stringRes(R.string.typebetter__learned_rule_yours)
                 rule.id in rules.ruleModes -> stringRes(
-                    if (rule in careful) R.string.typebetter__learned_rule_careful_you else R.string.typebetter__learned_rule_auto_you,
+                    when {
+                        rule in careful -> R.string.typebetter__learned_rule_careful_you
+                        // Pinned on, though you keep taking it back: say so, so the pin is not forgotten.
+                        rule in fromCounts -> R.string.typebetter__learned_rule_auto_you_disagree
+                        else -> R.string.typebetter__learned_rule_auto_you
+                    },
                 )
                 rule in careful -> stringRes(R.string.typebetter__learned_rule_careful_counts)
                 else -> null

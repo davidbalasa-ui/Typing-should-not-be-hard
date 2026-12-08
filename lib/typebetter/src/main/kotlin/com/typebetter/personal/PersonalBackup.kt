@@ -84,9 +84,13 @@ object PersonalCodec {
             null
         }
         if (backup != null) return backup
-        if (!text.contains("\"fixes\"") && !text.contains("\"neverChange\"") && !text.contains("\"contextBlocks\"")) return null
+        if (!text.contains("\"fixes\"") && !text.contains("\"neverChange\"") && !text.contains("\"contextBlocks\"") &&
+            !text.contains("\"ruleModes\"")
+        ) return null
         val rules = decodeRules(text) ?: return null
-        if (rules.fixes.isEmpty() && rules.neverChange.isEmpty() && rules.contextBlocks.isEmpty()) return null
+        if (rules.fixes.isEmpty() && rules.neverChange.isEmpty() && rules.contextBlocks.isEmpty() &&
+            rules.ruleModes.isEmpty()
+        ) return null
         return PersonalBackup.of(rules, emptyList(), 0L)
     }
 
@@ -193,6 +197,8 @@ data class ImportResult(
     val removedStarterWords: List<String> = emptyList(),
     /** Spots where a correction was taken back with the ↶ chip ([ContextBlock]) that the import added. */
     val addedSpots: Int = 0,
+    /** Auto/Careful choices per rule the file added ([PersonalRules.ruleModes]). */
+    val addedRuleModes: Int = 0,
 )
 
 object PersonalImport {
@@ -280,6 +286,6 @@ object PersonalImport {
                 starterPackVersion = maxOf(rules.starterPackVersion, backup.starterPackVersion ?: 0),
             )
         }
-        return ImportResult(rules, newWords, fixes, blocks, removed, removedWords, addedSpots = addedSpots.coerceAtLeast(0))
+        return ImportResult(rules, newWords, fixes, blocks, removed, removedWords, addedSpots = addedSpots.coerceAtLeast(0), addedRuleModes = modes.size)
     }
 }

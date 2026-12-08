@@ -362,6 +362,7 @@
     <string name="typebetter__learned_none_yet">When you fix the same typo by hand twice, TypeBetter learns it and it shows up here.</string>
     <string name="typebetter__learned_since">Learned {date} · tap to edit in My corrections</string>
     <string name="typebetter__learned_waiting">Seen once, learned if you fix it again: {count}</string>
+    <string name="typebetter__import_rule_modes">Also your Auto or Careful choice for {count} correction rules (What TypeBetter learned)</string>
     <string name="typebetter__import_spots">Also {count} spots where you tapped ↶ to keep your word (What TypeBetter learned)</string>
     <string name="typebetter__learned_spots">Left as you typed it</string>
     <string name="typebetter__learned_spots_none">After a word is corrected, a small ↶ chip at the right of the strip shows what you typed. Tap it to put your word back: TypeBetter stops making that change after the same word, and it shows up here.</string>
@@ -376,6 +377,7 @@
     <string name="typebetter__learned_rule_careful_counts">Careful: you took back too many, so it only offers its fix now</string>
     <string name="typebetter__learned_rule_careful_you">Careful, set by you: it only offers its fix</string>
     <string name="typebetter__learned_rule_auto_you">Fixes by itself, set by you</string>
+    <string name="typebetter__learned_rule_auto_you_disagree">Fixes by itself, set by you, though you take back many of its fixes</string>
     <string name="typebetter__learned_rule_yours">Your own corrections: always made</string>
     <string name="typebetter__rule_key">Key slips (wotj → with)</string>
     <string name="typebetter__rule_context">Key slips judged by the word before</string>

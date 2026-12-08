@@ -1606,6 +1606,11 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         // when you type a space" — also emptied the strip on every typo: `helwo` showed nothing at all,
         // one letter away from `hello`. The people who turn it off are the ones who fix by tapping.
         val autoCorrectOn = prefs.suggestion.autoCorrect.get()
+        // Rules the user keeps taking back only offer their fixes ([com.typebetter.personal.RuleCaution]). Held back
+        // here, where each fix is made, so a rule that gives way to an earlier fix still fixes the word when that
+        // earlier one is careful.
+        val careful = com.typebetter.keyboard.TypeBetterSuggestions.carefulRuleIds()
+        fun mayFix(rule: CorrectionRule) = rule.id !in careful
 
         // German umlaut/ß restoration (issue #219) runs FIRST, so the correct spelling leads the strip and a
         // non-word is auto-committed even when the ASCII form prefixes real words (fur→für). Because this
@@ -1638,7 +1643,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                             // Auto-swap only the top variant of a NON-word; a validly typed word stays the
                             // user's choice and the variant is merely offered.
                             isEligibleForAutoCommit =
-                                i == 0 && autoCorrectOn && !typedIsWord && f >= AUTOCORRECT_MIN_FREQ,
+                                i == 0 && autoCorrectOn && !typedIsWord && f >= AUTOCORRECT_MIN_FREQ && mayFix(CorrectionRule.ACCENTS),
                             sourceProvider = this,
                             rule = CorrectionRule.ACCENTS.id,
                         ),
@@ -1714,7 +1719,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                     WordSuggestionCandidate(
                         text = cased(form),
                         confidence = freq / 255.0,
-                        isEligibleForAutoCommit = mayReplace && autoCorrectOn && freq >= AUTOCORRECT_MIN_FREQ,
+                        isEligibleForAutoCommit = mayReplace && autoCorrectOn && freq >= AUTOCORRECT_MIN_FREQ && mayFix(CorrectionRule.ACCENTS),
                         sourceProvider = this,
                         rule = CorrectionRule.ACCENTS.id,
                     ),
@@ -1749,7 +1754,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                             // Only the first spelling — the sentence's choice, else the most frequent —
                             // may be swapped in silently, and only if it is common enough to be worth
                             // overriding what was actually typed.
-                            isEligibleForAutoCommit = i == 0 && autoCorrectOn && freq >= restoreFloor,
+                            isEligibleForAutoCommit = i == 0 && autoCorrectOn && freq >= restoreFloor && mayFix(CorrectionRule.ACCENTS),
                             sourceProvider = this,
                             rule = CorrectionRule.ACCENTS.id,
                         ),
@@ -1846,7 +1851,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                     display.lowercase(),
                     WordSuggestionCandidate(
                         text = display, confidence = freq / 255.0,
-                        isEligibleForAutoCommit = key == autoCommitKey, sourceProvider = this,
+                        isEligibleForAutoCommit = key == autoCommitKey && mayFix(CorrectionRule.APOSTROPHE), sourceProvider = this,
                         rule = CorrectionRule.APOSTROPHE.id,
                     ),
                 )
@@ -1894,7 +1899,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                     // folds onto Afrikaans) and proposes exactly what this block would. Counting that
                     // proposal against itself replaced it with one that could never be taken, so `france`
                     // and Afrikaans `engels` stayed lowercase while German `haus` became Haus.
-                    isEligibleForAutoCommit = autoCorrectOn && out.none { (key, candidate) ->
+                    isEligibleForAutoCommit = autoCorrectOn && mayFix(CorrectionRule.ACCENTS) && out.none { (key, candidate) ->
                         candidate.isEligibleForAutoCommit && !(key == lower && candidate.text.toString() == canonical)
                     },
                     sourceProvider = this,
@@ -2273,11 +2278,12 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             val shoutedOrName = (wantCapitalized && prevWord != null) ||
                 (word.length > 1 && word.all { !it.isLetter() || it.isUpperCase() })
             val splitAuto = missingSpace != null && missingSpace.autoCommit && autoCorrectOn && !slotClaimed &&
+                mayFix(CorrectionRule.MISSING_SPACE) &&
                 !shoutedOrName && !tapsDecide
             // The split took Space, or it is as likely as the one-word fix: either way no other fix is swapped.
             val splitHolds = !tapsDecide && (
                 splitAuto || missingSpace?.contested == true ||
-                    (missingSpace?.autoCommit == true && autoCorrectOn && !slotClaimed)
+                    (missingSpace?.autoCommit == true && autoCorrectOn && !slotClaimed && mayFix(CorrectionRule.MISSING_SPACE))
                 )
             val allowAutoCommit = autoCorrectOn && !slotClaimed && !splitHolds && when {
                 // Decoded from the taps: act only when the fingers really were near that key. This replaces
@@ -2379,7 +2385,8 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                 val candidate = WordSuggestionCandidate(
                     text = text,
                     confidence = USER_DICTIONARY_RANK_FREQ / 255.0,
-                    isEligibleForAutoCommit = (allowAutoCommit && i == 0) || isOwnSlip,
+                    isEligibleForAutoCommit = (allowAutoCommit && i == 0 && mayFix(CorrectionRule.KEY_SLIP)) ||
+                        (isOwnSlip && mayFix(CorrectionRule.OWN_WORD_SLIP)),
                     sourceProvider = this,
                     isLearned = true,
                     rule = (if (isOwnSlip) CorrectionRule.OWN_WORD_SLIP else CorrectionRule.KEY_SLIP).id,
@@ -2403,7 +2410,11 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                         confidence = freq / 255.0,
                         // Only when nothing of the user's own already took the auto-commit slot: two bold
                         // candidates would be a lie about which one space is going to take.
-                        isEligibleForAutoCommit = (allowAutoCommit || contextBacked || clearLead) && correction == lead &&
+                        isEligibleForAutoCommit = (
+                            (allowAutoCommit && mayFix(CorrectionRule.KEY_SLIP)) ||
+                                (!allowAutoCommit && contextBacked && mayFix(CorrectionRule.CONTEXT_SLIP)) ||
+                                (!allowAutoCommit && !contextBacked && clearLead && mayFix(CorrectionRule.CLEAR_LEAD))
+                            ) && correction == lead &&
                             personalFixes.isEmpty() && freq >= AUTOCORRECT_MIN_FREQ,
                         sourceProvider = this,
                         // The plain key slip when the taps alone allowed it; else what let it through.
@@ -2496,7 +2507,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                         val candidate = WordSuggestionCandidate(
                             text = text,
                             confidence = (index.freq[match] ?: 0) / 255.0,
-                            isEligibleForAutoCommit = i == 0 && mayAuto,
+                            isEligibleForAutoCommit = i == 0 && mayAuto && mayFix(CorrectionRule.SOUND_ALIKE),
                             sourceProvider = this,
                             rule = CorrectionRule.SOUND_ALIKE.id,
                         )
@@ -2534,6 +2545,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                     // A capitalised word nothing knows, mid-sentence, is most often a name: offered only.
                     // …and a word the keyboard has learned from the user is theirs, never swapped.
                     val eligible = reading.autoCommit && autoCorrectOn && !(wantCapitalized && prevWord != null) &&
+                        mayFix(if ('\'' in canonical) CorrectionRule.APOSTROPHE else CorrectionRule.SOUND_ALIKE) &&
                         !splitHolds && out.values.none { it.isEligibleForAutoCommit } &&
                         learnedSnapshot?.scoreOfKey(folded)?.let { it > 0.0 } != true
                     if (eligible || !out.containsKey(text.lowercase())) {
@@ -2607,7 +2619,8 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                             confidence = (index.freq[fix.word] ?: 0) / 255.0,
                             // A capitalised word with a word before it is mid-sentence (the previous word
                             // stops at sentence punctuation), so most likely a name: offered, never swapped.
-                            isEligibleForAutoCommit = fix.autoCommit && autoCorrectOn && !slotTaken && !wantCapitalized,
+                            isEligibleForAutoCommit = fix.autoCommit && autoCorrectOn && !slotTaken && !wantCapitalized &&
+                                mayFix(CorrectionRule.REAL_WORD),
                             sourceProvider = this,
                             rule = CorrectionRule.REAL_WORD.id,
                         ),

@@ -113,4 +113,12 @@ class CorrectionRuleTest {
         val merged = PersonalImport.merge(mine, emptyList(), backup).rules
         assertEquals(mapOf("key" to "auto", "sound" to "careful"), merged.ruleModes)
     }
+
+    @Test
+    fun aRulesFileWithOnlyRuleChoicesStillImports() {
+        val text = PersonalCodec.encodeRules(PersonalRules(ruleModes = mapOf("sound" to "careful")))
+        val backup = PersonalCodec.decodeBackup(text)
+        assertEquals(mapOf("sound" to "careful"), backup?.ruleModes)
+        assertEquals(1, PersonalImport.merge(PersonalRules(), emptyList(), backup!!).addedRuleModes)
+    }
 }
