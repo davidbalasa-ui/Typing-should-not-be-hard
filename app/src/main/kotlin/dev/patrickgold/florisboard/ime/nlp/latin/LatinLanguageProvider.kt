@@ -35,6 +35,7 @@ import dev.patrickgold.florisboard.ime.nlp.SuggestionCandidate
 import dev.patrickgold.florisboard.ime.nlp.SuggestionProvider
 import dev.patrickgold.florisboard.ime.nlp.WordOrigin
 import dev.patrickgold.florisboard.ime.nlp.WordSuggestionCandidate
+import dev.patrickgold.florisboard.lib.FlorisLocale
 import dev.patrickgold.florisboard.lib.devtools.flogDebug
 import dev.patrickgold.florisboard.lib.devtools.flogInfo
 import kotlinx.coroutines.CoroutineScope
@@ -362,12 +363,18 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
          * capitals; one capital letter is how every sentence starts and says nothing about the rest.
          * Otherwise a capital first letter is carried over, and a spelling the dictionary itself capitalises
          * is never lowered.
+         *
+         * Capitals follow [locale]'s rules: Turkish `i` is `İ`, so `GELN` comes back as `GELİN`, not `GELIN`.
          */
-        internal fun casedLike(typed: CharSequence, dictWord: String): String = when {
+        internal fun casedLike(
+            typed: CharSequence,
+            dictWord: String,
+            locale: FlorisLocale = FlorisLocale.ROOT,
+        ): String = when {
             typed.count { it.isLetter() } >= 2 && typed.none { it.isLetter() && !it.isUpperCase() } ->
-                dictWord.uppercase()
+                dictWord.uppercase(locale.base)
             typed.firstOrNull()?.isUpperCase() == true && dictWord.firstOrNull()?.isLowerCase() == true ->
-                dictWord.replaceFirstChar { it.uppercaseChar() }
+                dictWord.replaceFirstChar { it.uppercase(locale.base) }
             else -> dictWord
         }
 
@@ -1616,7 +1623,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         if (word.isEmpty()) return nextWordPredictions(subtype, content, maxCandidateCount)
 
         val wantCapitalized = word.first().isUpperCase()
-        fun cased(dictWord: String): String = casedLike(word, dictWord)
+        fun cased(dictWord: String): String = casedLike(word, dictWord, subtype.primaryLocale)
 
         // Dedup by lowercase key, preserving order: German umlaut/ß restoration first (so it leads the
         // strip), then the user's personal dictionary, then the main dictionary ranked by frequency.

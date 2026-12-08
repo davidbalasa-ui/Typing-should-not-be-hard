@@ -10,6 +10,7 @@
 
 package dev.patrickgold.florisboard.ime.nlp.latin
 
+import dev.patrickgold.florisboard.lib.FlorisLocale
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -49,6 +50,14 @@ class CasedLikeTest {
         assertEquals("Berlin", cased("berln", "Berlin"))
         assertEquals("The", cased("THe", "the"))
         assertEquals("McDonald", cased("Mcdonal", "McDonald"))
+    }
+
+    @Test
+    fun `capitals follow the keyboard language`() {
+        val turkish = FlorisLocale.from("tr")
+        assertEquals("GELİN", LatinLanguageProvider.casedLike("GELN", "gelin", turkish))
+        assertEquals("İyi", LatinLanguageProvider.casedLike("Iy", "iyi", turkish))
+        assertEquals("GELIN", LatinLanguageProvider.casedLike("GELN", "gelin", FlorisLocale.ENGLISH))
     }
 
     @Test
