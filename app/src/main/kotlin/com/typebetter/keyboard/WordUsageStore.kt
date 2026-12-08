@@ -47,6 +47,13 @@ object WordUsageStore {
     /** One writer of the files at a time: a save and "forget all" must not cross. */
     private val fileLock = Any()
 
+    /**
+     * True when the saved file is known to hold counts: it loaded at start-up, or this run wrote it. Only
+     * then does a save copy it over the `.bak`; an empty or damaged file must not replace the good copy the
+     * counts were just read from. Guarded by [fileLock].
+     */
+    private var primaryGood = false
+
     fun init(context: Context) {
         val app = context.applicationContext ?: context
         appContext = app
@@ -54,11 +61,10 @@ object WordUsageStore {
             val folder = File(app.filesDir, DIR).apply { mkdirs() }
             // Under the files' lock, so a "forget all" during start-up cannot be undone by the file read here.
             synchronized(fileLock) {
-                for (f in listOf(File(folder, FILE), File(folder, "$FILE.bak"))) {
-                    val text = runCatching { f.takeIf { it.exists() }?.readText() }.getOrNull() ?: continue
-                    usage.load(text)
-                    break
-                }
+                // The saved file, or its .bak when the saved file is missing, empty or damaged.
+                val primary = File(folder, FILE)
+                val from = StoreFiles.loadWordUsage(usage, listOf(primary, File(folder, "$FILE.bak")))
+                primaryGood = from == primary
                 loaded = true
             }
             versionCounter.incrementAndGet()
@@ -111,12 +117,14 @@ object WordUsageStore {
                 val folder = File(context.filesDir, DIR).apply { mkdirs() }
                 val file = File(folder, FILE)
                 val temp = File(folder, "$FILE.tmp")
-                temp.writeText(usage.toText())
-                if (file.exists()) file.copyTo(File(folder, "$FILE.bak"), overwrite = true)
+                // On the disk before the rename, so a power cut never leaves the real name on a half-written file.
+                StoreFiles.writeTextSynced(temp, usage.toText())
+                if (primaryGood && file.exists()) file.copyTo(File(folder, "$FILE.bak"), overwrite = true)
                 if (!temp.renameTo(file)) {
                     temp.copyTo(file, overwrite = true)
                     temp.delete()
                 }
+                primaryGood = true
             }.onFailure { flogError { "TypeBetter: could not save word usage: $it" } }
         }
     }
@@ -135,6 +143,7 @@ object WordUsageStore {
                     val folder = File(context.filesDir, DIR)
                     File(folder, FILE).delete()
                     File(folder, "$FILE.bak").delete()
+                    primaryGood = false
                 }
             }
         }

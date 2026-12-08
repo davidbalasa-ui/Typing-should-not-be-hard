@@ -194,7 +194,8 @@ object PersonalWords {
     }
 
     /**
-     * Writes the current rules atomically: new file beside the old, old kept as `.bak`, then a rename.
+     * Writes the current rules atomically: new file beside the old (flushed to the disk), old kept as `.bak`,
+     * then a rename.
      * Always the latest state, read inside the lock, so writes landing out of order cannot save an older one.
      */
     private suspend fun persist() = writeLock.withLock {
@@ -209,7 +210,8 @@ object PersonalWords {
             val folder = dir(context)
             val file = File(folder, RULES_FILE)
             val temp = File(folder, "$RULES_FILE.tmp")
-            temp.writeText(PersonalCodec.encodeRules(rules))
+            // On the disk before the rename, so a power cut never leaves the real name on a half-written file.
+            StoreFiles.writeTextSynced(temp, PersonalCodec.encodeRules(rules))
             // The previous version becomes the .bak only if it reads: after a damaged file was kept aside at
             // start-up, copying it would overwrite the good .bak the lists were just loaded from.
             if (file.exists() && runCatching { PersonalCodec.decodeRules(file.readText()) }.getOrNull() != null) {
@@ -252,7 +254,7 @@ object PersonalWords {
             val backup = PersonalBackup.of(_rules.value, words, System.currentTimeMillis()).keepingEarlier(earlier)
             if (backup.words.isEmpty() && backup.fixes.isEmpty() && backup.neverChange.isEmpty() && backup.contextBlocks.isEmpty()) return
             val temp = File(folder, "${target.name}.tmp")
-            temp.writeText(PersonalCodec.encodeBackup(backup))
+            StoreFiles.writeTextSynced(temp, PersonalCodec.encodeBackup(backup))
             if (!temp.renameTo(target)) {
                 temp.copyTo(target, overwrite = true)
                 temp.delete()

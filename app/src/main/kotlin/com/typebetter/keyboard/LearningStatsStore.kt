@@ -98,7 +98,8 @@ object LearningStatsStore {
             runCatching {
                 val folder = File(context.filesDir, DIR).apply { mkdirs() }
                 val temp = File(folder, "$FILE.tmp")
-                temp.writeText(stats.toText())
+                // On the disk before the rename, so a power cut never leaves the real name on a half-written file.
+                StoreFiles.writeTextSynced(temp, stats.toText())
                 val file = File(folder, FILE)
                 if (!temp.renameTo(file)) {
                     temp.copyTo(file, overwrite = true)
