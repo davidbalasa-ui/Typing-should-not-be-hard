@@ -71,6 +71,7 @@ import dev.patrickgold.florisboard.dictate.provider.DictationReadiness
 import dev.patrickgold.florisboard.dictate.provider.LocalModelManager
 import dev.patrickgold.florisboard.dictate.provider.LocalRealtimeSession
 import dev.patrickgold.florisboard.dictate.provider.LocalTranscriptionProvider
+import dev.patrickgold.florisboard.dictate.provider.OnDeviceBudget
 import dev.patrickgold.florisboard.dictate.provider.TranscriptionResult
 import dev.patrickgold.florisboard.dictate.provider.OpenAiCompatibleClient
 import dev.patrickgold.florisboard.dictate.provider.RealtimeApi
@@ -2300,7 +2301,9 @@ object DictateController {
                         .takeIf { it != DictateLanguages.DETECT }
                     if (localEngine && early.modelId == model && early.language == requestLanguage) {
                         val earlyStartedNanos = SystemClock.elapsedRealtimeNanos()
-                        val budget = localTimeoutMillis()
+                        // Grown with the recording like the provider's own (A3-07): the early decoder may
+                        // have fallen behind, and then this wait is most of the decode.
+                        val budget = OnDeviceBudget.millis(localTimeoutMillis(), recordedSeconds * 1000L)
                         earlyResult = try {
                             if (budget > 0L) {
                                 (withTimeoutOrNull(budget) { EarlyAnswer(early.finish()) }
