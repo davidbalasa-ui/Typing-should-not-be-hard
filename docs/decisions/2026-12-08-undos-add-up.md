@@ -81,3 +81,30 @@ correction for good; deleting a learned stop from My words gives its correction 
 places. Answered: an undo before the rules file has loaded can miss the one-time question (as before this
 change); a backup from a future version with unknown values inside a stop's remembered correction would
 be refused whole (not reachable today).
+
+## Stage 2: a kept undo makes a new word yours
+
+A word no dictionary knows used to be corrected again after its first undo: the undo counted two
+sightings and a word needs three to be left alone (`WordLearningGate`). Going on with the word still
+standing now adds the third (`KEPT_UNDO_WEIGHT`): the word goes onto My words and is not corrected again,
+anywhere. This holds after Backspace and after the ↶ chip alike, and only at the next key that writes
+with the word still right before the cursor. So taking a wrong correction of a real typo back and then
+fixing the typo by hand still counts two, and so does an undo that turns into deleting the word.
+
+Not for a restored accent or apostrophe (`czesc` → cześć, `didnt` → didn't): those keep their own bar of
+two undos. Words the dictionary knows are not counted there at all.
+
+Typing: yes. Swipe: a glided word is only ever a dictionary or My word, so there is nothing to learn; a
+glide that follows the undo does confirm it, without disturbing the glide's own alternatives on the strip.
+Dictation: a heard word put back with the chip was never typed, so it stays at the two sightings it had
+before this change.
+
+Blind review (Fable, code-review high) on 97a096c: a merge had left conflict markers in
+KeyboardManager.kt (fixed); the chip promoted at once, so a typo could cement itself (now waits for the
+next key like Backspace); restorations lost their two-undo bar (kept); a glide after the undo lost its
+alternatives (strip left alone); a dictated word was promoted from the chip (no longer). Answered: a
+language switch between the undo and the next key counts the last sighting under the new language (a
+miss); a Backspace undo followed by a dictation is not confirmed (a miss).
+
+Second review on 284e46b: one finding, `isRestoration` missed ł, œ and æ (now uses the engine's own fold,
+`DictFold.foldAccents`). No other finding.

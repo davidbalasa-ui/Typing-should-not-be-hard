@@ -190,6 +190,14 @@ class WordLearningGateTest {
     }
 
     @Test
+    fun `a correction taken back and the word kept makes it the user's word at once`() {
+        // TypeBetter: a new name is corrected once at most. The undo alone stays short of that, because a
+        // Backspace may only be the start of deleting the word.
+        val kept = WordLearningGate.REJECTION_WEIGHT + WordLearningGate.KEPT_UNDO_WEIGHT
+        assertEquals(Stage.PROMOTED, WordLearningGate.stageOf(kept.toDouble()))
+    }
+
+    @Test
     fun `a score halves over one half-life and keeps falling`() {
         val now = 1_000_000L
         val fresh = WordLearningGate.decayedScore(4, now, now)

@@ -777,6 +777,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val wordOpen: Boolean,
         /** What the undo wrote (the word and what stood behind it): the text must still end in it to count as kept. */
         val tail: String,
+        /** The ↶ chip took it back, which counted as a kept undo at once: only the word's own sighting is open. */
+        val counted: Boolean = false,
     )
 
     private var undoneAwaitingKeep: UndoneCorrection? = null
@@ -787,9 +789,11 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * add up ([PersonalWords.onUndoKept]). Only while the cursor still stands right behind the restored word
      * (read from the editor: a tap elsewhere, a selection or an edit inside the word is not keeping it).
      * [changesOpenWord] is whether what comes next would change a word that has nothing behind it yet (a
-     * letter, an apostrophe, a pick from the strip) instead of ending it.
+     * letter, an apostrophe, a pick from the strip) instead of ending it. After a tap on the ↶ chip
+     * ([UndoneCorrection.counted]) only the word itself is still owed its last sighting. [refreshStrip] off
+     * leaves the strip as it is (a glide has just put its other readings there).
      */
-    private fun confirmUndoKept(changesOpenWord: Boolean) {
+    private fun confirmUndoKept(changesOpenWord: Boolean, refreshStrip: Boolean = true) {
         val undone = undoneAwaitingKeep ?: return
         undoneAwaitingKeep = null
         if (undone.wordOpen && changesOpenWord) return
@@ -798,7 +802,20 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         if (editorInstance.activeContent.selection.isSelectionMode) return
         val got = editorInstance.textBeforeCursorFromEditor(undone.tail.length) ?: return
         if (got != undone.tail) return
-        PersonalWords.onUndoKept(undone.typed, undone.corrected, undone.wordBefore)
+        if (!undone.counted) PersonalWords.onUndoKept(undone.typed, undone.corrected, undone.wordBefore)
+        // A word no dictionary knows, taken back and kept, is the user's word from now on: with the two
+        // sightings the undo itself counted, this one promotes it (WordLearningGate.KEPT_UNDO_WEIGHT). A word
+        // the dictionary knows is not counted there at all. A restored accent or apostrophe keeps its own bar
+        // of two undos (LatinLanguageProvider.isUsersOwnSpelling).
+        if (CorrectionUndo.isRestoration(undone.typed, undone.corrected)) return
+        nlpManager.learnFinishedWord(
+            word = undone.typed,
+            origin = WordOrigin.TYPED,
+            tapPoints = null,
+            weight = WordLearningGate.KEPT_UNDO_WEIGHT,
+            trustedByUser = true,
+            refreshStrip = refreshStrip,
+        )
     }
 
     private fun chipFor(correction: AutoCorrection): StripOffer.Undo? {
@@ -1373,7 +1390,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     fun commitGesture(word: String, alternatives: List<String> = emptyList()) {
         // Same as above: a glide never passes through onInputKeyUp (issues #283, #295).
         // A glide after a Backspace undo starts the next word: the undone word was kept.
-        confirmUndoKept(changesOpenWord = false)
+        confirmUndoKept(changesOpenWord = false, refreshStrip = false)
         pendingExpansion = null
         pendingAutoCorrection = null
         PersonalWords.dropUndoChip()
@@ -1866,6 +1883,14 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                     restored, corrected, spot, remember = prefs.wordLearningIsOn,
                     atWord = if (boundary.isEmpty()) CorrectionUndo.wordAtEnd(correction.replaced) else "",
                 )
+                // The chip can be tapped only to get the letters back and fix them by hand: the word becomes the
+                // user's own once they go on with it, like after Backspace. Not for a dictation fix (never typed).
+                if (!correction.chipOnly) {
+                    undoneAwaitingKeep = UndoneCorrection(
+                        restored, corrected, spot, wordOpen = boundary.isEmpty(), tail = correction.replaced + boundary,
+                        counted = true,
+                    )
+                }
             } else {
                 PersonalWords.onCorrectionUndone(restored, corrected, remember = prefs.wordLearningIsOn)
                 // Whether the word is kept shows at the next key. Same corrections as the ↶ chip (chipFor).

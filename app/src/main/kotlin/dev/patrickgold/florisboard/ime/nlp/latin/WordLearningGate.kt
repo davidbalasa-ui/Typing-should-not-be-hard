@@ -71,6 +71,15 @@ internal object WordLearningGate {
     /** A word restored by taking back an auto-correction counts double. See [shouldLearn]. */
     const val REJECTION_WEIGHT = 2
 
+    /**
+     * TypeBetter: what a *kept* undo adds on top of [REJECTION_WEIGHT]: the correction was taken back and the
+     * user then went on with the word still standing (after the ↶ chip or Backspace, at the next key that
+     * writes). Together they reach [SIGHTINGS_FOR_PROMOTION], so a new name is corrected once at most: taken
+     * back and kept, it is the user's word. The undo alone stays at two: it may be the start of deleting the
+     * word, or of fixing a typo by hand that the keyboard corrected to the wrong word.
+     */
+    const val KEPT_UNDO_WEIGHT = 1
+
     /** How far up the ladder a word has climbed. */
     enum class Stage {
         /** Counted, and nothing more. Invisible to the user and to every other part of the engine. */

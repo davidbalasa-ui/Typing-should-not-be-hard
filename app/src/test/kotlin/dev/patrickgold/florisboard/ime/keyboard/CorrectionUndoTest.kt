@@ -150,4 +150,16 @@ class UndoChipWordAtEndTest {
         assertEquals("", CorrectionUndo.wordAtEnd("the "))
         assertEquals("", CorrectionUndo.wordAtEnd(""))
     }
+
+    @Test
+    fun `a restored accent or apostrophe is told apart from a changed word`() {
+        assertTrue(CorrectionUndo.isRestoration("czesc", "cześć"))
+        assertTrue(CorrectionUndo.isRestoration("didnt", "didn't"))
+        assertTrue(CorrectionUndo.isRestoration("Uber", "über"))
+        assertTrue(CorrectionUndo.isRestoration("wlasnie", "właśnie"))
+        assertTrue(CorrectionUndo.isRestoration("coeur", "cœur"))
+        assertFalse(CorrectionUndo.isRestoration("Kasmyra", "Kashmir"))
+        assertFalse(CorrectionUndo.isRestoration("cam", "can"))
+        assertFalse(CorrectionUndo.isRestoration("same", "same"))
+    }
 }
