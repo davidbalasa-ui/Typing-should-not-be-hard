@@ -1317,7 +1317,16 @@ object DictateController {
      * the audio and returns the Smartbar to idle. Shared dismiss (✗) for both resend chips.
      */
     fun dismissRetainedAudio() {
+        // An interrupted offer with nothing behind it in memory (set aside, then shown again before it was
+        // picked up): the ✗ is still a no to the recording in the slot, so that goes too, marker and all,
+        // rather than coming back with the next keyboard open.
+        val orphanedOffer = _state.value is UiState.Interrupted && retained == null
         discardRetainedAudio()
+        if (orphanedOffer) {
+            (interruptedWaiting ?: interruptedSlotFile)?.takeIf { it.exists() }?.delete()
+            interruptedWaiting = null
+            scope.launch { clearInterruptedAudioPref() }
+        }
         if (_state.value is UiState.Error || _state.value is UiState.Interrupted) {
             _state.value = UiState.Idle
         }
@@ -1349,6 +1358,18 @@ object DictateController {
      */
     @Volatile
     private var recognitionFieldSensitive = false
+
+    /**
+     * Whether the recording now running was started in a password or incognito field (audit A3-08). Asked
+     * when the recording starts, because the place that needs it is the keyboard going away
+     * ([stashRecording]), by which time the field may already be gone. Such a recording is never kept on
+     * disk (#383).
+     */
+    @Volatile
+    private var recordingFieldSensitive = false
+
+    /** The floating button's question to the accessibility service behind [recordingFieldSensitive]. */
+    private var recordingFieldProbe: Job? = null
 
     /** Stops the recognition recording and transcribes it; the result flows to the recognition callback. */
     fun stopRecognition(context: Context) {
@@ -1610,11 +1631,26 @@ object DictateController {
         // Measured from here to the recorder running and to its first frame (#447): whatever is said
         // before that frame is not in the recording at all.
         val startRequestedAt = SystemClock.elapsedRealtime()
-        // Starting a fresh recording supersedes any kept audio (a failed retry or an interrupted
-        // recording the user chose not to send), so drop it instead of leaving a stale offer behind.
+        // Where this recording is being made (A3-08), for [stashRecording]. The floating button has to ask
+        // another process, which must not hold up the microphone, so its answer arrives a moment later.
+        recordingFieldProbe?.cancel()
+        recordingFieldProbe = null
+        recordingFieldSensitive = isSensitiveFieldWithoutAsking(appContext)
+        if (outputTarget == OutputTarget.OVERLAY) {
+            recordingFieldProbe = scope.launch {
+                if (isSensitiveDictationField(appContext)) recordingFieldSensitive = true
+            }
+        }
+        // Starting a fresh recording supersedes a failed retry's kept audio, so that is dropped instead
+        // of leaving a stale offer behind. An interrupted recording is not: it was never sent and has no
+        // history row, so this would be the only copy going, on a tap that says nothing about it (audit
+        // A3-01). It stays on disk and its offer comes back with the next keyboard open.
         // A continuation keeps its carry-over (seeded above), so only drop it for a normal start.
         if (seedAccumulatedMs == 0L) {
-            discardRetainedAudio()
+            when (RetainedAudioPolicy.onFreshRecording(retained?.reason)) {
+                RetainedAudioPolicy.FreshStart.SET_ASIDE -> setInterruptedOfferAside()
+                RetainedAudioPolicy.FreshStart.DISCARD -> discardRetainedAudio()
+            }
             discardCarryOver()
         }
         // A server that has to be woken (#189) gets the length of this dictation to do it in: the
@@ -1712,9 +1748,21 @@ object DictateController {
                 // Cancelled by [cancelRecording] rather than failed: the user ended the start, and that is
                 // not a failure to report back to them.
                 if (!isActive) return@launch
+                // The permission advice only when the permission is what is missing (audit A3-12). A full
+                // disk or a microphone another app holds used to get it too, and sent the user to a
+                // setting that was already right.
+                val micPermissionMissing = androidx.core.content.ContextCompat.checkSelfPermission(
+                    appContext, android.Manifest.permission.RECORD_AUDIO,
+                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
                 _state.value = UiState.Error(
-                    // Most common cause is the missing RECORD_AUDIO permission (granted in onboarding).
-                    appContext.getString(R.string.dictate__error_recording_failed, t.message ?: ""),
+                    appContext.getString(
+                        if (micPermissionMissing) {
+                            R.string.dictate__error_recording_failed
+                        } else {
+                            R.string.dictate__error_recording_not_started
+                        },
+                        t.message ?: "",
+                    ),
                 )
             }
         }
@@ -2004,6 +2052,7 @@ object DictateController {
         if (!part.file.exists() || part.file.length() == 0L) return
         val slot = interruptedAudioFile(context)
         if (!slot.exists() && runCatching { part.file.renameTo(slot) }.getOrDefault(false)) {
+            interruptedWaiting = slot
             scope.launch {
                 prefs.dictate.interruptedAudioSeconds.set(part.seconds)
                 prefs.dictate.interruptedAudioLive.set(false)
@@ -2505,6 +2554,35 @@ object DictateController {
                     )
                     return@launch // audio is dropped by the finally block
                 }
+                // The model heard the recording and answered with nothing (audit A3-03): a quiet voice,
+                // noise, a clipped word. This used to run on as a finished dictation: nothing typed, the
+                // green check, the recording deleted and its history row taken back out. Now it says so,
+                // and the recording stays where a failed one stays: on the resend chip, and in the row
+                // written when the audio went out (#358), which is left as it is. Neutral like "no speech
+                // detected", since nothing broke. Not when part of a realtime preview was already taken
+                // over (#421): that dictation has text, and goes on as before.
+                if (result.text.isBlank() && handedOver.isBlank()) {
+                    outcome = "emptyTranscript"
+                    _pendingPrompts.value = emptyList()
+                    // Not kept when sending it again cannot help or must not happen: this was already a
+                    // resend of the kept clip, which came back empty twice now; a password or incognito
+                    // field (#383), whose audio is never left on disk; or the floating button, where a
+                    // tap on a resend error does nothing but resend, so the same blank clip would be all
+                    // the button could ever send again.
+                    val resentClip = retained?.file == audioFile
+                    if (resentClip || sensitiveField) dropRetainedCopyOf(audioFile)
+                    keepAudio = !resentClip && !sensitiveField && outputTarget != OutputTarget.OVERLAY &&
+                        retainFailedAudio(
+                            audioFile, live, recordedSeconds,
+                            historyId = pendingHistoryId ?: replayHistoryId,
+                        )
+                    _state.value = UiState.Error(
+                        message = appContext.getString(R.string.dictate__nothing_recognised),
+                        action = if (keepAudio) ErrorAction.RESEND else ErrorAction.NONE,
+                        neutral = true,
+                    )
+                    return@launch
+                }
                 // Shared finalize: rewording/formatting + mappings + commit + stats. Reused by the
                 // realtime path (issue #128), which supplies its own already-streamed transcript.
                 val configured = HistoryEngine(account.providerId, historyProviderName, model)
@@ -2584,7 +2662,10 @@ object DictateController {
                 }
                 // Exportable failures (too large / bad format) keep the audio regardless of the resend
                 // pref, so it can be saved instead of lost (issue #144).
-                keepAudio = retainFailedAudio(
+                // Never for a password or incognito field (#383): its audio is not left on disk, where a
+                // resend from an ordinary field later would write it to History.
+                if (sensitiveField) dropRetainedCopyOf(audioFile)
+                keepAudio = !sensitiveField && retainFailedAudio(
                     audioFile, live, recordedSeconds,
                     historyId = pendingHistoryId ?: replayHistoryId,
                     force = e.kind in EXPORTABLE_ERROR_KINDS,
@@ -2602,7 +2683,8 @@ object DictateController {
                 if (replayHistoryId == null && pendingHistoryId == null) {
                     pendingHistoryId = recordFailedHistory(appContext, audioFile, account.providerId, historyProviderName, model, historyLanguage, recordedSeconds, historySource, sensitiveField)
                 }
-                keepAudio = retainFailedAudio(
+                if (sensitiveField) dropRetainedCopyOf(audioFile)
+                keepAudio = !sensitiveField && retainFailedAudio(
                     audioFile, live, recordedSeconds,
                     historyId = pendingHistoryId ?: replayHistoryId,
                 )
@@ -2624,7 +2706,12 @@ object DictateController {
                 }
                 // A recording the resend chip holds is the chip's: a stop handed it over (#437), or this
                 // was a resend of it and it stays offered until a resend succeeds or the user drops it.
-                if (!keepAudio && retained?.file != audioFile) audioFile.delete()
+                // Nor is an interrupted recording waiting in its slot (A3-01): set aside by a fresh recording
+                // while this request was still unwinding, or a newer one stashed into the slot meanwhile.
+                // Neither is held by the chip, and both outlive this request.
+                if (!keepAudio && retained?.file != audioFile && !isWaitingInterruptedSlot(appContext, audioFile)) {
+                    audioFile.delete()
+                }
                 // Drop the derived upload copies — trimmed (#232) and/or sped up (#272); the original
                 // audioFile is the one history keeps.
                 if (uploadFile !== audioFile) runCatching { uploadFile.delete() }
@@ -2651,7 +2738,9 @@ object DictateController {
                 settleQueuedSecondPart(
                     appContext,
                     owner = coroutineContext[Job],
-                    firstSucceeded = outcome == "success" || outcome == "noSpeech" || outcome == "promptEcho",
+                    // A blank first part (A3-03) is no failure of the dictation: the second still goes.
+                    firstSucceeded = outcome == "success" || outcome == "noSpeech" || outcome == "promptEcho" ||
+                        outcome == "emptyTranscript",
                     recordFailed = recordSecondPartFailed,
                 )
             }
@@ -3987,11 +4076,51 @@ object DictateController {
         return true
     }
 
-    /** Deletes the kept audio (if any), forgets it, and clears the persisted interrupted-audio marker. */
+    /**
+     * Deletes the kept audio (if any) and forgets it. The persisted interrupted-audio marker is cleared
+     * with it when the audio dropped was the interrupted recording.
+     *
+     * Only then, because the marker can stand for a recording that is not the one held here: an offer set
+     * aside by a fresh recording ([setInterruptedOfferAside]), which is still waiting in its slot while a
+     * failed retry of the new dictation comes and goes (audit A3-01). A marker left without a file is
+     * cleared by [maybeOfferInterruptedRecording].
+     */
     fun discardRetainedAudio() {
-        retained?.file?.takeIf { it.exists() }?.delete()
+        val dropped = retained
+        dropped?.file?.takeIf { it.exists() }?.delete()
         retained = null
-        scope.launch { clearInterruptedAudioPref() }
+        if (RetainedAudioPolicy.clearsInterruptedMarker(dropped?.reason)) {
+            if (dropped?.file == interruptedWaiting) interruptedWaiting = null
+            scope.launch { clearInterruptedAudioPref() }
+        }
+    }
+
+    /**
+     * Takes the interrupted-recording offer off the bar without giving the recording up (audit A3-01):
+     * the user started a fresh recording while it was offered. The file stays in its slot and the
+     * persisted marker stays set, so the next keyboard open offers it again
+     * ([maybeOfferInterruptedRecording]), and a new interruption before then is added onto its end
+     * rather than written over it ([stashRecording]).
+     */
+    private fun setInterruptedOfferAside() {
+        val r = retained ?: return
+        // The offer is off the bar either way. Left showing, it would offer a recording nothing holds any
+        // more, for as long as this start never reaches Recording (a slide-cancel, the keyboard hidden).
+        if (_state.value is UiState.Interrupted) _state.value = UiState.Idle
+        if (!r.file.exists() || r.file.length() == 0L) {
+            discardRetainedAudio()
+            return
+        }
+        retained = null
+        // Still on disk and still this recording's, though nothing holds it in memory now: a request on
+        // the same file that is still unwinding must not delete it ([isWaitingInterruptedSlot]).
+        interruptedWaiting = r.file
+        // Set again rather than trusted: a resend that was stopped has already cleared the marker.
+        scope.launch {
+            prefs.dictate.interruptedAudioSeconds.set(r.seconds)
+            prefs.dictate.interruptedAudioLive.set(r.wasLive)
+            prefs.dictate.interruptedAudioPending.set(true)
+        }
     }
 
     /**
@@ -4128,7 +4257,35 @@ object DictateController {
 
     /** Stable on-disk location for an interrupted recording: in filesDir so it survives the cache wipe. */
     private fun interruptedAudioFile(context: Context): File =
-        File(context.applicationContext.filesDir, "dictate_interrupted.wav")
+        File(context.applicationContext.filesDir, "dictate_interrupted.wav").also { interruptedSlotFile = it }
+
+    /** The last [interruptedAudioFile] handed out, for a caller with no context at hand (the chip's ✗). */
+    private var interruptedSlotFile: File? = null
+
+    /**
+     * The interrupted recording that is waiting in its slot without the chip holding it (A3-01): set aside
+     * by a fresh recording, or stashed / parked there and not yet offered. Null while the chip holds it
+     * ([retained]) or nothing waits.
+     */
+    private var interruptedWaiting: File? = null
+
+    /**
+     * Whether [file] is the interrupted recording waiting in its slot, which a request ending on the same
+     * file must leave alone: the in-memory note, or the persisted marker for the slot itself.
+     */
+    private fun isWaitingInterruptedSlot(context: Context, file: File): Boolean =
+        file == interruptedWaiting ||
+            (file == interruptedAudioFile(context) && prefs.dictate.interruptedAudioPending.get())
+
+    /**
+     * Lets go of the kept copy of [file], if the chip holds it, deleting it (and the interrupted marker when
+     * it was the interrupted recording). For a request whose audio must not stay offered: a sensitive
+     * field's (#383), or a resend that came back empty (A3-03). A file nothing holds is the request's own
+     * finally block's to delete.
+     */
+    private fun dropRetainedCopyOf(file: File) {
+        if (retained?.file == file) discardRetainedAudio()
+    }
 
     /**
      * Called when the keyboard window is hidden or the IME service is torn down (see
@@ -4238,7 +4395,23 @@ object DictateController {
         unregisterScreenOffReceiver()
         val seconds = recordedSecondsOf(current)
         val wasLive = livePromptArmed
-        val audioFile = activeRecorder.stop()
+        // A password or incognito field keeps nothing (#383), and that includes this file (audit A3-08):
+        // it used to be stashed like any other, sat in app storage until the next keyboard open, was
+        // offered there in whatever app that was, and went into History if sent from an ordinary field.
+        // Asked of the field the recording started in as well as the one open now, which may already be
+        // gone. Deleted rather than stashed; a segment carried over from an earlier, ordinary recording is
+        // not this field's, and is kept below as if the new one had not been usable.
+        // The floating button's answer arrives later (see [startRecording]); still waiting for it means not
+        // knowing, and not knowing is treated as sensitive: deleted rather than kept.
+        val sensitive = recordingFieldSensitive || recordingFieldProbe?.isActive == true ||
+            isSensitiveFieldWithoutAsking(context.applicationContext)
+        val stopped = activeRecorder.stop()
+        val audioFile = if (sensitive) {
+            stopped?.takeIf { it.exists() }?.delete()
+            null
+        } else {
+            stopped
+        }
         cleanupAudioRouting()
         livePromptArmed = false
         _pendingPrompts.value = emptyList()
@@ -4251,13 +4424,33 @@ object DictateController {
         if (prefs.dictate.instantRecording.get()) {
             audioFile?.takeIf { it.exists() }?.delete()
             discardCarryOver()
-            scope.launch { clearInterruptedAudioPref() }
+            // The marker goes only when nothing is waiting behind it: an interrupted recording from before
+            // instant recording was switched on keeps its marker, or its file would be left with no way
+            // back to it (A3-01).
+            val waiting = interruptedAudioFile(context)
+            if (!waiting.exists() || waiting.length() == 0L) scope.launch { clearInterruptedAudioPref() }
             return
         }
 
-        val carry = carryOverAudio
-        carryOverAudio = null
         val dest = interruptedAudioFile(context)
+        // An interrupted recording that is still waiting in the slot: its offer was set aside when this
+        // recording started ([setInterruptedOfferAside], A3-01), or the keyboard has not shown it yet.
+        // The slot holds one recording, and moving the new one in used to write over it. It is treated
+        // like a carried-over segment instead: the new recording is added onto its end and the two are
+        // offered together.
+        val waitingSeconds = if (carryOverAudio == null && prefs.dictate.interruptedAudioPending.get() &&
+            dest.exists() && dest.length() > 0L
+        ) {
+            prefs.dictate.interruptedAudioSeconds.get().coerceAtLeast(0L)
+        } else {
+            null
+        }
+        val carry = carryOverAudio ?: dest.takeIf { waitingSeconds != null }
+        carryOverAudio = null
+        // Length of the earlier segment alone, and of both together. A continuation's timer was seeded
+        // with its carry-over, so [seconds] already is the total there.
+        val carrySeconds = waitingSeconds ?: carryOverSeconds
+        val totalSeconds = if (waitingSeconds != null) waitingSeconds + seconds else seconds
         val newValid = audioFile != null && audioFile.exists() && audioFile.length() > 0L
         // Resolve the audio to keep (and its length). dest == carry for a continuation, so when both
         // segments are present they are merged into a cache temp first and then moved onto dest.
@@ -4275,7 +4468,7 @@ object DictateController {
                             merged.delete()
                         }
                     }
-                    if (dest.exists() && dest.length() > 0L) seconds else null
+                    if (dest.exists() && dest.length() > 0L) totalSeconds else null
                 } else {
                     merged.delete()
                     // Merge failed, usually for lack of room (#39). The carry-over is already at dest, so add the
@@ -4285,13 +4478,13 @@ object DictateController {
                     audioFile.delete()
                     when {
                         !carry.exists() || carry.length() == 0L -> null
-                        appended -> seconds
-                        else -> carryOverSeconds
+                        appended -> totalSeconds
+                        else -> carrySeconds
                     }
                 }
             }
             // Continuation, but the new segment is unusable: keep the carried-over segment alone.
-            carry != null -> if (carry.exists() && carry.length() > 0L) carryOverSeconds else null
+            carry != null -> if (carry.exists() && carry.length() > 0L) carrySeconds else null
             // Plain recording interrupted: move the finalized segment out of the cache into filesDir.
             newValid -> {
                 runCatching {
@@ -4313,9 +4506,18 @@ object DictateController {
             return
         }
         // Persist the marker + metadata so the offer can be restored even after a process death.
+        // A waiting recording that had nothing usable added to it keeps the mode it was made in.
+        // Merged with a new one, it is live only if both were: a plain dictation must not be resent as a
+        // spoken instruction.
+        val keptLive = if (waitingSeconds != null) {
+            prefs.dictate.interruptedAudioLive.get() && (wasLive || !newValid)
+        } else {
+            wasLive
+        }
+        interruptedWaiting = dest
         scope.launch {
             prefs.dictate.interruptedAudioSeconds.set(keptSeconds)
-            prefs.dictate.interruptedAudioLive.set(wasLive)
+            prefs.dictate.interruptedAudioLive.set(keptLive)
             prefs.dictate.interruptedAudioPending.set(true)
         }
     }
@@ -4335,6 +4537,8 @@ object DictateController {
         }
         val seconds = prefs.dictate.interruptedAudioSeconds.get()
         retained = RetainedAudio(file, RetainReason.INTERRUPTED, prefs.dictate.interruptedAudioLive.get(), seconds)
+        // Held by the chip again, which protects it from here on.
+        interruptedWaiting = null
         _state.value = UiState.Interrupted(seconds)
         return true
     }
@@ -4551,14 +4755,28 @@ object DictateController {
      * Android's speech recognition says nothing about what the words are for, so that request is logged.
      */
     private suspend fun isSensitiveDictationField(context: Context): Boolean = when (outputTarget) {
-        OutputTarget.IME -> runCatching {
-            val state = context.keyboardManager().value.activeState
-            state.isIncognitoMode || state.keyVariation == KeyVariation.PASSWORD
-        }.getOrDefault(false)
+        OutputTarget.IME -> isSensitiveKeyboardField(context)
         // Off the main thread like every other accessibility round trip (see [writeToSink]).
         OutputTarget.OVERLAY -> withContext(Dispatchers.IO) {
             runCatching { DictateAccessibilityService.focusedFieldIsPassword() }.getOrDefault(false)
         }
+        OutputTarget.RECOGNITION_SERVICE -> recognitionFieldSensitive
+    }
+
+    /** The keyboard's own answer to [isSensitiveDictationField]: a password field, or incognito mode. */
+    private fun isSensitiveKeyboardField(context: Context): Boolean = runCatching {
+        val state = context.keyboardManager().value.activeState
+        state.isIncognitoMode || state.keyVariation == KeyVariation.PASSWORD
+    }.getOrDefault(false)
+
+    /**
+     * [isSensitiveDictationField] as far as it can be answered without waiting, for the places that cannot
+     * suspend (a recording starting, the keyboard window going away). The floating button's answer is a
+     * round trip to the accessibility service, so it is false here and asked separately.
+     */
+    private fun isSensitiveFieldWithoutAsking(context: Context): Boolean = when (outputTarget) {
+        OutputTarget.IME -> isSensitiveKeyboardField(context)
+        OutputTarget.OVERLAY -> false
         OutputTarget.RECOGNITION_SERVICE -> recognitionFieldSensitive
     }
 
