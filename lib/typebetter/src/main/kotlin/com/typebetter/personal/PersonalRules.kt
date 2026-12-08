@@ -188,6 +188,44 @@ data class PersonalRules(
         copy(neverChange = neverChange.filterNot { it.key == pairKey(typed, blocked) })
 
     /**
+     * My word [old] is now spelled [new] (a rename in My words): everything that pointed at the old spelling
+     * follows it. Corrections that meant the old word now mean the new one, and Never change and "left as
+     * typed" entries naming it name the new one. An entry the rename empties of meaning is dropped: a
+     * correction whose typo is now exactly the word, or one a Never change entry forbids, and a block of a
+     * word into itself. Returns this very object when nothing pointed at [old].
+     */
+    fun withWordRenamed(old: String, new: String): PersonalRules {
+        val oldKey = keyOf(old)
+        val word = new.trim()
+        if (oldKey.isEmpty() || word.isEmpty()) return this
+        fun names(typed: String, blocked: String) = keyOf(typed) == oldKey || keyOf(blocked) == oldKey
+        val touched = fixes.any { keyOf(it.meant) == oldKey } ||
+            neverChange.any { names(it.typed, it.blocked) } ||
+            contextBlocks.any { names(it.typed, it.blocked) }
+        if (!touched) return this
+        fun moved(text: String) = if (keyOf(text) == oldKey) word else text
+        // Only entries that named the old spelling are rewritten or dropped; every other one stays as it is.
+        val blocksMoved = neverChange.mapNotNull { entry ->
+            if (!names(entry.typed, entry.blocked)) return@mapNotNull entry
+            entry.copy(typed = moved(entry.typed), blocked = moved(entry.blocked))
+                .takeIf { keyOf(it.typed) != keyOf(it.blocked) }
+        }.asReversed().distinctBy { it.key }.asReversed()
+        val blockedPairs = blocksMoved.mapTo(HashSet()) { it.key }
+        val fixesMoved = fixes.mapNotNull { fix ->
+            if (keyOf(fix.meant) != oldKey) return@mapNotNull fix
+            fix.copy(meant = word)
+                .takeIf { isUsableFix(it.typed, it.meant) && pairKey(it.typed, it.meant) !in blockedPairs }
+        }
+        val spotsMoved = contextBlocks.mapNotNull { spot ->
+            if (!names(spot.typed, spot.blocked)) return@mapNotNull spot
+            spot.copy(typed = moved(spot.typed), blocked = moved(spot.blocked))
+                .takeIf { keyOf(it.typed) != keyOf(it.blocked) }
+        }.asReversed().distinctBy { it.key + SPOT_SEPARATOR + it.after }.asReversed()
+        if (fixesMoved == fixes && blocksMoved == neverChange && spotsMoved == contextBlocks) return this
+        return copy(fixes = fixesMoved, neverChange = blocksMoved, contextBlocks = spotsMoved)
+    }
+
+    /**
      * Notes that an automatic correction from [typed] to [corrected] was undone.
      *
      * Returns the new rules and whether to ask "Stop changing [typed] to [corrected]?" now: on the second

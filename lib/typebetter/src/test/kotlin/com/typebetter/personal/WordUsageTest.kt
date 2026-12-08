@@ -74,4 +74,16 @@ class WordUsageTest {
         for (i in 0 until WordUsage.MAX_WORDS + WordUsage.MAX_WORDS / 10 + 1) u.note("en", "w$i")
         assertEquals(5.0, u.scoreOf("en", "keep"), 1e-9)
     }
+
+    @Test
+    fun loadSaysHowManyLinesItTook() {
+        val saved = usage().apply { repeat(4) { note("en", "got") }; note("en", "the") }.toText()
+        assertEquals(2, usage().load(saved))
+        assertEquals(0, usage().load(""), "an empty file holds nothing: the caller tries its backup copy")
+        assertEquals(0, usage().load("\u0000\u0000\u0000\nnot a usage file\n"))
+        // A damaged line among good ones is skipped, the good ones still count.
+        val u = usage()
+        assertEquals(2, u.load("garbage\n$saved"))
+        assertEquals(4.0, u.scoreOf("en", "got"), 1e-9)
+    }
 }

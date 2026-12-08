@@ -11,8 +11,22 @@
   came over from FlorisBoard, and the prompt store was added after them. It keeps a rollback journal,
   not a write-ahead log, so the database file alone is complete after every save.
 
+  The user dictionary (My words) is opened with a rollback journal too (DictionaryManager), for the same
+  reason: these rules copy the database file alone, and with a write-ahead log the newest words would
+  be in a "-wal" file that is not copied.
+
+  The "typebetter" folder holds My corrections, Never change, their weekly copies, and the counts of
+  the user's everyday words and learning (word-usage.tsv, learning-stats.tsv).
+
+  Left out on purpose: the learned-words database (dictate_learned_words). It is written while typing
+  and keeps a write-ahead log, so its file alone could be copied stale. The app's own Backup
+  (Settings, Backup) carries the learned words; words learned often enough are in the user dictionary
+  and travel with it.
+
   The cloud backup only runs when it is end-to-end encrypted with the screen lock, which is what the
   privacy policy says of it.
+
+  backup_rules.xml (Android 8 to 11) lists the same files. Keep the two in step.
 -->
 <data-extraction-rules>
     <cloud-backup disableIfNoEncryptionCapabilities="true">
