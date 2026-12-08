@@ -1324,7 +1324,10 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // A glide never passes through onInputKeyDown, so the emoji/GIF search interception there never
         // sees it — swiping a word while searching used to drop it into the app's text field instead of
         // the search box. Route it to the query the same way a typed character goes.
-        if (appendToActiveSearch(glided)) return
+        if (appendToActiveSearch(glided)) {
+            nlpManager.releaseHeldSuggest() // the search box keeps the strip its own way; no commit uses the hold up
+            return
+        }
         // TypeBetter: a glided word gets the user's own automatic fix too ("Naya" → "Niah"), exactly as a
         // typed one does on Space; a glide never passes through the strip that applies it there. Only where
         // a typed word would get it: not in a correction box or a password field, and not with word
