@@ -56,6 +56,8 @@ import dev.patrickgold.florisboard.ime.theme.FlorisImeUi
 import dev.patrickgold.florisboard.keyboardManager
 import dev.patrickgold.jetpref.datastore.model.collectAsState as collectPrefAsState
 import kotlinx.coroutines.launch
+import org.florisboard.lib.android.AndroidKeyguardManager
+import org.florisboard.lib.android.systemService
 import org.florisboard.lib.compose.stringRes
 import org.florisboard.lib.snygg.ui.SnyggColumn
 import org.florisboard.lib.snygg.ui.SnyggRow
@@ -85,12 +87,16 @@ fun GifSearchPanel(
     val query = keyboardManager.gifSearchQuery.collectAsState().value ?: return
     val history by prefs.gif.history.collectPrefAsState()
     var confirmDeleteTerm by remember { mutableStateOf<String?>(null) }
+    // Earlier search terms are history, and history is not shown on a locked device (as in the emoji
+    // and clipboard panels).
+    val androidKeyguardManager = remember { context.systemService(AndroidKeyguardManager::class) }
+    val deviceLocked = androidKeyguardManager.let { it.isDeviceLocked || it.isKeyguardLocked }
 
     SnyggColumn(
         elementName = FlorisImeUi.MediaBottomRow.elementName,
         modifier = modifier.fillMaxWidth(),
     ) {
-        if (history.recentSearches.isNotEmpty()) {
+        if (!deviceLocked && history.recentSearches.isNotEmpty()) {
             SnyggRow(
                 elementName = FlorisImeUi.MediaBottomRow.elementName,
                 modifier = Modifier

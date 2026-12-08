@@ -19,6 +19,7 @@ import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.dictate.media.MediaCache
 import dev.patrickgold.florisboard.dictate.media.MediaFormat
 import dev.patrickgold.florisboard.dictate.media.MediaLog
+import dev.patrickgold.florisboard.dictate.media.MediaStaging
 import dev.patrickgold.florisboard.dictate.media.WebPTranscoder
 import dev.patrickgold.florisboard.editorInstance
 import dev.patrickgold.florisboard.ime.editor.EditorInstance
@@ -65,12 +66,13 @@ object StickerManager {
                     MediaCache.dir(context),
                     "sticker-$safeName-$stamp.${extensionFor(item.mime)}",
                 )
-                if (file.exists() && file.length() > 0L) return@withContext file
+                if (MediaStaging.isComplete(file)) return@withContext file
                 val source = StickerScanner.documentUri(treeUri, item.docId)
+                // Through a temporary file, so a copy that was interrupted (or is still running for
+                // an earlier tap) is never mistaken for the finished one.
                 context.contentResolver.openInputStream(source)?.use { input ->
-                    file.outputStream().use { output -> input.copyTo(output) }
-                } ?: return@withContext null
-                if (file.length() > 0L) file else null
+                    MediaStaging.stage(file) { output -> input.copyTo(output) }
+                }
             } catch (e: Exception) {
                 flogError { "Failed to stage sticker ${item.docId}: ${e.message}" }
                 null
