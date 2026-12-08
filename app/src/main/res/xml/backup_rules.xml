@@ -3,6 +3,9 @@
   Android 8 to 11. Like data_extraction_rules.xml (Android 12+), the cloud backup only takes these files
   when it is end-to-end encrypted with the screen lock (requireFlags, read from Android 9 on), which is
   what the privacy policy says. Before, Android 9 to 11 backed them up unencrypted too.
+
+  The same files as data_extraction_rules.xml, which says why each is in or out (the learned-words
+  database is left out on purpose). Keep the two in step.
 -->
 <full-backup-content>
     <include
@@ -13,11 +16,12 @@
         domain="file"
         path="ime"
         requireFlags="clientSideEncryption"/>
-    <!-- TypeBetter: My fixes, Never change and their weekly copies. -->
+    <!-- TypeBetter: My corrections, Never change, their weekly copies, and the everyday-word and learning counts. -->
     <include
         domain="file"
         path="typebetter"
         requireFlags="clientSideEncryption"/>
+    <!-- My words. Opened with a rollback journal (DictionaryManager), so this file alone is complete. -->
     <include
         domain="database"
         path="floris_user_dictionary"
