@@ -90,6 +90,35 @@ class StandaloneCapitalizationTest {
     }
 
     @Test
+    fun `English capitalises days, months, names and places typed in lower case`() {
+        // Audit A1-03: en.json stores all of these in lower case, so nothing else capitalises them.
+        assertEquals("Monday", cap("monday", "en"))
+        assertEquals("January", cap("january", "en"))
+        assertEquals("London", cap("london", "en"))
+        assertEquals("David", cap("david", "en"))
+        assertEquals("English", cap("english", "en"))
+        assertEquals("David's", cap("david's", "en"))
+        // Typed with a capital already: nothing to do, so no undo is armed for a keystroke that changes nothing.
+        assertNull(cap("London", "en"))
+        assertNull(cap("LONDON", "en"))
+    }
+
+    @Test
+    fun `names that are also everyday words, and other languages, are left alone`() {
+        for (word in listOf("may", "march", "will", "mark", "bill", "rose", "turkey", "polish", "nice", "reading")) {
+            assertNull(cap(word, "en"), "$word is an everyday English word")
+        }
+        // Names too often meant as another word, or a one-key slip of one: recognised, never capitalised alone.
+        for (word in listOf("china", "amy", "tim", "luke", "paris", "finnish", "usa", "vegas")) {
+            assertNull(cap(word, "en"), "$word is too often another word")
+        }
+        for (language in listOf("de", "fr", "es", "it", "pl")) {
+            assertNull(cap("london", language), "$language has its own rules for names")
+            assertNull(cap("monday", language))
+        }
+    }
+
+    @Test
     fun `an already capital I is not rewritten`() {
         // Nothing to do, and returning "I" here would arm a backspace-undo that restores what is already
         // on screen — a keystroke that appears to do nothing.
