@@ -107,6 +107,9 @@ data class ClipboardItem @OptIn(ExperimentalSerializationApi::class) constructor
 
         const val FLORIS_CLIP_LABEL = "florisboard/clipboard_item"
 
+        /** The value of [EXTRA_IS_SENSITIVE], which itself only exists from Android 13 on. */
+        private const val IS_SENSITIVE_EXTRA_KEY = "android.content.extra.IS_SENSITIVE"
+
         fun text(text: String): ClipboardItem {
             return ClipboardItem(
                 type = ItemType.TEXT,
@@ -132,11 +135,9 @@ data class ClipboardItem @OptIn(ExperimentalSerializationApi::class) constructor
                 else -> ItemType.TEXT
             }
 
-            val isSensitive = if (AndroidVersion.ATLEAST_API33_T) {
-                data.description?.extras?.getBoolean(EXTRA_IS_SENSITIVE) ?: false
-            } else {
-                false
-            }
+            // Password managers set this flag on every Android version, under the key Android 13 named
+            // EXTRA_IS_SENSITIVE; reading it only from 13 on kept older phones' passwords as ordinary clips.
+            val isSensitive = tryOrNull { data.description?.extras?.getBoolean(IS_SENSITIVE_EXTRA_KEY) } ?: false
 
             val isRemoteDevice = if (AndroidVersion.ATLEAST_API34_U) {
                 data.description?.extras?.getBoolean(EXTRA_IS_REMOTE_DEVICE) ?: false

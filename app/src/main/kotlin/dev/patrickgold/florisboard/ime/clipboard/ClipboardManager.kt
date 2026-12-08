@@ -27,6 +27,7 @@ import dev.patrickgold.florisboard.ime.clipboard.provider.ClipboardHistoryDao
 import dev.patrickgold.florisboard.ime.clipboard.provider.ClipboardHistoryDatabase
 import dev.patrickgold.florisboard.ime.clipboard.provider.ClipboardItem
 import dev.patrickgold.florisboard.ime.clipboard.provider.ItemType
+import dev.patrickgold.florisboard.ime.keyboard.PrivateSession
 import dev.patrickgold.florisboard.lib.devtools.flogError
 import java.io.Closeable
 import kotlinx.coroutines.CoroutineScope
@@ -91,6 +92,18 @@ internal fun classifySystemClipEvent(
     last.timestamp == new.timestamp -> SystemClipEvent.DUPLICATE_CALLBACK
     else -> SystemClipEvent.REPEATED_COPY
 }
+
+/**
+ * Whether a copied clip goes into the clipboard history (A6-05). Never while the keyboard's private
+ * (incognito) session is on, and never for a clip the copying app marked sensitive (a password manager's
+ * password): the history is a plain database that keeps clips for days. Either way the clip stays the
+ * current one and can be pasted; only the record is left out.
+ */
+internal fun shouldRecordClipInHistory(
+    historyEnabled: Boolean,
+    isSensitive: Boolean,
+    isPrivateSession: Boolean,
+): Boolean = historyEnabled && !isSensitive && !isPrivateSession
 
 /**
  * [ClipboardManager] manages the clipboard and clipboard history.
@@ -370,10 +383,16 @@ class ClipboardManager(
     }
 
     /**
-     * Adds a new item to the clipboard history (if enabled).
+     * Adds a new item to the clipboard history (if enabled, and not private or sensitive, see
+     * [shouldRecordClipInHistory]).
      */
     private fun insertOrMoveBeginning(newItem: ClipboardItem) {
-        if (prefs.clipboard.historyEnabled.get()) {
+        if (shouldRecordClipInHistory(
+                historyEnabled = prefs.clipboard.historyEnabled.get(),
+                isSensitive = newItem.isSensitive,
+                isPrivateSession = PrivateSession.isActive(appContext),
+            )
+        ) {
             val historyElement = currentHistory.all.firstOrNull { item ->
                 item.type == ItemType.TEXT && item.text == newItem.text && item.isSensitive == newItem.isSensitive
             }
