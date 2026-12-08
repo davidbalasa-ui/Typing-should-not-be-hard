@@ -444,6 +444,36 @@ abstract class AbstractEditorInstance(context: Context) {
         return true
     }
 
+    /**
+     * Keeps the cached content right after [deleteBefore] characters before the cursor were replaced by
+     * [text] straight on the InputConnection, in the one case where the app sends no selection update that
+     * would do it ([SilentReplace]): same length, a plain cursor, nothing composing. Called once the
+     * replacement is written.
+     *
+     * The content is set directly instead of being queued as expected, because no update will arrive to
+     * confirm it. Expectations still queued are dropped: they describe the text before the replacement, and
+     * an update matching one of them would put the old text back; such an update now re-reads the editor
+     * instead. The editor has no composing region after the replacement and none is set here, so the content
+     * says the same. In every other case nothing is touched and the app's own update resyncs, as before.
+     */
+    protected fun noteSilentReplaceBeforeCursor(deleteBefore: Int, text: String) {
+        if (activeInfo.isRawInputEditor) return
+        val content = activeContent
+        val newTextBefore = SilentReplace.textBeforeCursor(
+            before = content.textBeforeSelection,
+            deleteBefore = deleteBefore,
+            text = text,
+            isCursor = content.selection.isCursorMode,
+            isComposing = content.composing.isValid,
+        ) ?: return
+        runBlocking {
+            val newContent = content.generateCopy(textBeforeSelection = newTextBefore)
+            if (newContent.selection != content.selection) return@runBlocking
+            expectedContentQueue.clear()
+            activeContent = newContent.copy(localComposing = EditorRange.Unspecified)
+        }
+    }
+
     open fun finalizeComposingText(text: String): Boolean {
         val content = activeContent
         return finalizeComposingText(text, content.composing, content.composingText)

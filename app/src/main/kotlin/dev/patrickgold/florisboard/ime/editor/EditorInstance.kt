@@ -542,7 +542,8 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
     /**
      * Atomically replaces the [deleteBefore] characters right before the cursor with [text] in a single
      * batch edit. Written straight to the InputConnection; the editor resyncs on the following selection
-     * update.
+     * update, or, where the app sends none (a same-length swap, [SilentReplace]), the cached content is
+     * rewritten here.
      *
      * Two callers, for the same reason — the swap has to land in one step:
      *  - real-time dictation finalize (issue #128), so the live preview turns into the finished result
@@ -576,6 +577,7 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
                 updateLastCommitPosition()
                 if (DeleteLanded.verdict(before, readBefore(), deleteBefore) != DeleteLanded.Verdict.NOT_LANDED) {
                     if (text.isNotEmpty()) ic.commitText(text, 1)
+                    noteSilentReplaceBeforeCursor(deleteBefore, text)
                     updateLastCommitPosition()
                     return true
                 }
@@ -585,6 +587,9 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
         }
         if (text.isNotEmpty()) ic.commitText(text, 1)
         ic.endBatchEdit()
+        // A same-length swap moves neither the cursor nor a composing region, so the app reports nothing
+        // and the cached text has to be put right here ([SilentReplace]).
+        noteSilentReplaceBeforeCursor(deleteBefore, text)
         updateLastCommitPosition()
         return true
     }
