@@ -526,9 +526,20 @@ private fun PreferenceUiScope<FlorisPreferenceModel>.steps(
             StepText(stringRes(R.string.setup__finish_up__description_p1))
             StepText(stringRes(R.string.setup__finish_up__description_p2))
             if (!isProviderConfigured) {
+                // TypeBetter starts on the on-device engine, where what is missing is a downloaded voice
+                // model, not an "AI key". The key tip is only for someone who picked an online provider.
+                val activeProviderId by this@steps.prefs.dictate.transcriptionProviderId.collectAsState()
+                val onDevice =
+                    ProviderRegistry.byId(activeProviderId)?.transcriptionApi == TranscriptionApi.LOCAL_ONDEVICE
                 Spacer(modifier = Modifier.height(8.dp))
                 StepText(
-                    text = stringRes(R.string.setup__finish_up__add_key_hint),
+                    text = stringRes(
+                        if (onDevice) {
+                            R.string.setup__finish_up__pick_model_hint
+                        } else {
+                            R.string.setup__finish_up__add_key_hint
+                        },
+                    ),
                     fontStyle = FontStyle.Italic,
                 )
             }
@@ -835,15 +846,14 @@ private fun SetupWelcomeWave() {
  * The fork in the road, shown before anything else in the provider step.
  *
  * Upstream Dictate put two headline ways here, its own Dictate Cloud credit and the user's own key.
- * TypeBetter keeps only the second (BR-12): Cloud's credit is sold only on Dictate's own Play listing.
+ * TypeBetter drops the first (BR-12: Cloud's credit is sold only on Dictate's own Play listing) and
+ * leads with the on-device engine instead, which is what a fresh install already uses.
  * "Set up later" stays available underneath, as it always was.
  *
- * Below them, two quieter rows for the ways that need no account anywhere: the on-device engine and
- * a server of the user's own. Both have worked for releases, and both were invisible here — and this
- * screen is where people form their idea of what the app can do, so a paying self-hoster went looking
- * for the second one, did not find it, and concluded it did not exist (issue #273). Deliberately not
- * a third and fourth card: for most people the answer really is one of the two above, and four equal
- * offers would be a menu rather than a recommendation.
+ * Below it, two quieter rows for the online ways: a key with an AI provider, and a server of the
+ * user's own. The server row exists because this screen is where people form their idea of what the
+ * app can do, and a self-hoster who did not find it here concluded it did not exist (issue #273).
+ * Deliberately rows and not more cards: three equal offers would be a menu rather than a recommendation.
  */
 @Composable
 private fun FlorisStepLayoutScope.ProviderChoice(
@@ -852,24 +862,23 @@ private fun FlorisStepLayoutScope.ProviderChoice(
     onChooseServer: () -> Unit,
     onSkip: () -> Unit,
 ) {
-    StepText(stringRes(R.string.setup__provider__choose_intro_own))
+    StepText(stringRes(R.string.setup__provider__choose_intro_device))
     Spacer(modifier = Modifier.height(16.dp))
 
-    // TypeBetter (BR-12): upstream's "Buy credit in the app" card stood here, equal to the one below. Its
-    // credit is sold only on Dictate's own Play listing, so under TypeBetter it led to an empty shop.
+    // TypeBetter: on-device recognition is the headline. It is what a fresh install is already switched
+    // to and it needs no account; the online ways stay available in the quieter rows below.
+    // (BR-12: upstream's "Buy credit in the app" card also stood here. Its credit is sold only on
+    // Dictate's own Play listing, so under TypeBetter it led to an empty shop.)
     ChoiceCard(
-        title = stringRes(R.string.setup__provider__choice_own_title),
-        body = stringRes(R.string.setup__provider__choice_own_body),
-        buttonLabel = stringRes(R.string.setup__provider__choice_own_btn),
-        onClick = onChooseOwnKey,
-        // A row of provider marks, because "many to choose from" is the whole point of this option
-        // and a sentence saying so is weaker than seeing the logos.
-        marks = listOf("groq", "openai", "gemini", "anthropic", "mistral", "deepgram", "elevenlabs"),
+        title = stringRes(R.string.setup__provider__choice_local_title),
+        body = stringRes(R.string.setup__provider__choice_local_body),
+        buttonLabel = stringRes(R.string.setup__provider__choice_local_btn),
+        onClick = onChooseOnDevice,
     )
 
     Spacer(modifier = Modifier.height(20.dp))
     Text(
-        text = stringRes(R.string.setup__provider__more_ways),
+        text = stringRes(R.string.setup__provider__more_ways_online),
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(bottom = 8.dp),
@@ -877,10 +886,10 @@ private fun FlorisStepLayoutScope.ProviderChoice(
     Card(modifier = Modifier.fillMaxWidth()) {
         Column {
             MoreWayRow(
-                icon = Icons.Default.Download,
-                title = stringRes(R.string.setup__provider__choice_local_title),
-                body = stringRes(R.string.setup__provider__choice_local_body),
-                onClick = onChooseOnDevice,
+                icon = Icons.Default.VpnKey,
+                title = stringRes(R.string.setup__provider__choice_own_title),
+                body = stringRes(R.string.setup__provider__choice_own_row_body),
+                onClick = onChooseOwnKey,
             )
             HorizontalDivider()
             MoreWayRow(
