@@ -59,7 +59,8 @@ object MediaCache {
         File(context.cacheDir, ConvertedDirName).apply { mkdirs() }
 
     /**
-     * Drops the least recently modified files until the directory fits in [MaxBytes].
+     * Removes abandoned temporary files ([MediaStaging.deleteStaleTemps]), then drops the least
+     * recently modified files until the directory fits in [MaxBytes].
      *
      * Until this existed nothing ever deleted from here, so every GIF a user had ever sent stayed on
      * their device forever. Cheap to call — it only lists the directory, and only sorts when over
@@ -94,6 +95,9 @@ object MediaCache {
 
     private fun pruneDir(directory: File, budget: Long) {
         try {
+            // First what an interrupted write left behind: it is of no use to anyone, and would
+            // otherwise be counted against the budget below until it happened to be the oldest.
+            MediaStaging.deleteStaleTemps(directory)
             val files = directory.listFiles()?.filter { it.isFile } ?: return
             var total = files.sumOf { it.length() }
             if (total <= budget) return
