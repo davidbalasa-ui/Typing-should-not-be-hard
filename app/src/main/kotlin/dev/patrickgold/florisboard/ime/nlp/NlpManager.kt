@@ -46,6 +46,7 @@ import dev.patrickgold.florisboard.keyboardManager
 import dev.patrickgold.florisboard.lib.util.NetworkUtils
 import dev.patrickgold.florisboard.subtypeManager
 import dev.patrickgold.florisboard.lib.devtools.flogError
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -143,6 +144,21 @@ internal fun backgroundFailureHandler(what: String) = CoroutineExceptionHandler 
     flogError { "TypeBetter: $what failed in the background, dropped: ${e.stackTraceToString()}" }
 }
 
+/**
+ * Runs the body of a collector that lives as long as the process, so that one emission that throws costs
+ * only that emission. Left to the scope's handler, the exception would end the whole collector, silently,
+ * and every later change (a new My word, a switched language, a flipped setting) would go unheard.
+ */
+internal inline fun dropFailedEmission(what: String, block: () -> Unit) {
+    try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        flogError { "TypeBetter: $what failed for one change, dropped: ${e.stackTraceToString()}" }
+    }
+}
+
 class NlpManager(context: Context) {
     private val blankStrRegex = Regex(BLANK_STR_PATTERN)
 
@@ -195,48 +211,52 @@ class NlpManager(context: Context) {
 
     init {
         clipboardManager.primaryClipFlow.collectLatestIn(scope) {
-            assembleCandidates()
+            dropFailedEmission("clipboard suggestion") { assembleCandidates() }
         }
         prefs.suggestion.enabled.asFlow().collectLatestIn(scope) {
             // Cleared, not merely reassembled: the words from before the flip are still sitting in
             // [internalSuggestions], and reassembling publishes them straight back — the strip would stay
             // exactly as it was until the next keystroke, which is what made switching this off look like
             // it did nothing (issue #297). Clearing reassembles by itself.
-            clearSuggestions()
+            dropFailedEmission("suggestions switch") { clearSuggestions() }
         }
         prefs.clipboard.suggestionEnabled.asFlow().collectLatestIn(scope) {
-            assembleCandidates()
+            dropFailedEmission("clipboard suggestion switch") { assembleCandidates() }
         }
         prefs.emoji.suggestionEnabled.asFlow().collectLatestIn(scope) {
-            assembleCandidates()
+            dropFailedEmission("emoji suggestion switch") { assembleCandidates() }
         }
         prefs.suggestion.mathSuggestions.asFlow().collectLatestIn(scope) {
-            assembleCandidates()
+            dropFailedEmission("math suggestion switch") { assembleCandidates() }
         }
         subtypeManager.activeSubtypeFlow.collectLatestIn(scope) { subtype ->
-            preload(subtype)
-            warmOtherLanguagesForOffers(subtype)
+            dropFailedEmission("language preload") {
+                preload(subtype)
+                warmOtherLanguagesForOffers(subtype)
+            }
         }
         // TypeBetter: a change to My words or My fixes takes effect from the very next keystroke.
         // drop(1): a StateFlow replays its current value on collect, and at startup there is nothing to
         // redo yet (this also keeps glide from being touched while this manager is still being built).
         scope.launch {
             PersonalWords.changes.drop(1).collectLatest {
-                val subtype = subtypeManager.activeSubtype
-                notePersonalVocabularyChanged(subtype)
-                // Only My words feed the glide index. Rebuilding it walks the whole dictionary, so a fix
-                // or a "Never change" edit must not trigger it.
-                val words = PersonalWords.myWords()
-                if (words !== lastGlidePersonalWords) {
-                    lastGlidePersonalWords = words
-                    glideTypingManager.value.invalidateWordData()
+                dropFailedEmission("personal words change") {
+                    val subtype = subtypeManager.activeSubtype
+                    notePersonalVocabularyChanged(subtype)
+                    // Only My words feed the glide index. Rebuilding it walks the whole dictionary, so a
+                    // fix or a "Never change" edit must not trigger it.
+                    val words = PersonalWords.myWords()
+                    if (words !== lastGlidePersonalWords) {
+                        lastGlidePersonalWords = words
+                        glideTypingManager.value.invalidateWordData()
+                    }
+                    suggest(subtype, editorInstance.activeContent)
                 }
-                suggest(subtype, editorInstance.activeContent)
             }
         }
         scope.launch {
             PersonalWords.offers.drop(1).collectLatest {
-                assembleCandidates()
+                dropFailedEmission("word offer") { assembleCandidates() }
             }
         }
     }
