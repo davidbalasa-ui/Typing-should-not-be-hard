@@ -31,13 +31,16 @@ import kotlin.math.sqrt
  * been allowed and still is).
  *
  * A word starts with a letter, so only a letter key starts a glide; the apostrophe is let through for the
- * few words that begin with one, and combining marks for the scripts whose letter keys are marks. Enter,
- * comma, full stop, the digits, the emoji key and the tool keys of the bottom row (all negative codes) are
- * not: a quick slide off one of them used to cancel the key press and type a word from the nearest letters
+ * few words that begin with one, and combining marks for the scripts whose letter keys are marks. A key
+ * that types several code points at once ([KeyCode.MULTIPLE_CODE_POINTS]) may start one too: the Hindi
+ * and Bengali layouts' nukta and conjunct letters (ज़, ज्ञ, प्र) are such keys. Enter, comma, full stop,
+ * the digits, the emoji key and the tool keys of the bottom row (all other negative codes) are not: a
+ * quick slide off one of them used to cancel the key press and type a word from the nearest letters
  * instead.
  */
 internal fun isGlideStartKey(code: Int?): Boolean = when {
     code == null -> true
+    code == KeyCode.MULTIPLE_CODE_POINTS -> true
     code <= 0 -> false
     code == '\''.code -> true
     else -> Character.isLetter(code) || when (Character.getType(code)) {

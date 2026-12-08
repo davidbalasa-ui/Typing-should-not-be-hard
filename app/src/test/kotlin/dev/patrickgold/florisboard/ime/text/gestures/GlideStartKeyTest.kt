@@ -35,6 +35,12 @@ class GlideStartKeyTest {
     }
 
     @Test
+    fun `a letter key that types several code points may start one`() {
+        // The Hindi and Bengali nukta and conjunct keys (ज़, ज्ञ, प्र) carry this code, not one character.
+        assertTrue(isGlideStartKey(KeyCode.MULTIPLE_CODE_POINTS))
+    }
+
+    @Test
     fun `enter, punctuation, digits and tool keys never start a glide`() {
         listOf(
             KeyCode.ENTER, ','.code, '.'.code, '?'.code, '-'.code, '1'.code, KeyCode.SPACE,
