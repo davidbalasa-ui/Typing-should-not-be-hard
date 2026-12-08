@@ -3,6 +3,8 @@ package com.typebetter.keyboard
 import android.content.Context
 import android.net.Uri
 import com.typebetter.personal.Fix
+import com.typebetter.personal.FixedTranscript
+import com.typebetter.personal.TranscriptChanges
 import com.typebetter.personal.HeardNameFixer
 import com.typebetter.personal.ManualFixes
 import com.typebetter.personal.NeverChange
@@ -107,9 +109,13 @@ object PersonalWords {
 
     private fun currentOfferTicket(): Long = synchronized(offerLock) { offerTicket }
 
-    private fun setOffers(ticket: Long, offers: List<StripOffer>) {
+    private fun setOffers(ticket: Long, offers: List<StripOffer>, atWord: String? = null) {
         synchronized(offerLock) {
-            if (ticket == offerTicket) _offers.value = offers
+            if (ticket == offerTicket) {
+                _offers.value = offers
+                // The list the strip holds: a flow keeps its old value for an equal new one.
+                anchored = atWord?.let { _offers.value to it }
+            }
         }
     }
     val offers: StateFlow<List<StripOffer>> = _offers.asStateFlow()
@@ -508,17 +514,24 @@ object PersonalWords {
      * without one (no English keyboard, keyboard not up) it is left out, since it cannot tell a real word
      * from a misheard name.
      */
-    fun fixTranscript(text: String, frequencyOf: ((String) -> Int?)? = null): String {
+    fun fixTranscript(text: String, frequencyOf: ((String) -> Int?)? = null): String =
+        fixTranscriptTracked(text, frequencyOf).text
+
+    /** [fixTranscript], also saying which words were changed and where, for the ↶ chip after a dictation. */
+    fun fixTranscriptTracked(text: String, frequencyOf: ((String) -> Int?)? = null): FixedTranscript {
         val rules = _rules.value
         val fixer = cachedFixer?.takeIf { it.first === rules }?.second
             ?: TranscriptFixer(rules).also { cachedFixer = rules to it }
-        val fixed = runCatching { fixer.apply(text) }.getOrDefault(text)
+        val fixed = runCatching { fixer.applyTracked(text) }.getOrDefault(FixedTranscript(text))
         if (frequencyOf == null) return fixed
         return runCatching {
             val words = myWords()
             val names = cachedNameFixer?.takeIf { (r, w, _) -> r === rules && w === words }?.third
                 ?: HeardNameFixer(words, rules).also { cachedNameFixer = Triple(rules, words, it) }
-            names.apply(fixed, frequencyOf)
+            val named = names.applyTracked(fixed.text, frequencyOf)
+            TranscriptChanges.finish(named.text, TranscriptChanges.compose(fixed.changes, named.changes)) { h, w, spot ->
+                rules.isBlockedAt(h, w, spot)
+            }
         }.getOrDefault(fixed)
     }
 
@@ -563,9 +576,20 @@ object PersonalWords {
      * The keyboard just corrected a word by itself: the strip shows the ↶ chip ([StripOffer.Undo]) in place of
      * any older offer, until the keyboard drops it ([dropUndoChip]) or the next word is started.
      */
-    fun showUndoChip(offer: StripOffer.Undo) {
-        setOffers(newOfferTicket(), listOf(offer))
+    fun showUndoChip(offer: StripOffer.Undo, atWord: String) {
+        setOffers(newOfferTicket(), listOf(offer), atWord)
     }
+
+    /**
+     * Offers the keyboard itself ends (the ↶ chip and what a tap on it brings) and the word the cursor stood at
+     * when they were shown: the strip keeps them while that word is the one being composed, which after a
+     * dictation is its last word, not the word the offer is about.
+     */
+    @Volatile
+    private var anchored: Pair<List<StripOffer>, String>? = null
+
+    /** The word [offers] were anchored at ([anchored]), or null when they are ordinary offers. */
+    fun anchorOf(offers: List<StripOffer>): String? = anchored?.takeIf { it.first === offers }?.second
 
     /** Hides the ↶ chip if it is showing; any other offer stays. The correction can no longer be taken back. */
     fun dropUndoChip() {
@@ -580,7 +604,7 @@ object PersonalWords {
      * like a Backspace undo, and the correction is not made again after that word ([StripOffers.afterChipUndo]).
      * With [remember] off (word learning off) nothing is saved; only the "+ word" offer shows.
      */
-    fun onChipUndo(typed: String, corrected: String, wordBefore: String, remember: Boolean) {
+    fun onChipUndo(typed: String, corrected: String, wordBefore: String, remember: Boolean, atWord: String = "") {
         val ticket = newOfferTicket()
         scope.launch {
             val mine = isMyWord(typed)
@@ -589,6 +613,7 @@ object PersonalWords {
                     ticket,
                     StripOffers.afterUndo(_rules.value, typed, corrected, mine).second
                         .filterIsInstance<StripOffer.AddWord>(),
+                    atWord,
                 )
                 return@launch
             }
@@ -600,7 +625,7 @@ object PersonalWords {
                 offers = shown
                 updated
             }
-            setOffers(ticket, offers)
+            setOffers(ticket, offers, atWord)
         }
     }
 
@@ -697,13 +722,28 @@ object PersonalWords {
      */
     fun dropStaleOffers(shown: List<StripOffer>) {
         synchronized(offerLock) {
-            if (_offers.value === shown) _offers.value = emptyList()
+            // The ↶ chip is the keyboard's to end (at the next key); the strip only hides it meanwhile.
+            val keyboardOwns = anchored?.first === shown && shown.any { it is StripOffer.Undo }
+            if (_offers.value === shown && !keyboardOwns) _offers.value = emptyList()
+        }
+    }
+
+    /**
+     * Ends the anchored offers ([anchored]: the ↶ chip and what its tap brought) at a key that edits the text. Other
+     * offers are left to the strip, which ends them when the next word is started.
+     */
+    fun dropAnchoredOffers() {
+        synchronized(offerLock) {
+            val a = anchored ?: return
+            anchored = null
+            if (_offers.value === a.first) _offers.value = emptyList()
         }
     }
 
     /** Ends every offer, shown or still being worked out (a new field, or an offer was tapped). */
     fun clearOffers() {
         synchronized(offerLock) {
+            anchored = null
             offerTicket++
             if (_offers.value.isNotEmpty()) _offers.value = emptyList()
         }

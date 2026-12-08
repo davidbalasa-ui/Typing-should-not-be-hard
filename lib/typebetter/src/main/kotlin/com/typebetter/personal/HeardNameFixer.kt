@@ -56,12 +56,14 @@ class HeardNameFixer(myWords: List<String>, private val rules: PersonalRules = P
 
     val isEmpty: Boolean get() = byKey.isEmpty()
 
-    fun apply(input: String, frequencyOf: (String) -> Int?): String {
-        if (input.isEmpty() || byKey.isEmpty()) return input
+    fun apply(input: String, frequencyOf: (String) -> Int?): String = applyTracked(input, frequencyOf).text
+
+    /** [apply], also saying which words changed ([TranscriptChange]), for the ↶ chip after a dictation. */
+    fun applyTracked(input: String, frequencyOf: (String) -> Int?): FixedTranscript {
+        if (input.isEmpty() || byKey.isEmpty()) return FixedTranscript(input)
         val text = java.text.Normalizer.normalize(input, java.text.Normalizer.Form.NFC)
-        if (!looksEnglish(text, frequencyOf)) return text
-        val out = StringBuilder(text.length)
-        var cursor = 0
+        if (!looksEnglish(text, frequencyOf)) return FixedTranscript(text)
+        val spans = ArrayList<Triple<Int, Int, String>>()
         for (match in TOKEN.findAll(text)) {
             val token = match.value
             // "Naya's" is Niah's; any other apostrophe ("don't") is not a name.
@@ -69,13 +71,11 @@ class HeardNameFixer(myWords: List<String>, private val rules: PersonalRules = P
             val heard = possessive?.groupValues?.get(1) ?: token
             if (heard.any { it in APOSTROPHE_CHARS }) continue
             val replacement = replacementFor(heard, isSentenceStart(text, match.range.first), frequencyOf) ?: continue
-            out.append(text, cursor, match.range.first).append(replacement)
-            if (possessive != null) out.append(possessive.groupValues[2])
-            cursor = match.range.last + 1
+            // Only the name itself: an "'s" after it stays as it was.
+            spans += Triple(match.range.first, match.range.first + heard.length, replacement)
         }
-        if (cursor == 0) return text
-        out.append(text, cursor, text.length)
-        return out.toString()
+        // A spot taken back with the ↶ chip is checked as the text is built ([TranscriptChanges.replace]).
+        return TranscriptChanges.replace(text, spans) { h, w, spot -> rules.isBlockedAt(h, w, spot) }
     }
 
     private fun replacementFor(heard: String, sentenceStart: Boolean, frequencyOf: (String) -> Int?): String? {

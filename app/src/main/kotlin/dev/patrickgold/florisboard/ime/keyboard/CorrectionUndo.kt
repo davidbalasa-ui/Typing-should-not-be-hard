@@ -71,6 +71,19 @@ object CorrectionUndo {
         return matches(got) || (got.isNotEmpty() && !got.last().isLetterOrDigit() && matches(got.dropLast(1)))
     }
 
+    /**
+     * The word [text] ends in (letters, digits, apostrophes, combining marks), or "" when it ends in anything else.
+     * The word the cursor stands at once [text] is written, which the editor composes and the ↶ chip is kept at.
+     */
+    fun wordAtEnd(text: String): String {
+        var start = text.length
+        while (start > 0) {
+            val c = text[start - 1]
+            if (c.isLetterOrDigit() || c == '\'' || c == '\u2019' || Character.getType(c) == Character.NON_SPACING_MARK.toInt()) start-- else break
+        }
+        return text.substring(start)
+    }
+
     /** The endings a glide may add by mistake and a backspace may take off again (`needed` → `need`). */
     // No bare `-d`: it would turn `card` into `car`, `seed` into `see`, `wind` into `win`.
     private val GLIDE_ENDINGS = setOf("ed", "s", "es", "ing")
