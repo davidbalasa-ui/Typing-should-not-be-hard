@@ -41,7 +41,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Adjust
 import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -916,7 +915,7 @@ private fun FlorisStepLayoutScope.ProviderChoice(
     }
 }
 
-/** One of the two quieter ways: a whole-width row, so the tap target is the row and not a small link. */
+/** One of the quieter online ways listed under the on-device card: a whole-width row, so the tap target is the row and not a small link. */
 @Composable
 private fun MoreWayRow(
     icon: ImageVector,
