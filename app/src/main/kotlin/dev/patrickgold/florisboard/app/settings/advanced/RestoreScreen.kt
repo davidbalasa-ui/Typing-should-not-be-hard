@@ -345,6 +345,11 @@ fun RestoreScreen() = FlorisScreen {
             // Off the main thread: thousands of words are a database row each, and the TypeBetter import
             // waits for any other change to My words that is under way.
             personalListsNote = withContext(Dispatchers.IO) {
+                // Erase replaces My words and the TypeBetter lists, but never without a way back: they are kept
+                // as they are now, as a copy that Restore a weekly copy lists. If that copy cannot be written,
+                // the TypeBetter lists are only added to, as in a normal restore.
+                val keptBefore = shouldReset && (personalFile.exists() || typeBetterFile.exists()) &&
+                    com.typebetter.keyboard.PersonalWords.keepCopyBeforeRestore()
                 if (personalFile.exists()) {
                     // Read and decoded before anything is deleted: a damaged or foreign file used to leave
                     // My words empty, because Erase had already wiped them when the decoding failed.
@@ -370,10 +375,15 @@ fun RestoreScreen() = FlorisScreen {
                         if (database != null) database.runInTransaction(Runnable { replaceOrMerge() }) else replaceOrMerge()
                     }
                 }
-                // TypeBetter: My fixes and Never change. Only ever added, never replacing what is there.
+                // TypeBetter: My fixes and Never change. Added to what is there; replacing it on Erase (A4-16).
                 if (!typeBetterFile.exists()) return@withContext null
                 val summary = runCatching {
-                    com.typebetter.keyboard.PersonalWords.importText(typeBetterFile.readText())
+                    val text = typeBetterFile.readText()
+                    if (keptBefore) {
+                        com.typebetter.keyboard.PersonalWords.replaceFromText(text)
+                    } else {
+                        com.typebetter.keyboard.PersonalWords.importText(text)
+                    }
                 }.getOrNull()
                 when {
                     // Not a silent skip any more: the user is told this part did not come back.

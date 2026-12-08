@@ -1136,6 +1136,16 @@ object PersonalWords {
     /** Applies a previewed import. Importing only adds (apart from starter entries, see [PersonalImport]). */
     fun applyImport(preview: ImportPreview): ImportSummary? = importBackup(preview.backup)
 
+    /**
+     * For an Erase restore of a Backup file: My corrections, Never change, spots and Auto/Careful choices become
+     * exactly what [text] holds, and its words are added (the restore has just replaced My words itself). The
+     * caller keeps the lists as they were first ([keepCopyBeforeRestore]). Null when [text] is not a backup.
+     */
+    fun replaceFromText(text: String): ImportSummary? {
+        val backup = runCatching { PersonalCodec.decodeBackup(text) }.getOrNull() ?: return null
+        return replaceWith(backup, replaceWords = false, keepCopy = false)
+    }
+
     /** Adds what [text] (an export, a weekly copy or a saved rules file) holds. Null when it is none of those. */
     fun importText(text: String): ImportSummary? {
         val backup = runCatching { PersonalCodec.decodeBackup(text) }.getOrNull() ?: return null
