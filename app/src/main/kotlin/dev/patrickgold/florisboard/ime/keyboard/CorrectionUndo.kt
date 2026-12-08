@@ -126,8 +126,9 @@ object CorrectionUndo {
      * undo does not make the bare spelling the user's word at once.
      */
     fun isRestoration(typed: String, corrected: String): Boolean {
-        fun bare(word: String) = java.text.Normalizer.normalize(word, java.text.Normalizer.Form.NFD)
-            .filterNot { Character.getType(it) == Character.NON_SPACING_MARK.toInt() || it == '\'' || it == '’' }
+        // The engine's own fold, so letters Unicode does not decompose count too (`wlasnie` → właśnie, cœur).
+        fun bare(word: String) = dev.patrickgold.florisboard.ime.nlp.latin.DictFold.foldAccents(word)
+            .filterNot { it == '\'' || it == '’' }
             .lowercase()
         return typed != corrected && bare(typed) == bare(corrected)
     }

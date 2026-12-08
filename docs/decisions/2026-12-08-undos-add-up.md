@@ -105,3 +105,6 @@ next key like Backspace); restorations lost their two-undo bar (kept); a glide a
 alternatives (strip left alone); a dictated word was promoted from the chip (no longer). Answered: a
 language switch between the undo and the next key counts the last sighting under the new language (a
 miss); a Backspace undo followed by a dictation is not confirmed (a miss).
+
+Second review on 284e46b: one finding, `isRestoration` missed ł, œ and æ (now uses the engine's own fold,
+`DictFold.foldAccents`). No other finding.
