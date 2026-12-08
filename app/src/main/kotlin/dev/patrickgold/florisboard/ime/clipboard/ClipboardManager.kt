@@ -598,7 +598,11 @@ class ClipboardManager(
     fun deleteClip(item: ClipboardItem, onlyIfUnpinned: Boolean) {
         ioScope.launch {
             if (onlyIfUnpinned) {
-                clipHistoryDao?.deleteIfUnpinned(item.id)
+                // A pinned item keeps its row, so it keeps its picture too (A6-12): the file used to be deleted
+                // regardless, leaving a pinned tile with nothing behind it. A clip that is in no history row
+                // is not deleted here either; its file goes when it stops being the current clip.
+                val removed = clipHistoryDao?.deleteIfUnpinned(item.id) ?: 0
+                if (removed == 0) return@launch
             } else {
                 clipHistoryDao?.delete(item.id)
             }
