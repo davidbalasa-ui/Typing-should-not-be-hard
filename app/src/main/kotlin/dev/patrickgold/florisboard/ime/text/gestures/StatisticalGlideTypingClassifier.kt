@@ -79,9 +79,14 @@ class StatisticalGlideTypingClassifier internal constructor(
     private val prunerCache = LruCache<Subtype, Pruner>(PRUNER_CACHE_SIZE)
 
     /**
-     * The minimum distance between points to be added to a gesture.
+     * The minimum distance between points to be added to a gesture: a quarter of a key, squared. Measured from
+     * the keys as they are laid out ([refreshGeometry]); 0 until they have a size.
      */
+    @Volatile
     private var distanceThresholdSquared = 0
+
+    /** The key geometry [distanceThresholdSquared] was measured on. */
+    private var measuredGeometry: KeyGeometry? = null
 
     companion object {
         /**
@@ -122,6 +127,9 @@ class StatisticalGlideTypingClassifier internal constructor(
     }
 
     override fun addGesturePoint(position: GlideTypingGesture.Detector.Position) {
+        // The first point of every glide: the keys have been laid out by now, and may have been re-laid out at
+        // another size (rotation, resize, one-handed) since the layout was last set (audit A2-04, A2-05).
+        if (gesture.isEmpty) refreshGeometry()
         if (!gesture.isEmpty) {
             val dx = gesture.getLastX() - position.x
             val dy = gesture.getLastY() - position.y
@@ -148,8 +156,7 @@ class StatisticalGlideTypingClassifier internal constructor(
         keys.addAll(keyViews)
         keyMap = GlideKeyMap(keyViews, subtype.primaryLocale.base)
         layoutSubtype = subtype
-        distanceThresholdSquared = (keyViews.first().visibleBounds.width / 4).toInt()
-        distanceThresholdSquared *= distanceThresholdSquared
+        refreshGeometry()
 
         if (
             (wordDataSubtype == layoutSubtype)
@@ -157,6 +164,21 @@ class StatisticalGlideTypingClassifier internal constructor(
         ) {
             initializePruner(layoutChanged)
         }
+    }
+
+    /**
+     * Re-measures the point spacing when the keys' size or place has changed. setLayout runs while the keyboard
+     * is being composed, before its keys have bounds, and returns early for the same key objects — which is
+     * what a rotation re-lays out in place — so measuring only there left the spacing at 0 for good: every
+     * touch sample was kept, and a long or slow glide hit the gesture's point cap before it ended (A2-04).
+     */
+    private fun refreshGeometry() {
+        val geometry = KeyGeometry.of(keys) ?: return
+        if (geometry == measuredGeometry) return
+        measuredGeometry = geometry
+        distanceThresholdSquared = pointSpacingSquared(geometry.keyWidth)
+        // Answers for a point sequence on the old geometry are not answers on this one.
+        lruSuggestionCache.evictAll()
     }
 
     override fun setWordData(subtype: Subtype) {
@@ -402,6 +424,7 @@ class StatisticalGlideTypingClassifier internal constructor(
         }
 
         private val cachedIdealLengths = ConcurrentHashMap<String, FloatArray>()
+
         private fun idealLengths(word: String, keyMap: GlideKeyMap): FloatArray {
             return cachedIdealLengths.getOrPut(word) {
                 Gesture.generateIdealGestures(word, keyMap).map { it.getLength() }.toFloatArray()
