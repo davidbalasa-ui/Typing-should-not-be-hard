@@ -639,7 +639,8 @@ object PersonalWords {
         if (keyOf(old) == keyOf(word)) {
             // Only the capitals change: the dictionary holds one entry per word, so swap it.
             val wasPackWord = _rules.value.starterWords.any { keyOf(it) == keyOf(old) }
-            removeWords(listOf(old))
+            // The same word with other capitals: what the keyboard learned about it stays.
+            removeWords(listOf(old), forgetLearned = false)
             if (addWord(word)) {
                 carryRulesOver(old, word)
                 return true
@@ -668,9 +669,20 @@ object PersonalWords {
 
     fun addWord(word: String): Boolean = addWords(listOf(word)).isNotEmpty()
 
-    /** Removes [words] from My words, whatever their case. */
-    fun removeWords(words: List<String>): Unit = synchronized(wordsLock) {
+    /**
+     * Removes [words] from My words, whatever their case. With [forgetLearned] the keyboard also forgets what
+     * it had picked up about them by itself (audit A4-05): a word it promoted after three sightings used to
+     * stay "learned" after this, still suggested and never corrected, with no way to learn it afresh.
+     */
+    fun removeWords(words: List<String>, forgetLearned: Boolean = true): Unit = synchronized(wordsLock) {
         if (words.isEmpty()) return
+        if (forgetLearned) appContext?.let { context ->
+            scope.launch {
+                runCatching {
+                    dev.patrickgold.florisboard.ime.dictionary.LearnedWordsStore.forgetWordsNamed(context, words)
+                }
+            }
+        }
         val manager = runCatching { DictionaryManager.default() }.getOrNull() ?: return
         manager.loadUserDictionariesIfNecessary()
         val dao = manager.florisUserDictionaryDao() ?: return
@@ -749,6 +761,18 @@ object PersonalWords {
             }
         }.getOrDefault(fixed)
     }
+
+    /**
+     * The part of a dictation that counts as words the user uses: everything but the words that sound like
+     * one of their names and may be that name misheard ([HeardNameFixer.withoutSoundAlikes]).
+     */
+    fun countableDictation(text: String, frequencyOf: (String) -> Int?): String = runCatching {
+        val rules = _rules.value
+        val words = myWords()
+        val names = cachedNameFixer?.takeIf { (r, w, _) -> r === rules && w === words }?.third
+            ?: HeardNameFixer(words, rules).also { cachedNameFixer = Triple(rules, words, it) }
+        names.withoutSoundAlikes(text, frequencyOf)
+    }.getOrDefault(text)
 
     /**
      * The words to give the speech model: the user's own custom words first and untouched, then the

@@ -2924,19 +2924,20 @@ object DictateController {
         // lookups behind it may have to read the word list first.
         // TypeBetter: what the fixes changed, for the ↶ chip after the dictation lands (empty: nothing changed).
         var transcriptChanges: List<com.typebetter.personal.TranscriptChange> = emptyList()
+        // The language of a dictation whose words may count as used, once it has landed (null: not counted).
+        var usageLanguage: String? = null
         val outputText = if (isSensitiveDictationField(appContext)) {
             mapped
         } else {
             val dictationLanguage = prefs.dictate.activeInputLanguage.get()
+            // Only what the user said: a live prompt's answer or an AI rewording is not their wording.
+            if (isPureTranscript) usageLanguage = dictationLanguage
             withContext(Dispatchers.Default) {
                 val frequencyOf = appContext.englishWordFrequency(dictationLanguage)
                 com.typebetter.keyboard.PersonalWords.fixTranscriptTracked(mapped, frequencyOf)
             }.let { fixed ->
                 transcriptChanges = fixed.changes
                 fixed.text
-            }.also {
-                // Only what the user said: a live prompt's answer or an AI rewording is not their wording.
-                if (isPureTranscript) appContext.noteDictatedWords(it, dictationLanguage)
             }
         }
         // The whole dictation, for what keeps a record of it — the history, the stats, the re-insert cache —
@@ -3079,6 +3080,21 @@ object DictateController {
         // written. Not after auto-enter (the text has been sent or moved on), nor from the floating button, whose
         // field the keyboard does not hold.
         // A change of case only (chatgpt → ChatGPT) cannot be blocked in one spot and gets no chip: the last other one.
+        // TypeBetter usage ranking: counted here, after the text reached a field, not before the commit (audit
+        // A3-14): a dictation that never landed is not something the user wrote. Words that only sound like
+        // one of their names are the model's spelling and are left out.
+        usageLanguage?.let { language ->
+            if (inField.isNotEmpty()) {
+                // No English dictionary to ask (another language): nothing is taken out, as nothing was fixed.
+                val frequencyOf = withContext(Dispatchers.Default) { appContext.englishWordFrequency(language) }
+                val counted = if (frequencyOf == null) {
+                    outputText
+                } else {
+                    com.typebetter.keyboard.PersonalWords.countableDictation(outputText, frequencyOf)
+                }
+                appContext.noteDictatedWords(counted, language)
+            }
+        }
         val lastChange = transcriptChanges.lastOrNull {
             com.typebetter.personal.keyOf(it.heard) != com.typebetter.personal.keyOf(it.written)
         }

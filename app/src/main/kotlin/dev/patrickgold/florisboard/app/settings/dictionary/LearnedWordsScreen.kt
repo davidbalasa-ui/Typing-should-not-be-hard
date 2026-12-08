@@ -489,14 +489,12 @@ private suspend fun forgetEverywhere(context: android.content.Context, entry: Le
     withContext(Dispatchers.IO) {
         LearnedWordsStore.forget(context, entry)
         if (!entry.promoted) return@withContext
-        // Same shape as [promoteByHand]: the manager throws when it was never initialised, which is
-        // reachable from the settings app on a cold start, and both locales have to be tried because the
-        // entry may have been written with the subtype's exact tag or with none at all.
-        val dao = runCatching {
-            DictionaryManager.default().also { it.loadUserDictionariesIfNecessary() }.florisUserDictionaryDao()
-        }.getOrNull() ?: return@withContext
+        // By the word itself, whatever language tag its row carries (audit A4-20): promotion stores the
+        // keyboard language's tag, and looking it up with the phone's language missed it when the two differ
+        // (phone English (UK), keyboard en-US), so the word stayed in My words. Only this row is forgotten:
+        // the same spelling learned in another language is its own row with its own button.
         runCatching {
-            dao.queryExactFuzzyLocale(entry.word, FlorisLocale.default()).forEach { dao.delete(it) }
+            com.typebetter.keyboard.PersonalWords.removeWords(listOf(entry.word), forgetLearned = false)
         }
     }
 

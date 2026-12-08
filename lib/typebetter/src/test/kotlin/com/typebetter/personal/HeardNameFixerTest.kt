@@ -139,4 +139,22 @@ class HeardNameFixerTest {
         // 24 on 2026-11-25 (Layla → Lyla, Kass → Kas, Silos → Xylos...), out of about 29,000 rare words.
         assertTrue(changedAsName <= 40, "rare words changed when capitalised: $changedAsName")
     }
+
+    @Test
+    fun `a rare word that may be a name misheard is not counted as a word the user uses`() {
+        // Audit A3-14: "Strad" is left standing at a sentence start; counted three times it became a common
+        // word of the user's and was then never turned into Strahd again.
+        val rare = mapOf("strad" to 150, "now" to 250, "the" to 255, "laughed" to 200, "soon" to 240)
+        val fixer = HeardNameFixer(listOf("Strahd", "Niah"))
+        fun counted(text: String) = fixer.withoutSoundAlikes(text) { rare[it] }
+        assertEquals(" laughed", counted("Strad laughed"))
+        assertEquals("the  sword", counted("the Strad's sword"))
+        // Lower case, or common: the user's own word.
+        assertEquals("a strad laughed", counted("a strad laughed"))
+        assertEquals("Now the Strahd laughed soon", counted("Now the Strahd laughed soon"))
+        // A sound-alike no dictionary knows was never a word to count.
+        assertEquals("the  laughed", counted("the Straad laughed"))
+        // No names to mishear: untouched.
+        assertEquals("Strad laughed", HeardNameFixer(emptyList()).withoutSoundAlikes("Strad laughed") { rare[it] })
+    }
 }

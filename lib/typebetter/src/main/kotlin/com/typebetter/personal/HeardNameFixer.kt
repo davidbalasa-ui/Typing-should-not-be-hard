@@ -78,6 +78,33 @@ class HeardNameFixer(myWords: List<String>, private val rules: PersonalRules = P
         return TranscriptChanges.replace(text, spans) { h, w, spot -> rules.isBlockedAt(h, w, spot) }
     }
 
+    /**
+     * [text] without the words that may be one of the user's names misheard: what is left may count as words
+     * the user uses. "Strad" heard for Strahd is the speech model's spelling, not a word the user chose, and
+     * counting it made it one of their common words, which then stopped this fixer from putting Strahd back
+     * (audit A3-14). Asked of the text after the fixes ran, so what is taken out are the sound-alikes the
+     * fixer left standing only because of where they stood: a rare word written with a capital, the way a
+     * name is written, at the start of a sentence. Common words ("now") and lower-case words are the user's
+     * own and stay.
+     */
+    fun withoutSoundAlikes(text: String, frequencyOf: (String) -> Int?): String {
+        if (text.isEmpty() || byKey.isEmpty()) return text
+        return TOKEN.replace(text) { match ->
+            val token = match.value
+            val heard = POSSESSIVE.find(token)?.groupValues?.get(1) ?: token
+            if (heard.none { it in APOSTROPHE_CHARS } && mayBeNameMisheard(heard, frequencyOf)) "" else token
+        }
+    }
+
+    private fun mayBeNameMisheard(heard: String, frequencyOf: (String) -> Int?): Boolean {
+        if (heard.length < MIN_HEARD_LENGTH || keyOf(heard) in myKeys) return false
+        val target = byKey[SoundKey.of(heard) ?: return false] ?: return false
+        if (kotlin.math.abs(target.length - heard.length) > MAX_LENGTH_DIFFERENCE) return false
+        val freq = frequencyOf(heard.lowercase()) ?: return true
+        val writtenAsName = heard.first().isUpperCase() && !heard.all { !it.isLetter() || it.isUpperCase() }
+        return writtenAsName && freq < maxOf(MAX_FREQ_NAME, MAX_FREQ_SENTENCE_START)
+    }
+
     private fun replacementFor(heard: String, sentenceStart: Boolean, frequencyOf: (String) -> Int?): String? {
         if (heard.length < MIN_HEARD_LENGTH) return null
         if (keyOf(heard) in myKeys) return null

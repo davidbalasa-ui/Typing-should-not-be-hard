@@ -216,6 +216,22 @@ object LearnedWordsStore {
     }
 
     /**
+     * Forgets [names] in every language, whatever their capitals: the instruction "delete this word from My
+     * words" (audit A4-05). The row used to stay behind, still marked as promoted, so the keyboard kept
+     * offering the word, kept refusing to correct it, and could never learn it afresh.
+     */
+    suspend fun forgetWordsNamed(context: Context, names: Collection<String>): Int {
+        if (names.isEmpty()) return 0
+        val keys = names.map { com.typebetter.personal.keyOf(it) }.toHashSet()
+        val dao = db(context).dao()
+        val ids = dao.allWords().filter { com.typebetter.personal.keyOf(it.word) in keys }.map { it.id }
+        if (ids.isEmpty()) return 0
+        dao.deleteWordsById(ids)
+        invalidate()
+        return ids.size
+    }
+
+    /**
      * Clears the observations — every un-promoted word and every learned pair — and leaves the words the
      * user ended up with alone (issue #375).
      *
