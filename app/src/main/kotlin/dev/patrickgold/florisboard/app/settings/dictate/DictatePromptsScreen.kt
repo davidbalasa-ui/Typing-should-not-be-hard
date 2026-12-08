@@ -64,10 +64,12 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -127,9 +129,19 @@ fun DictatePromptsScreen(
     val db = remember { PromptsDatabaseHelper.getInstance(context) }
     val scope = rememberCoroutineScope()
     val prompts = remember { mutableStateListOf<PromptModel>() }
+    // True once the list has been read, so a prompt missing from it is known to be gone (not just unread).
+    var promptsLoaded by remember { mutableStateOf(false) }
     // The prompt currently being added/edited, or null when the editor is closed. Declared here so
     // every builder lambda (actions, fab, content) shares the same state.
     var editorTarget by remember { mutableStateOf<PromptModel?>(null) }
+    // Which prompt the editor is open on (-1: a new one), saved across a rotation, a theme change or Android
+    // stopping the app in the background, when the screen is recreated (A5-06). The editor is opened on it
+    // again once the list has loaded, and its own fields come back as they were typed.
+    var editorTargetId by rememberSaveable { mutableStateOf<Int?>(null) }
+    fun openEditor(target: PromptModel?) {
+        editorTarget = target
+        editorTargetId = target?.id
+    }
     // Prompts parsed from an import file, awaiting the user's replace-vs-add choice.
     var pendingImport by remember { mutableStateOf<List<PromptModel>?>(null) }
     // A prompt the user chose to contribute to the community library, awaiting the "open GitHub" confirm.
@@ -141,6 +153,7 @@ fun DictatePromptsScreen(
         val all = withContext(Dispatchers.IO) { db.getAll() }
         prompts.clear()
         prompts.addAll(all)
+        promptsLoaded = true
         // Push the change into the live keyboard's prompt flow too (same process, shared singleton),
         // so the Smartbar prompt row/panel reflects adds/edits/deletes/reorders without a reopen.
         DictateController.refreshPrompts(context)
@@ -212,7 +225,7 @@ fun DictatePromptsScreen(
             text = { Text(stringRes(R.string.dictate__prompt_add)) },
             onClick = {
                 // -1 = a not-yet-persisted prompt; defaults mirror the legacy edit screen.
-                editorTarget = PromptModel(-1, 0, "", "", requiresSelection = true, autoApply = false)
+                openEditor(newPromptDraft())
             },
         )
     }
@@ -220,14 +233,28 @@ fun DictatePromptsScreen(
     content {
         LaunchedEffect(Unit) { reload() }
 
+        // The editor was open when the screen was recreated (A5-06): opened again on the same prompt once the
+        // list is in. A prompt deleted meanwhile closes it for good: the saved id is cleared, and the fields
+        // it saved are keyed to that prompt's id (key below), so no other prompt's editor picks them up.
+        LaunchedEffect(promptsLoaded, prompts.size) {
+            val id = editorTargetId ?: return@LaunchedEffect
+            if (editorTarget != null) return@LaunchedEffect
+            val restored = if (id < 0) newPromptDraft() else prompts.firstOrNull { it.id == id }?.copy()
+            if (restored != null) {
+                editorTarget = restored
+            } else if (promptsLoaded) {
+                editorTargetId = null
+            }
+        }
+
         // Deep-linked from a long-pressed prompt chip on the keyboard: open that prompt's editor once
         // the list has loaded. Guarded so it fires a single time (and not again after the user closes
         // the editor, even though the route arg stays put).
-        var deepLinkEditHandled by remember { mutableStateOf(false) }
+        var deepLinkEditHandled by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(editPromptId, prompts.size) {
             if (editPromptId < 0 || deepLinkEditHandled) return@LaunchedEffect
             val target = prompts.firstOrNull { it.id == editPromptId } ?: return@LaunchedEffect
-            editorTarget = target.copy()
+            openEditor(target.copy())
             deepLinkEditHandled = true
         }
 
@@ -311,7 +338,7 @@ fun DictatePromptsScreen(
                             JetPrefListItem(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clickable { editorTarget = prompt.copy() },
+                                    .clickable { openEditor(prompt.copy()) },
                                 text = prompt.name.orEmpty(),
                                 // A typed trigger goes in front of the text, so it is readable without
                                 // opening the prompt which snippet has a shortcut (issue #283).
@@ -347,10 +374,11 @@ fun DictatePromptsScreen(
         }
 
         val target = editorTarget
-        if (target != null) {
+        // Keyed to the prompt, so the editor's saved fields (A5-06) belong to this prompt alone.
+        if (target != null) key(target.id) {
             PromptEditorDialog(
                 initial = target,
-                onDismiss = { editorTarget = null },
+                onDismiss = { openEditor(null) },
                 triggerOwner = { typed ->
                     prompts.firstOrNull {
                         it.id != target.id && it.trigger?.trim().orEmpty().equals(typed, ignoreCase = true)
@@ -384,7 +412,7 @@ fun DictatePromptsScreen(
                         }
                         reload()
                     }
-                    editorTarget = null
+                    openEditor(null)
                 },
                 onDelete = if (target.id < 0) {
                     null
@@ -394,7 +422,7 @@ fun DictatePromptsScreen(
                             withContext(Dispatchers.IO) { db.delete(target.id) }
                             reload()
                         }
-                        editorTarget = null
+                        openEditor(null)
                     }
                 },
             )
@@ -590,6 +618,9 @@ private fun ImportModeDialog(
     }
 }
 
+/** A prompt not saved yet (-1); defaults mirror the legacy edit screen. */
+private fun newPromptDraft() = PromptModel(-1, 0, "", "", requiresSelection = true, autoApply = false)
+
 @Composable
 private fun PromptEditorDialog(
     initial: PromptModel,
@@ -604,12 +635,13 @@ private fun PromptEditorDialog(
     onSave: (name: String, prompt: String, requiresSelection: Boolean, autoApply: Boolean, reasoning: PromptReasoning, trigger: String?) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
-    var name by remember { mutableStateOf(initial.name.orEmpty()) }
-    var text by remember { mutableStateOf(initial.prompt.orEmpty()) }
-    var requiresSelection by remember { mutableStateOf(initial.requiresSelection) }
-    var autoApply by remember { mutableStateOf(initial.autoApply) }
-    var reasoning by remember { mutableStateOf(initial.reasoning) }
-    var trigger by remember { mutableStateOf(initial.trigger.orEmpty()) }
+    // Saved across a rotation or a theme change (A5-06), like the editor being open itself.
+    var name by rememberSaveable { mutableStateOf(initial.name.orEmpty()) }
+    var text by rememberSaveable { mutableStateOf(initial.prompt.orEmpty()) }
+    var requiresSelection by rememberSaveable { mutableStateOf(initial.requiresSelection) }
+    var autoApply by rememberSaveable { mutableStateOf(initial.autoApply) }
+    var reasoning by rememberSaveable { mutableStateOf(initial.reasoning) }
+    var trigger by rememberSaveable { mutableStateOf(initial.trigger.orEmpty()) }
     var showError by remember { mutableStateOf(false) }
     // Set on save when the trigger itself is the problem, so the field can say which of the two it is.
     var triggerError by remember { mutableStateOf<Int?>(null) }

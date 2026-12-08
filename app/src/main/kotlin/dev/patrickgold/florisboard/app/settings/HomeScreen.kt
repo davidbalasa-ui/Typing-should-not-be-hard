@@ -185,6 +185,51 @@ fun HomeScreen() = FlorisScreen {
             }
         }
 
+        // My corrections could not be read at start and were brought back from a weekly copy (or started
+        // empty): said here once, until the user has read it.
+        val listsRecovered by PersonalWords.recoveryNotice.collectAsState()
+        var showListsRecovered by remember { mutableStateOf(false) }
+        listsRecovered?.let { savedAt ->
+            val date = remember(savedAt) {
+                java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(savedAt))
+            }
+            FlorisWarningCard(
+                modifier = Modifier.padding(8.dp),
+                showIcon = false,
+                text = if (savedAt > 0L) {
+                    stringRes(R.string.typebetter__recovered_card, "date" to date)
+                } else {
+                    stringRes(R.string.typebetter__recovered_empty_card)
+                },
+                onClick = { showListsRecovered = true },
+            )
+            if (showListsRecovered) {
+                JetPrefAlertDialog(
+                    title = stringRes(R.string.typebetter__recovered_title),
+                    confirmLabel = stringRes(R.string.action__ok),
+                    onConfirm = {
+                        showListsRecovered = false
+                        PersonalWords.dismissRecoveryNotice()
+                    },
+                    neutralLabel = stringRes(R.string.typebetter__recovered_open),
+                    onNeutral = {
+                        showListsRecovered = false
+                        PersonalWords.dismissRecoveryNotice()
+                        navController.navigate(Routes.Settings.TypeBetterWords)
+                    },
+                    onDismiss = { showListsRecovered = false },
+                ) {
+                    Text(
+                        if (savedAt > 0L) {
+                            stringRes(R.string.typebetter__recovered_message, "date" to date)
+                        } else {
+                            stringRes(R.string.typebetter__recovered_empty_message)
+                        },
+                    )
+                }
+            }
+        }
+
         // TypeBetter: the personal home (David, 2026-11-26; docs/decisions/2026-11-26-personal-settings-page.md).
         // His words and voice first, the keyboard switches next, everything else folded below. Nothing that
         // was here is gone: each old row is still on this screen or one tap away.

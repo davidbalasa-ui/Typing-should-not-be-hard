@@ -57,6 +57,13 @@ object ClipboardFileStorage {
         file.delete()
     }
 
+    /** Every file in the folder by id, with when it was last written (the start-up sweep, A6-04). */
+    fun listFileIds(context: Context): Map<Long, Long> =
+        context.clipboardFilesDir.listFiles()
+            ?.mapNotNull { file -> file.name.toLongOrNull()?.let { it to file.lastModified() } }
+            ?.toMap()
+            .orEmpty()
+
     fun getFileForId(context: Context, id: Long): FsFile {
         return context.clipboardFilesDir.subFile(id.toString())
     }

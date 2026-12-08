@@ -123,6 +123,9 @@ object Backup {
     const val TYPEBETTER_JSON_NAME = "typebetter_personal.json"
     const val LEARNED_WORDS_JSON_NAME = "learned_words.json"
     const val LEARNED_BIGRAMS_JSON_NAME = "learned_bigrams.json"
+    /** TypeBetter's own word-use ranking and its weekly learning counts, as their stores save them (A4-10). */
+    const val WORD_USAGE_TSV_NAME = "word-usage.tsv"
+    const val LEARNING_STATS_TSV_NAME = "learning-stats.tsv"
     const val DICTIONARY_DIR = "dictionary"
     // The user's own symbol pages (issue #342). A setting, so it travels with the preferences, but a file of
     // its own beside them, as on the device; an archive without it is one whose every key was the default.
@@ -329,6 +332,12 @@ fun BackupScreen() = FlorisScreen {
                 // unreadable this file still carries the words last read (or the newest weekly copy's). A
                 // failure to write it fails the backup instead of leaving the lists out without a word.
                 dir.subFile(Backup.TYPEBETTER_JSON_NAME).writeText(com.typebetter.keyboard.PersonalWords.exportText())
+                // Which words are the user's everyday ones, and the What TypeBetter learned counts: without them a
+                // restored phone starts learning from zero. Left out when there are none yet.
+                runCatching { com.typebetter.keyboard.WordUsageStore.exportText() }.getOrNull()
+                    ?.let { dir.subFile(Backup.WORD_USAGE_TSV_NAME).writeText(it) }
+                runCatching { com.typebetter.keyboard.LearningStatsStore.exportText() }.getOrNull()
+                    ?.let { dir.subFile(Backup.LEARNING_STATS_TSV_NAME).writeText(it) }
             }
             // Said, not silent: the archive is still made (settings, corrections, learned words).
             if (personal == null) context.showLongToast(R.string.typebetter__backup_words_left_out)

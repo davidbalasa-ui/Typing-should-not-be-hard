@@ -83,4 +83,27 @@ class LearningStatsTest {
         assertEquals(listOf(monday), weeks.map { it.weekStartDay })
         assertEquals(0, weeks.single()[Event.WORD])
     }
+
+    @Test
+    fun restoringThisPhonesOwnBackupKeepsTheLargerCountsAndDoublesNothing() {
+        val rule = CorrectionRule.entries.first()
+        val s = LearningStats()
+        s.add(Event.AUTO_FIX, monday, 12)
+        s.add(Event.WORD, monday, 40)
+        s.addRule(rule, undone = false, day = monday)
+        val backup = s.toText()
+        s.mergeLarger(backup)
+        val week = s.weeks(monday).single()
+        assertEquals(12, week[Event.AUTO_FIX])
+        assertEquals(40, week[Event.WORD])
+        assertEquals(1, week.ruleAuto(rule))
+
+        // Counts made since the backup stay; a count larger in the backup is taken from it.
+        s.add(Event.WORD, monday, 5)
+        val older = LearningStats().apply { add(Event.AUTO_FIX, monday, 20); add(Event.WORD, monday, 10) }
+        s.mergeLarger(older.toText())
+        val merged = s.weeks(monday).single()
+        assertEquals(20, merged[Event.AUTO_FIX])
+        assertEquals(45, merged[Event.WORD])
+    }
 }
