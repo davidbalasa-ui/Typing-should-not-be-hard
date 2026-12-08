@@ -47,6 +47,21 @@ object StarterPack {
         "Ascendant", "Astra", "Gemini", "Blender",
     )
 
+    /**
+     * The entries of [words] that are everyday words written in lower case in ordinary text: game terms
+     * (smithy, cinders, sigil, owlbear) and English words that are also a name here (blender, dictate,
+     * playwright, grog). The pack spells them with a capital, so they are offered that way, but typed in lower
+     * case they stay as typed ([TypingRules]: audit A1-05, F18). Every other capitalised entry is a name the
+     * pack spelled on purpose (Rory, Claude, GitHub) and is put right even where the dictionary knows it in
+     * lower case. Keys in [keyOf] form.
+     */
+    val everydayWords: Set<String> = listOf(
+        "MiddleMen", "Vesper", "Sepulchre", "Residuum", "Grog", "Dictate", "Playwright", "Blender",
+        "Halfling", "Lightfoot", "Holdfast", "Creel", "Cookfire", "Cookhouse", "Garth", "Smithy", "Guardhouse",
+        "Owlbear", "Griffon", "Stirge", "Treant", "Hatchling", "Cinders", "Sigil", "Regalia", "Counterspell",
+        "Caltrop", "Pylon", "Affixes", "Mythic", "Ascendant",
+    ).mapTo(HashSet()) { keyOf(it) }
+
     private fun auto(typed: String, meant: String) = Fix(typed, meant, FixMode.AUTO, Source.STARTER)
     private fun suggest(typed: String, meant: String) = Fix(typed, meant, FixMode.SUGGEST, Source.STARTER)
 
