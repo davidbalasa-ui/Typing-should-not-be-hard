@@ -10,8 +10,9 @@ package com.typebetter.personal
  *    ([FixMode.SUGGEST]). Nothing else may replace it.
  * 2. **Never change** — a blocked pair is never swapped in automatically; it stays as a suggestion.
  * 3. **My words** — a word on the list is never replaced. Typed in the wrong case it is put right
- *    ("xylos" → "Xylos"), unless it is also an everyday word ("weave"), which is only offered.
- *    Typing the start of one offers it early.
+ *    ("xylos" → "Xylos", "rory" → "Rory"), unless it is also an everyday word, which is only offered
+ *    ([mayEnforceCapital]: "weave", or a starter-pack game term such as "smithy"). Typing the start of one
+ *    offers it early.
  * 4. Everything else is the keyboard's own suggestion, unchanged.
  *
  * Generic over the keyboard's candidate type [C] so this file needs no Android or FlorisBoard types.
@@ -38,6 +39,9 @@ class TypingRules(
             if (current == null || (!current.any { it.isUpperCase() } && word.any { it.isUpperCase() })) put(key, word)
         }
     }
+
+    /** Keys of the My words the starter pack added ([PersonalRules.starterWords]); every other one is the user's own. */
+    private val starterKeys: Set<String> = rules.starterWords.mapTo(HashSet()) { keyOf(it) }
 
     /** Keys in sorted order, for prefix completion by binary search. */
     private val sortedKeys: List<String> = wordsByKey.keys.sorted()
@@ -93,7 +97,8 @@ class TypingRules(
             if (target != word) {
                 // Only a deliberate spelling is enforced: "rory" → "Rory", but "weave" stays "weave" even
                 // though the list has the faction name "Weave".
-                val auto = autoCorrect && target.any { it.isUpperCase() } && !isCommonWord(keyOf(word)) && !rules.isBlockedAt(word, target, wordBefore)
+                val auto = autoCorrect && target.any { it.isUpperCase() } && mayEnforceCapital(myWord, isCommonWord) &&
+                    !rules.isBlockedAt(word, target, wordBefore)
                 front += Entry(target, auto, Origin.MY_WORD, stockFor(target))
             }
         }
@@ -135,6 +140,31 @@ class TypingRules(
         apply(typed, emptyList<String>(), { it }, { false }, autoCorrect, wordBefore = wordBefore)
             .firstOrNull { it.origin == Origin.FIX && it.autoCommit }
             ?.text
+
+    /**
+     * Whether Space may put the capitals of [myWord] on the same word typed without them (audit A1-05). "Is the
+     * lower-case form a dictionary word" alone was wrong both ways: the bundled English dictionary lists names in
+     * lower case too (rory, claude, github), and many game terms of the starter pack are no dictionary word at
+     * all (smithy, cinders, sigil), so names stayed lower case and game terms were capitalised in every chat.
+     *
+     * - A word the starter pack added ([starterKeys]): the pack says which of its entries are everyday words
+     *   ([StarterPack.everydayWords], only offered); the rest are names it spelled on purpose (enforced).
+     * - A word the user added: enforced, unless its lower-case form is an ordinary dictionary word
+     *   ([isCommonWord]) and nothing says it is a name: no capital inside a mixed-case spelling (GitHub,
+     *   WeaveMaker) and not on the English lists of names and places ([ProperNouns.isName], which counts the
+     *   names never capitalised on their own too, so a "Tim" the user added is put right). So "Rory", "Tim" and
+     *   "GitHub" are put right, "Weave" is offered. An all-capitals word is not mixed case: "IT", "US", "AM",
+     *   "WHO" are only offered where the lower-case form is a dictionary word, or "is it ok" would become
+     *   "is IT ok" (an acronym the dictionary does not know, "NASA", is still put right).
+     */
+    private fun mayEnforceCapital(myWord: String, isCommonWord: (String) -> Boolean): Boolean {
+        val key = keyOf(myWord)
+        if (key in starterKeys) return key !in StarterPack.everydayWords
+        return !isCommonWord(key) || isMixedCase(myWord) || ProperNouns.isName(key)
+    }
+
+    /** A capital after the first letter and a lower-case letter somewhere (GitHub, WeaveMaker, NPCs); not "IT". */
+    private fun isMixedCase(word: String): Boolean = CaseStyle.hasInnerCapital(word) && word.any { it.isLowerCase() }
 
     /**
      * True when [word] is the part before an apostrophe or hyphen of a My word ("Ba" of "Ba'al"), and not a
