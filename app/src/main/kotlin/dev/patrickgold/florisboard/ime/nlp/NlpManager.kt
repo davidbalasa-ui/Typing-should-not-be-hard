@@ -667,6 +667,8 @@ class NlpManager(context: Context) {
         tapPoints: FloatArray?,
         weight: Int = 1,
         trustedByUser: Boolean = false,
+        /** Off when the strip must stay as it is: a glide has just put its other readings there (issue #127). */
+        refreshStrip: Boolean = true,
     ) {
         if (word.isBlank() || !prefs.wordLearningIsOn) return
         val subtype = subtypeManager.activeSubtype
@@ -686,7 +688,7 @@ class NlpManager(context: Context) {
             if (outcome.readyForPromotion) promoteLearnedWord(subtype, outcome)
             // From the second sighting the word may appear in the strip, so the suggestions standing on
             // screen are now out of date for the word that is about to be typed next.
-            suggest(subtype, editorInstance.activeContent)
+            if (refreshStrip) suggest(subtype, editorInstance.activeContent)
         }
     }
 

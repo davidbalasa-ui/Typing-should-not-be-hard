@@ -73,9 +73,10 @@ internal object WordLearningGate {
 
     /**
      * TypeBetter: what a *kept* undo adds on top of [REJECTION_WEIGHT]: the correction was taken back and the
-     * user then went on with the word (the ↶ chip, or Backspace and the next key). Together they reach
-     * [SIGHTINGS_FOR_PROMOTION], so a new name is corrected once at most: taken back and kept, it is the
-     * user's word. A Backspace undo alone may be the start of deleting the word, so it stays at two.
+     * user then went on with the word still standing (after the ↶ chip or Backspace, at the next key that
+     * writes). Together they reach [SIGHTINGS_FOR_PROMOTION], so a new name is corrected once at most: taken
+     * back and kept, it is the user's word. The undo alone stays at two: it may be the start of deleting the
+     * word, or of fixing a typo by hand that the keyboard corrected to the wrong word.
      */
     const val KEPT_UNDO_WEIGHT = 1
 

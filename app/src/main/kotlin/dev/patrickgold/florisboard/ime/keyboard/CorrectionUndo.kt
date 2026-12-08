@@ -119,4 +119,16 @@ object CorrectionUndo {
         return lower.length == 3 && lower.endsWith("ed") && stem.isNotEmpty() &&
             lower[0] == stem.last().lowercaseChar()
     }
+
+    /**
+     * TypeBetter: whether [corrected] is [typed] with only accents or apostrophes put back (`czesc` → cześć,
+     * `didnt` → didn't). Such a correction keeps its own bar for being left alone (taken back twice); a kept
+     * undo does not make the bare spelling the user's word at once.
+     */
+    fun isRestoration(typed: String, corrected: String): Boolean {
+        fun bare(word: String) = java.text.Normalizer.normalize(word, java.text.Normalizer.Form.NFD)
+            .filterNot { Character.getType(it) == Character.NON_SPACING_MARK.toInt() || it == '\'' || it == '’' }
+            .lowercase()
+        return typed != corrected && bare(typed) == bare(corrected)
+    }
 }
