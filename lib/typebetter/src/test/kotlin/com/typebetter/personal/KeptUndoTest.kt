@@ -38,13 +38,17 @@ class KeptUndoTest {
         assertNull(back.confirmUndo("cam", "can", "old", 4).stopped)
     }
 
+    /** The correction is made, taken back and the word kept: what the keyboard records, in its order. */
+    private fun PersonalRules.madeAndUndoKept(typed: String, corrected: String, spot: String, now: Long): ConfirmedUndo =
+        noteCorrectionMade(typed, corrected, now).recordRevert(typed, corrected).first.confirmUndo(typed, corrected, spot, now)
+
     @Test
     fun `a correction that stands more often than it is undone is not stopped`() {
-        var rules = PersonalRules().confirmUndo("ans", "and", "this", 1).rules
+        var rules = PersonalRules().madeAndUndoKept("ans", "and", "this", 1).rules
         // Made and left standing five times, then made and undone twice more.
-        repeat(5) { rules = rules.noteCorrectionMade("ans", "and") }
-        rules = rules.noteCorrectionMade("ans", "and").confirmUndo("ans", "and", "that", 2).rules
-        val third = rules.noteCorrectionMade("ans", "and").confirmUndo("ans", "and", "it", 3)
+        repeat(5) { rules = rules.noteCorrectionMade("ans", "and", 2) }
+        rules = rules.madeAndUndoKept("ans", "and", "that", 2).rules
+        val third = rules.madeAndUndoKept("ans", "and", "it", 3)
         assertNull(third.stopped)
         assertEquals(5, third.rules.keptCorrectionCounts[pairKey("ans", "and")])
         // …but each spot it was undone in is still left alone.
@@ -53,7 +57,7 @@ class KeptUndoTest {
         var later = third.rules
         var stopped: NeverChange? = null
         repeat(3) {
-            val out = later.noteCorrectionMade("ans", "and").confirmUndo("ans", "and", "word$it", 4)
+            val out = later.madeAndUndoKept("ans", "and", "word$it", 4)
             later = out.rules
             stopped = stopped ?: out.stopped
         }
@@ -61,9 +65,77 @@ class KeptUndoTest {
     }
 
     @Test
+    fun `a correction undone and then deleted did not stand either`() {
+        var rules = PersonalRules().madeAndUndoKept("ans", "and", "this", 1).rules
+        rules = rules.madeAndUndoKept("ans", "and", "that", 2).rules
+        // Three times: corrected, Backspace, and the word deleted (never kept).
+        repeat(3) { rules = rules.noteCorrectionMade("ans", "and", 3).recordRevert("ans", "and").first }
+        assertEquals(0, rules.keptCorrectionCounts[pairKey("ans", "and")])
+        assertNotNull(rules.madeAndUndoKept("ans", "and", "it", 4).stopped)
+    }
+
+    @Test
+    fun `a learned correction that mostly stands is not forgotten`() {
+        var rules = PersonalRules()
+        repeat(2) { rules = rules.recordManualFix("tk", "to", typedIsWord = false, now = 1).first }
+        rules = rules.madeAndUndoKept("tk", "to", "a", 2).rules
+        repeat(6) { rules = rules.noteCorrectionMade("tk", "to", 3) }
+        val second = rules.madeAndUndoKept("tk", "to", "b", 4)
+        assertNull(second.forgot)
+        assertNotNull(second.rules.fixFor("tk"))
+    }
+
+    @Test
+    fun `a correction learned again after being forgotten starts clean`() {
+        var rules = PersonalRules()
+        repeat(2) { rules = rules.recordManualFix("tk", "to", typedIsWord = false, now = 1).first }
+        rules = rules.confirmUndo("tk", "to", "a", 2).rules.confirmUndo("tk", "to", "b", 3).rules
+        assertNull(rules.fixFor("tk"))
+        assertTrue(rules.keptUndoCounts.isEmpty())
+        repeat(2) { rules = rules.recordManualFix("tk", "to", typedIsWord = false, now = 4).first }
+        val once = rules.confirmUndo("tk", "to", "c", 5)
+        assertNull(once.stopped); assertNull(once.forgot)
+        assertNotNull(once.rules.fixFor("tk"))
+    }
+
+    @Test
+    fun `a starter correction can be stopped, an imported one cannot`() {
+        var starter = PersonalRules().withFix(Fix("teh", "the", source = Source.STARTER))
+        var imported = PersonalRules().withFix(Fix("teh", "the", source = Source.IMPORTED))
+        var stopped = false
+        repeat(3) {
+            starter = starter.confirmUndo("teh", "the", "w$it", it.toLong()).also { out -> stopped = stopped || out.stopped != null }.rules
+            imported = imported.confirmUndo("teh", "the", "w$it", it.toLong()).rules
+        }
+        assertTrue(stopped)
+        assertNull(starter.fixFor("teh"))
+        assertNotNull(imported.fixFor("teh"))
+    }
+
+    @Test
+    fun `my own never change clears the counts`() {
+        var rules = PersonalRules().confirmUndo("cam", "can", "a", 1).rules.confirmUndo("cam", "can", "b", 2).rules
+        rules = rules.withNeverChange(NeverChange("cam", "can")).withoutNeverChange("cam", "can")
+        assertNull(rules.confirmUndo("cam", "can", "c", 3).stopped)
+    }
+
+    @Test
+    fun `forgetting a learned correction from the chip does not also ask`() {
+        var rules = PersonalRules()
+        repeat(2) { rules = rules.recordManualFix("tk", "to", typedIsWord = false, now = 1).first }
+        rules = StripOffers.afterChipUndo(rules, "tk", "to", "a", isMyWord = true, now = 2).first
+        val (after, offers) = StripOffers.afterChipUndo(rules, "tk", "to", "b", isMyWord = true, now = 3)
+        assertNull(after.fixFor("tk"))
+        assertTrue(offers.none { it is StripOffer.StopChanging })
+    }
+
+    @Test
     fun `corrections never undone are not counted at all`() {
         val rules = PersonalRules()
         assertSame(rules, rules.noteCorrectionMade("tbe", "the"))
+        // …nor for a pair whose last kept undo is too old to matter, or at the cap.
+        val old = PersonalRules().confirmUndo("cam", "can", "the", 1).rules
+        assertSame(old, old.noteCorrectionMade("cam", "can", 1 + 61 * day))
     }
 
     @Test

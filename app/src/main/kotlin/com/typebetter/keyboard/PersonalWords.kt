@@ -644,7 +644,7 @@ object PersonalWords {
      */
     fun onCorrectionMade(typed: String, corrected: String) {
         if (pairKey(typed, corrected) !in _rules.value.keptUndoCounts) return
-        update { it.noteCorrectionMade(typed, corrected) }
+        update { it.noteCorrectionMade(typed, corrected, System.currentTimeMillis()) }
     }
 
     /** Takes back a correction TypeBetter stopped making after it was undone three times ([StripOffer.Stopped]). */

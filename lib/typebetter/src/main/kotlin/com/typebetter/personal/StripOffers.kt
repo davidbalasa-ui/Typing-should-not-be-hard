@@ -75,7 +75,9 @@ object StripOffers {
     ): Pair<PersonalRules, List<StripOffer>> {
         val (counted, offers) = afterUndo(rules, typed, corrected, isMyWord)
         val confirmed = counted.confirmUndo(typed.trim(), corrected.trim(), wordBefore, now)
-        val stop = confirmed.stopped ?: return confirmed.rules to offers
+        // A learned correction just forgotten leaves nothing to ask about.
+        val stop = confirmed.stopped
+            ?: return confirmed.rules to if (confirmed.forgot != null) offers.filterNot { it is StripOffer.StopChanging } else offers
         // Switched off for good just now: that answers the question, so it is said instead of asked.
         return confirmed.rules to
             listOf(StripOffer.Stopped(stop.typed, stop.blocked)) + offers.filterNot { it is StripOffer.StopChanging }
