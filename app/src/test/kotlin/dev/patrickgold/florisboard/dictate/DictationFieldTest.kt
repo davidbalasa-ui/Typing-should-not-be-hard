@@ -52,14 +52,44 @@ class DictationFieldTest {
     }
 
     @Test
-    fun aVariationOrFlagChangeOnTheSameFieldIsStillThatField() {
-        // A "show password" toggle: text password (0x81) becomes visible password (0x91), same class.
+    fun aShowPasswordToggleIsStillThatField() {
+        // Text password (0x81) becomes visible password (0x91), and a web page's password field (0xe1).
         val hidden = DictationField.key("com.bank", 3, "pin", textType or 0x00000080)
         val shown = DictationField.key("com.bank", 3, "pin", textType or 0x00000090)
+        val web = DictationField.key("com.bank", 3, "pin", textType or 0x000000e0)
         assertTrue(DictationField.mayWrite(hidden, shown))
-        // An app adding a flag (multi-line, no suggestions) to the same field.
-        assertTrue(DictationField.mayWrite(chat, DictationField.key("com.chat", 7, "compose", textType)))
+        assertTrue(DictationField.mayWrite(shown, hidden))
+        assertTrue(DictationField.mayWrite(web, shown))
+        // A number PIN (number password, 0x12) is not a text password, nor a plain number field.
+        val numberPin = DictationField.key("com.bank", 3, "pin", numberType or 0x00000010)
+        assertFalse(DictationField.mayWrite(hidden, numberPin))
+        assertFalse(DictationField.mayWrite(DictationField.key("com.bank", 3, "pin", numberType), numberPin))
+    }
+
+    @Test
+    fun aFlagChangeOnTheSameFieldIsStillThatField() {
+        // An app adding a flag (multi-line 0x20000, no suggestions 0x80000) to the same field.
+        assertTrue(DictationField.mayWrite(chat, DictationField.key("com.chat", 7, "compose", messageType or 0x00020000)))
         assertTrue(DictationField.mayWrite(chat, DictationField.key("com.chat", 7, "compose", messageType or 0x00080000)))
+        val password = DictationField.key("com.web", 1, null, textType or 0x000000e0)
+        assertTrue(DictationField.mayWrite(password, DictationField.key("com.web", 1, null, textType or 0x000000e0 or 0x00080000)))
+    }
+
+    @Test
+    fun fieldsSharingAHostViewAreToldApartByTheirVariation() {
+        // Chrome, a WebView or a Compose app: every field has the host view's id and no name.
+        val username = DictationField.key("com.android.chrome", 42, null, textType or 0x000000d0) // web email
+        val password = DictationField.key("com.android.chrome", 42, null, textType or 0x000000e0) // web password
+        assertNotEquals(username, password)
+        assertFalse(DictationField.mayWrite(username, password))
+        assertFalse(DictationField.mayWrite(password, username))
+        // A plain text username next to a (visible) password.
+        val plainUser = DictationField.key("com.android.chrome", 42, null, textType)
+        assertFalse(DictationField.mayWrite(plainUser, DictationField.key("com.android.chrome", 42, null, textType or 0x00000090)))
+        // A mail's subject (0x30) and its body (long message, 0x50).
+        val subject = DictationField.key("com.mail", 9, null, textType or 0x00000030)
+        val body = DictationField.key("com.mail", 9, null, textType or 0x00000050 or 0x00020000)
+        assertFalse(DictationField.mayWrite(subject, body))
     }
 
     @Test

@@ -1375,12 +1375,18 @@ object DictateController {
     /**
      * Called when the keyboard starts on a field (see [FlorisImeService.onStartInputView]). A keyboard
      * recording that runs on into a password or incognito field is no longer one the next process may offer
-     * if this one dies (A3-02, #383): its recovery marker is taken back. Nothing else about the recording
-     * changes; the keyboard going away still decides what is kept ([stashRecording]).
+     * if this one dies (A3-02, #383): its recovery marker is taken back. It also counts as a sensitive
+     * field's recording from then on ([recordingFieldSensitive]), so going back to an ordinary field before
+     * the keyboard hides does not get it kept in the interrupted slot either ([stashRecording]). That flag
+     * is read only there and at the start's own marking; where the finished text goes and whether History
+     * keeps it are still decided by the field open when it is sent.
      */
     fun onKeyboardFieldStarted(context: Context) {
         if (outputTarget != OutputTarget.IME || _state.value !is UiState.Recording) return
-        if (isSensitiveKeyboardField(context.applicationContext)) recorder?.withdrawRecoverable()
+        if (isSensitiveKeyboardField(context.applicationContext)) {
+            recordingFieldSensitive = true
+            recorder?.withdrawRecoverable()
+        }
     }
 
     /** Stops the recognition recording and transcribes it; the result flows to the recognition callback. */
