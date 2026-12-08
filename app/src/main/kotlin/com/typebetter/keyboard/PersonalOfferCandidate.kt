@@ -27,6 +27,7 @@ class PersonalOfferCandidate(
         is StripOffer.Learned -> context.getString(R.string.typebetter__offer_learned_title)
         // The word as it was typed, so the chip shows what a tap brings back.
         is StripOffer.Undo -> offer.typed
+        is StripOffer.Stopped -> context.getString(R.string.typebetter__offer_stopped_title)
     }
 
     override val secondaryText: CharSequence = when (offer) {
@@ -35,6 +36,8 @@ class PersonalOfferCandidate(
         is StripOffer.Learned ->
             "${offer.typed} → ${offer.meant} · ${context.getString(R.string.typebetter__offer_learned_hint)}"
         is StripOffer.Undo -> context.getString(R.string.typebetter__offer_undo_hint)
+        is StripOffer.Stopped ->
+            "${offer.typed} → ${offer.corrected} · ${context.getString(R.string.typebetter__offer_learned_hint)}"
     }
 
     override val confidence: Double = 1.0
@@ -47,6 +50,7 @@ class PersonalOfferCandidate(
         is StripOffer.StopChanging -> Icons.Default.Block
         is StripOffer.Learned -> Icons.Default.AutoFixHigh
         is StripOffer.Undo -> Icons.AutoMirrored.Filled.Undo
+        is StripOffer.Stopped -> Icons.Default.Block
     }
 
     /** Not for [StripOffer.Undo], which the strip hands to the keyboard (it changes the text). */

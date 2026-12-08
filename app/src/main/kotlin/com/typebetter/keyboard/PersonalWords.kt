@@ -20,6 +20,7 @@ import com.typebetter.personal.StripOffers
 import com.typebetter.personal.TranscriptFixer
 import com.typebetter.personal.TypingRules
 import com.typebetter.personal.keyOf
+import com.typebetter.personal.pairKey
 import dev.patrickgold.florisboard.ime.dictionary.DictionaryManager
 import dev.patrickgold.florisboard.ime.dictionary.FREQUENCY_MAX
 import dev.patrickgold.florisboard.ime.dictionary.UserDictionaryEntry
@@ -553,23 +554,18 @@ object PersonalWords {
      */
     fun onCorrectionUndone(typed: String, corrected: String, remember: Boolean) {
         val ticket = newOfferTicket()
-        scope.launch {
-            val mine = isMyWord(typed)
-            if (!remember) {
-                setOffers(
-                    ticket,
-                    StripOffers.afterUndo(_rules.value, typed, corrected, mine).second
-                        .filterIsInstance<StripOffer.AddWord>(),
-                )
-                return@launch
-            }
-            var offers: List<StripOffer> = emptyList()
+        // Counted here and now, not in the coroutine below: the next key may already say the word was kept
+        // ([onUndoKept]), and that weighs the undo against the count this takes back (PersonalRules.recordRevert).
+        var ask = false
+        if (remember) {
             update { rules ->
-                val (updated, shown) = StripOffers.afterUndo(rules, typed, corrected, mine)
-                offers = shown
+                val (updated, asked) = rules.recordRevert(typed.trim(), corrected.trim())
+                ask = asked
                 updated
             }
-            setOffers(ticket, offers)
+        }
+        scope.launch {
+            setOffers(ticket, StripOffers.offersAfterUndo(typed, corrected, ask, isMyWord(typed)))
         }
     }
 
@@ -629,6 +625,30 @@ object PersonalWords {
             setOffers(ticket, offers, atWord)
         }
     }
+
+    /**
+     * Backspace put [typed] back where autocorrect had written [corrected], after [wordBefore], and the user
+     * typed on, so the word was kept: the correction is not made again in that spot, and kept undos add up
+     * ([StripOffers.afterUndoKept]). The undo itself was counted when it happened ([onCorrectionUndone]).
+     */
+    fun onUndoKept(typed: String, corrected: String, wordBefore: String) = update { rules ->
+        StripOffers.afterUndoKept(rules, typed, corrected, wordBefore, System.currentTimeMillis())
+    }
+
+    /**
+     * The keyboard just turned [typed] into [corrected] by itself. Counted only for a correction the user has
+     * taken back and kept before ([PersonalRules.noteCorrectionMade]); for any other nothing changes or is saved.
+     */
+    fun onCorrectionMade(typed: String, corrected: String) {
+        val now = System.currentTimeMillis()
+        val rules = _rules.value
+        // The same object back means not counted (never undone, too long ago, at the cap): no write at all.
+        if (rules.noteCorrectionMade(typed, corrected, now) === rules) return
+        update { it.noteCorrectionMade(typed, corrected, now) }
+    }
+
+    /** Takes back a correction TypeBetter stopped making after it was undone three times ([StripOffer.Stopped]). */
+    fun removeLearnedStop(typed: String, blocked: String) = update { it.withoutLearnedStop(typed, blocked) }
 
     /** Takes back a "Left as you typed it" entry: the correction is made after that word again. */
     fun removeContextBlock(block: com.typebetter.personal.ContextBlock) = update { it.withoutContextBlock(block) }
@@ -746,6 +766,8 @@ object PersonalWords {
             // Changes the text, so the strip hands it to the keyboard (KeyboardManager.undoCorrectionFromChip);
             // reaching here only ends the chip.
             is StripOffer.Undo -> Unit
+            // Taken back: only the stop the keyboard made by itself goes; the spots it was undone in stay.
+            is StripOffer.Stopped -> removeLearnedStop(offer.typed, offer.corrected)
         }
     }
 

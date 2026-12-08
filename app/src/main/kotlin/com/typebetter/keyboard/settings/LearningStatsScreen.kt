@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -206,6 +207,27 @@ fun LearningStatsScreen() = FlorisScreen {
                     },
                     trailing = {
                         IconButton(onClick = { PersonalWords.removeContextBlock(spot) }) {
+                            Icon(Icons.Default.Close, contentDescription = removeLabel)
+                        }
+                    },
+                )
+            }
+        }
+
+        // ── Stopped for good (three kept undos of one correction) ──
+        val stops = remember(rules.neverChange) {
+            rules.neverChange.filter { it.source == Source.LEARNED }.sortedByDescending { it.addedAt }
+        }
+        if (stops.isNotEmpty()) {
+            TbSectionLabel(stringRes(R.string.typebetter__learned_stops))
+            for (stop in stops) {
+                val removeLabel = stringRes(R.string.typebetter__learned_stop_remove)
+                TbRow(
+                    title = stringRes(R.string.typebetter__learned_spot_title, "typed" to stop.typed, "blocked" to stop.blocked),
+                    icon = Icons.Default.Block,
+                    summary = stringRes(R.string.typebetter__learned_stop_summary),
+                    trailing = {
+                        IconButton(onClick = { PersonalWords.removeLearnedStop(stop.typed, stop.blocked) }) {
                             Icon(Icons.Default.Close, contentDescription = removeLabel)
                         }
                     },

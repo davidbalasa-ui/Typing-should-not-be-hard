@@ -761,6 +761,44 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return
         val offer = chipFor(correction) ?: return
         PersonalWords.showUndoChip(offer, atWord = CorrectionUndo.wordAtEnd(correction.inserted))
+        // Kept undos are weighed against how often the same correction is left standing (PersonalRules.confirmUndo).
+        if (!activeState.isIncognitoMode && prefs.wordLearningIsOn) PersonalWords.onCorrectionMade(offer.typed, offer.corrected)
+    }
+
+    /**
+     * TypeBetter: a correction Backspace just took back, until the next key says whether the typed word was
+     * kept ([confirmUndoKept]) or the Backspace was only the start of deleting it.
+     */
+    private data class UndoneCorrection(
+        val typed: String,
+        val corrected: String,
+        val wordBefore: String,
+        /** No space or mark stands behind the word (a glided one): a letter typed now changes it, so it was not kept. */
+        val wordOpen: Boolean,
+        /** What the undo wrote (the word and what stood behind it): the text must still end in it to count as kept. */
+        val tail: String,
+    )
+
+    private var undoneAwaitingKeep: UndoneCorrection? = null
+
+    /**
+     * TypeBetter: the user went on after a Backspace undo, so the typed word was kept. That says what a tap on
+     * the ↶ chip says: the correction is not made again after the same word, and kept undos of one correction
+     * add up ([PersonalWords.onUndoKept]). Only while the cursor still stands right behind the restored word
+     * (read from the editor: a tap elsewhere, a selection or an edit inside the word is not keeping it).
+     * [changesOpenWord] is whether what comes next would change a word that has nothing behind it yet (a
+     * letter, an apostrophe, a pick from the strip) instead of ending it.
+     */
+    private fun confirmUndoKept(changesOpenWord: Boolean) {
+        val undone = undoneAwaitingKeep ?: return
+        undoneAwaitingKeep = null
+        if (undone.wordOpen && changesOpenWord) return
+        if (activeState.isIncognitoMode || activeState.keyVariation == KeyVariation.PASSWORD) return
+        if (isVerbatimField() || !prefs.wordLearningIsOn) return
+        if (editorInstance.activeContent.selection.isSelectionMode) return
+        val got = editorInstance.textBeforeCursorFromEditor(undone.tail.length) ?: return
+        if (got != undone.tail) return
+        PersonalWords.onUndoKept(undone.typed, undone.corrected, undone.wordBefore)
     }
 
     private fun chipFor(correction: AutoCorrection): StripOffer.Undo? {
@@ -911,6 +949,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         flushGlideUsage()
         editedWord = null
         lastAutoFixed = null
+        // Not confirmed from here: the app's Send has already cleared the text by now, and a restart of the same
+        // field says nothing about the word. The keyboard's own Enter or Send key confirms in onInputKeyUp.
+        undoneAwaitingKeep = null
         lastGlided = null
         pendingGlideFix = null
         pendingGlideUsage = null
@@ -1206,6 +1247,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             return
         }
         pendingExpansion = null // this write does not come through onInputKeyUp (issue #283)
+        // TypeBetter: a pick from the strip after a Backspace undo moves on (or replaces a word still open).
+        if (byUser) confirmUndoKept(changesOpenWord = true)
         // A tap on the strip replaces whatever the previous correction left behind, so there is nothing
         // left to take back. [commitAutoCorrection] re-arms it immediately afterwards for its own case.
         pendingAutoCorrection = null
@@ -1329,6 +1372,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      */
     fun commitGesture(word: String, alternatives: List<String> = emptyList()) {
         // Same as above: a glide never passes through onInputKeyUp (issues #283, #295).
+        // A glide after a Backspace undo starts the next word: the undone word was kept.
+        confirmUndoKept(changesOpenWord = false)
         pendingExpansion = null
         pendingAutoCorrection = null
         PersonalWords.dropUndoChip()
@@ -1823,6 +1868,12 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                 )
             } else {
                 PersonalWords.onCorrectionUndone(restored, corrected, remember = prefs.wordLearningIsOn)
+                // Whether the word is kept shows at the next key. Same corrections as the ↶ chip (chipFor).
+                if (chipFor(correction) != null && spot != null) {
+                    undoneAwaitingKeep = UndoneCorrection(
+                        restored, corrected, spot, wordOpen = boundary.isEmpty(), tail = correction.replaced + boundary,
+                    )
+                }
             }
         }
         if (restored.isNotEmpty()) {
@@ -1889,6 +1940,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * Handles a [KeyCode.DELETE] event.
      */
     private fun handleBackwardDelete(unit: OperationUnit) {
+        // TypeBetter: a second Backspace after an undo is deleting the word, not keeping it (also a held key).
+        undoneAwaitingKeep = null
         if (inputEventDispatcher.isPressed(KeyCode.SHIFT)) {
             return handleForwardDelete(unit)
         }
@@ -2815,6 +2868,14 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // Shift over a selection, which cycles its capitals. Where the cursor stood when the first such
         // key was let through is remembered: a tap elsewhere in the text in between must not make the
         // backspace rewrite some other word that happens to read the same.
+        // A Backspace undo counts as kept once a key that writes follows it; another Backspace is deleting.
+        // Keys that write nothing (Shift, arrows, layers) leave it open; the text is checked when it is confirmed.
+        if (data.code == KeyCode.DELETE) {
+            undoneAwaitingKeep = null
+        } else if (data.code > 0) {
+            val joinsWord = Character.isLetterOrDigit(data.code) || data.code == '\''.code || data.code == '’'.code || data.code == '-'.code
+            confirmUndoKept(changesOpenWord = joinsWord)
+        }
         if (data.code != KeyCode.DELETE) {
             val content = editorInstance.activeContent
             val anyPending = pendingExpansion != null || pendingAutoCorrection != null || pendingGlideWord != null

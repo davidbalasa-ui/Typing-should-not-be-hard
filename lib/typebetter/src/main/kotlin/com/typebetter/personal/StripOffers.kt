@@ -14,6 +14,8 @@ package com.typebetter.personal
  * - [Undo] — right after the keyboard corrected a word by itself: "↶ tbe". One tap puts the word back as it
  *   was typed and stops that correction after the same word in front ([ContextBlock]). It lasts as long as
  *   Backspace could take the correction back: until the next key that changes the text.
+ * - [Stopped] — right after the third kept undo of one correction switched it off everywhere
+ *   ([PersonalRules.confirmUndo]): says so, and one tap takes that back.
  */
 sealed interface StripOffer {
     data class AddWord(val word: String) : StripOffer
@@ -21,6 +23,7 @@ sealed interface StripOffer {
     data class Learned(val typed: String, val meant: String) : StripOffer
     /** [typed] was corrected to [corrected]; [wordBefore] is the spot ([ContextBlocks.wordBefore]). */
     data class Undo(val typed: String, val corrected: String, val wordBefore: String) : StripOffer
+    data class Stopped(val typed: String, val corrected: String) : StripOffer
 }
 
 /** The word the offer is about: the one to add, or the one that keeps being corrected. */
@@ -32,6 +35,7 @@ val StripOffer.word: String
         is StripOffer.Learned -> meant
         // The corrected word stands in the editor (a glided one is still the word being composed).
         is StripOffer.Undo -> corrected
+        is StripOffer.Stopped -> typed
     }
 
 object StripOffers {
@@ -46,19 +50,27 @@ object StripOffers {
         corrected: String,
         isMyWord: Boolean,
     ): Pair<PersonalRules, List<StripOffer>> {
+        val (updated, ask) = rules.recordRevert(typed.trim(), corrected.trim())
+        return updated to offersAfterUndo(typed, corrected, ask, isMyWord)
+    }
+
+    /**
+     * The offers of [afterUndo] alone, for a caller that counted the undo itself ([PersonalRules.recordRevert],
+     * whose answer is [ask]) before it could look up whether the word is one of My words.
+     */
+    fun offersAfterUndo(typed: String, corrected: String, ask: Boolean, isMyWord: Boolean): List<StripOffer> {
         val word = typed.trim()
-        val (updated, ask) = rules.recordRevert(word, corrected.trim())
-        val offers = buildList {
+        return buildList {
             if (ask) add(StripOffer.StopChanging(word, corrected.trim()))
             if (!isMyWord && looksAddable(word)) add(StripOffer.AddWord(word))
         }
-        return updated to offers
     }
 
     /**
      * The ↶ chip just put [typed] back where autocorrect had written [corrected], after [wordBefore]. A tap on
      * the chip is a plainer statement than a Backspace (which may only be the start of deleting the word), so
-     * besides counting the undo as [afterUndo] does, the correction is blocked at once in that spot.
+     * besides counting the undo as [afterUndo] does, it counts as kept at once ([PersonalRules.confirmUndo]): the
+     * correction is blocked in that spot, and enough of them stop it everywhere ([StripOffer.Stopped]).
      */
     fun afterChipUndo(
         rules: PersonalRules,
@@ -69,8 +81,23 @@ object StripOffers {
         now: Long = 0L,
     ): Pair<PersonalRules, List<StripOffer>> {
         val (counted, offers) = afterUndo(rules, typed, corrected, isMyWord)
-        return counted.withContextBlock(typed.trim(), corrected.trim(), wordBefore, now) to offers
+        val confirmed = counted.confirmUndo(typed.trim(), corrected.trim(), wordBefore, now)
+        // A learned correction just forgotten leaves nothing to ask about.
+        val stop = confirmed.stopped
+            ?: return confirmed.rules to if (confirmed.forgot != null) offers.filterNot { it is StripOffer.StopChanging } else offers
+        // Switched off for good just now: that answers the question, so it is said instead of asked.
+        return confirmed.rules to
+            listOf(StripOffer.Stopped(stop.typed, stop.blocked)) + offers.filterNot { it is StripOffer.StopChanging }
     }
+
+    /**
+     * Backspace put [typed] back where autocorrect had written [corrected], after [wordBefore], and the user
+     * then typed on: the word was kept, which says what a tap on the ↶ chip says. The undo itself was already
+     * counted ([afterUndo]); this adds what only a kept undo earns ([PersonalRules.confirmUndo]). No offer:
+     * the user is in the next word by now.
+     */
+    fun afterUndoKept(rules: PersonalRules, typed: String, corrected: String, wordBefore: String, now: Long = 0L): PersonalRules =
+        rules.confirmUndo(typed.trim(), corrected.trim(), wordBefore, now).rules
 
     /** A word was finished as typed. Offers it when the keyboard does not know it. */
     fun afterWord(word: String, isKnown: Boolean, isMyWord: Boolean): StripOffer? {

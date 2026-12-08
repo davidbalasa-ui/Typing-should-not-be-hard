@@ -344,7 +344,12 @@ fun MyWordsScreen() = FlorisScreen {
                     {
                         editingBlock = null
                         pendingDelete = "${entry.typed}  ↛  ${entry.blocked}" to {
-                            PersonalWords.removeNeverChange(entry.typed, entry.blocked)
+                            // A stop the keyboard made after undos gives back the correction it switched off.
+                            if (entry.source == Source.LEARNED) {
+                                PersonalWords.removeLearnedStop(entry.typed, entry.blocked)
+                            } else {
+                                PersonalWords.removeNeverChange(entry.typed, entry.blocked)
+                            }
                         }
                     }
                 } else {
