@@ -163,3 +163,49 @@ class UndoChipWordAtEndTest {
         assertFalse(CorrectionUndo.isRestoration("same", "same"))
     }
 }
+
+/**
+ * Backspace takes a correction back only where it was made: the same proof as the ↶ chip
+ * ([CorrectionUndo.standsBehind]), asked of the editor. "The text ends in the corrected word" alone also held
+ * after a tap behind some other word, which the backspace then rewrote.
+ */
+class BackspaceUndoAnchorTest {
+    private fun ask(text: String, front: String, inserted: String) =
+        text.takeLast(front.length + inserted.length + 2)
+
+    /** `teh` Space became `the ` here; the cursor is then put somewhere else before Backspace. */
+    private val front = "I read it and then "
+    private val text = "I breathe. See the note. ${front}the "
+
+    private fun behind(cursor: Int) =
+        CorrectionUndo.standsBehind(front, "the", ask(text.substring(0, cursor), front, "the"), frontIsStart = false)
+
+    @Test
+    fun `right behind the correction it is taken back`() {
+        assertTrue(behind(text.length))
+        assertTrue(behind(text.length - 1))
+    }
+
+    @Test
+    fun `behind an earlier occurrence of the same word it is not`() {
+        assertFalse(behind(text.indexOf("the note") + "the".length))
+        assertFalse(behind(text.indexOf("the note") + "the ".length))
+    }
+
+    @Test
+    fun `behind a longer word that ends in it it is not`() {
+        assertFalse(behind(text.indexOf("breathe") + "breathe".length))
+        assertFalse(behind(text.indexOf("breathe") + "breathe.".length))
+    }
+
+    @Test
+    fun `the capital I is taken back only behind its own I`() {
+        val iFront = "so "
+        val field = "I think so I "
+        fun at(cursor: Int) =
+            CorrectionUndo.standsBehind(iFront, "I", ask(field.substring(0, cursor), iFront, "I"), frontIsStart = false)
+        assertTrue(at(field.length))
+        assertFalse(at(1))
+        assertFalse(at(2))
+    }
+}

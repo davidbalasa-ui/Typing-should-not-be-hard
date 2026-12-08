@@ -18,6 +18,7 @@ package dev.patrickgold.florisboard.ime.editor
 
 import android.content.ClipDescription
 import android.net.Uri
+import android.text.TextUtils
 import android.content.ContentUris
 import android.content.Context
 import android.view.KeyEvent
@@ -542,7 +543,8 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
     /**
      * Atomically replaces the [deleteBefore] characters right before the cursor with [text] in a single
      * batch edit. Written straight to the InputConnection; the editor resyncs on the following selection
-     * update.
+     * update, or, where the app sends none (a same-length swap, [SilentReplace]), the cached content is
+     * rewritten here.
      *
      * Two callers, for the same reason — the swap has to land in one step:
      *  - real-time dictation finalize (issue #128), so the live preview turns into the finished result
@@ -576,6 +578,7 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
                 updateLastCommitPosition()
                 if (DeleteLanded.verdict(before, readBefore(), deleteBefore) != DeleteLanded.Verdict.NOT_LANDED) {
                     if (text.isNotEmpty()) ic.commitText(text, 1)
+                    noteSilentReplaceBeforeCursor(deleteBefore, text)
                     updateLastCommitPosition()
                     return true
                 }
@@ -585,6 +588,9 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
         }
         if (text.isNotEmpty()) ic.commitText(text, 1)
         ic.endBatchEdit()
+        // A same-length swap moves neither the cursor nor a composing region, so the app reports nothing
+        // and the cached text has to be put right here ([SilentReplace]).
+        noteSilentReplaceBeforeCursor(deleteBefore, text)
         updateLastCommitPosition()
         return true
     }
@@ -737,6 +743,28 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
         }.also {
             updateLastCommitPosition()
         }
+    }
+
+    /**
+     * Whether a word glided now would be capitalised if the space [commitGesture] is about to write in front
+     * of it were already standing: `Hello.` and a glide, which becomes `Hello. World`.
+     *
+     * The cursor's caps mode is worked out from the text as it stands, and Android reports a sentence start
+     * only once whitespace follows the full stop. A typed word gets that space from the space bar first; a
+     * glide brings its own, so its capital has to be asked for ahead of the commit. Same call, same field
+     * flags as the typed path's own rule (cursorCapsMode), so a field that does not capitalise sentences, or
+     * an abbreviation such as `e.g.`, is answered exactly as it is for typing. False when the glide will not
+     * write a space: the shift state already tells the whole story then.
+     *
+     * Only the sentence and word rules are asked. A field that capitalises every character answers "capital"
+     * at any cursor, and there the shift state is the whole story too: unshifted in such a field means the
+     * user took the shift off by hand, which a glide honours as it always has.
+     */
+    fun gestureStartsCapitalized(): Boolean {
+        if (activeInfo.isRawInputEditor || !phantomSpace.determine("a", forceActive = true)) return false
+        val before = activeContent.textBeforeSelection
+        val asked = activeInfo.inputAttributes.raw and (TextUtils.CAP_MODE_WORDS or TextUtils.CAP_MODE_SENTENCES)
+        return TextUtils.getCapsMode("$before$SPACE", before.length + 1, asked) != 0
     }
 
     /**

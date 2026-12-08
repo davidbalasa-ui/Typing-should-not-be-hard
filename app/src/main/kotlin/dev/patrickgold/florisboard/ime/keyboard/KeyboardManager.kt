@@ -63,6 +63,7 @@ import dev.patrickgold.florisboard.ime.nlp.SuggestionCandidate
 import dev.patrickgold.florisboard.ime.nlp.WordOrigin
 import dev.patrickgold.florisboard.ime.nlp.WordSuggestionCandidate
 import dev.patrickgold.florisboard.ime.nlp.latin.DictFold
+import dev.patrickgold.florisboard.ime.nlp.latin.LatinLanguageProvider
 import dev.patrickgold.florisboard.ime.nlp.latin.NextWordCheck
 import dev.patrickgold.florisboard.ime.nlp.latin.TouchTrace
 import dev.patrickgold.florisboard.ime.nlp.latin.WordLearningGate
@@ -1400,11 +1401,16 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         lastWordCorrection = null
         // A glide produces a whole word at once, so there are no per-character taps to reason about (#242).
         TouchTrace.reset()
-        val glided = fixCase(word)
+        // Asked once for the word and its alternatives: the answer reads the text before the cursor.
+        val startsSentence = glideStartsSentence()
+        val glided = glideCase(word, startsSentence)
         // A glide never passes through onInputKeyDown, so the emoji/GIF search interception there never
         // sees it — swiping a word while searching used to drop it into the app's text field instead of
         // the search box. Route it to the query the same way a typed character goes.
-        if (appendToActiveSearch(glided)) return
+        if (appendToActiveSearch(glided)) {
+            nlpManager.releaseHeldSuggest() // the search box keeps the strip its own way; no commit uses the hold up
+            return
+        }
         // TypeBetter: a glided word gets the user's own automatic fix too ("Naya" → "Niah"), exactly as a
         // typed one does on Space; a glide never passes through the strip that applies it there. Only where
         // a typed word would get it: not in a correction box or a password field, and not with word
@@ -1420,11 +1426,14 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         }
         val text = personalFix ?: glided
         // Cased together with the word, before the commit can move the shift state on.
-        val shorter = if (personalFix != null) null else CorrectionUndo.glideUndoTarget(text, alternatives.map { fixCase(it) })
+        val shorter = if (personalFix != null) null else CorrectionUndo.glideUndoTarget(text, alternatives.map { glideCase(it, startsSentence) })
         val glideAt = editorInstance.activeContent.selection.start
         flushGlideFix()
         flushGlideUsage()
-        if (!editorInstance.commitGesture(text)) return
+        if (!editorInstance.commitGesture(text)) {
+            nlpManager.releaseHeldSuggest() // nothing was written, so nothing will use the hold up
+            return
+        }
         // Glided where a finished word was just backspaced away or into: the user's own fix ([learnHandFix]).
         // The editor may have put a space in front of the glided word, so it starts at the cursor or one on.
         val written = wordEndingAtCursor()
@@ -1453,7 +1462,11 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             countFix(com.typebetter.personal.CorrectionRule.MINE)
             pendingAutoCorrection?.let { showUndoChip(it) }
         } else if (shorter != null) {
-            pendingAutoCorrection = AutoCorrection(inserted = text, replaced = shorter, fromGlide = true)
+            pendingAutoCorrection = AutoCorrection(
+                inserted = text, replaced = shorter, fromGlide = true,
+                front = written?.second?.let { textInFrontOf(it) },
+                frontIsStart = written != null && written.second - (textInFrontOf(written.second)?.length ?: -1) == 0,
+            )
         }
     }
 
@@ -1487,6 +1500,60 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // replace them with suggestions for the word they are alternatives to.
         heldFieldText = fieldText(field)
         return true
+    }
+
+    /**
+     * A glided [word] (the dictionary's spelling) in the case it is written in, for the word itself and for
+     * its alternatives in the strip.
+     *
+     * English `i'm`, `i'll`, `i've`, `i'd` are in the dictionary in lower case, and a glide never passes
+     * through Space, where a typed word gets its capital I: the same rule is asked here
+     * ([LatinLanguageProvider.standaloneCapitalizationIn]), on the terms the typed path asks it on (not with
+     * auto-capitalisation off, not in a correction box or a password field). Then the shift state ([fixCase]).
+     *
+     * [startsSentence] is [glideStartsSentence]'s answer; a caller casing several words of one glide asks
+     * it once and hands it in, because it reads the text before the cursor each time.
+     */
+    fun glideCase(word: String, startsSentence: Boolean = glideStartsSentence()): String {
+        val spelled = if (prefs.correction.autoCapitalization.get() && !isVerbatimField() &&
+            activeState.keyVariation != KeyVariation.PASSWORD
+        ) {
+            LatinLanguageProvider.standaloneCapitalizationIn(word, subtypeManager.activeSubtype.primaryLocale.language)
+                ?: word
+        } else {
+            word
+        }
+        return if (startsSentence) {
+            spelled.titlecase(subtypeManager.activeSubtype.primaryLocale)
+        } else {
+            fixCase(spelled)
+        }
+    }
+
+    /**
+     * Whether a glide written now starts a sentence that the shift state cannot show yet: the text ends in
+     * `.`, `?` or `!` with no space typed, and the glide writes that space itself. [reevaluateInputShiftState]
+     * only sees a sentence start once the space stands, so `Hello.` and a glide used to give `Hello. world`.
+     * Decided by the rule the typed path uses, asked as if the space were there already, and on the same
+     * terms (auto-capitalisation on, a language with capitals). A shift the user or the field already set is
+     * left to [fixCase].
+     */
+    fun glideStartsSentence(): Boolean {
+        if (activeState.inputShiftState != InputShiftState.UNSHIFTED) return false
+        if (!prefs.correction.autoCapitalization.get() ||
+            !subtypeManager.activeSubtype.primaryLocale.supportsCapitalization
+        ) {
+            return false
+        }
+        // One of the keyboard's own fields takes the glide ([appendToActiveSearch]), with a space in front
+        // unless the field is empty or ends in one already.
+        val typedInField = activeInternalField()?.let(::fieldText)?.let { it.text.substring(0, it.cursor) }
+        return if (typedInField != null) {
+            typedInField.isNotEmpty() && !typedInField.last().isWhitespace() &&
+                TranslateBarController.startsSentence("$typedInField ")
+        } else {
+            editorInstance.gestureStartsCapitalized()
+        }
     }
 
     /**
@@ -1837,6 +1904,11 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         lastWordCorrection = null
         PersonalWords.dropUndoChip()
         if (cursorMovedSinceKeep()) return false
+        // Backspace asks for the proof the ↶ chip always asked for (it has checked already): the cursor still
+        // stands right behind this very correction, in the text it was written in. A tap elsewhere changes no
+        // key state, and "the text ends in the corrected word" alone also holds behind an earlier `the`, or
+        // behind `breathe`, which the backspace then rewrote.
+        if (!byChip && correction.front != null && !chipStillHere(correction)) return false
         val boundary = boundaryAfter(correction) ?: return false
         if (!editorInstance.replaceTextBeforeCursor(
                 correction.inserted.length + boundary.length,
@@ -2275,9 +2347,15 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val (word, capitalized) = pending ?: return
         // The editor has to still end in the word that was read before the boundary; if anything moved
         // in between, the safe thing is to leave the text exactly as the user left it.
-        if (!editorInstance.activeContent.textBeforeSelection.endsWith(word)) return
+        val content = editorInstance.activeContent
+        if (!content.textBeforeSelection.endsWith(word)) return
+        // Where the word stands, for the Backspace that may take the capital back ([chipStillHere]).
+        val front = content.textBeforeSelection.dropLast(word.length).takeLast(CONTEXT_PROOF)
+        val frontIsStart = content.selection.start - word.length - front.length == 0
         if (!editorInstance.replaceTextBeforeCursor(word.length, capitalized)) return
-        pendingAutoCorrection = AutoCorrection(inserted = capitalized, replaced = word)
+        pendingAutoCorrection = AutoCorrection(
+            inserted = capitalized, replaced = word, front = front, frontIsStart = frontIsStart,
+        )
         lastWordCorrection = pendingAutoCorrection
         countStat(LearningStats.Event.AUTO_FIX)
     }
