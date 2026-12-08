@@ -383,6 +383,16 @@ object DictateController {
     private class HeldFullStop(val written: String, val mark: Char)
 
     /**
+     * TypeBetter: the ↶ chip put a heard word back at the end of the last dictation ([before] became [after]). A held
+     * full stop ([heldFullStop]) is matched against the field's text, so it learns the change too.
+     */
+    fun onDictationTextRestored(before: String, after: String) {
+        val held = heldFullStop ?: return
+        if (before.isEmpty() || !held.written.endsWith(before)) return
+        heldFullStop = HeldFullStop(held.written.dropLast(before.length) + after, held.mark)
+    }
+
+    /**
      * Everything the stream has produced so far, whether or not any of it was put into the field (#345).
      *
      * [realtimeShown] cannot answer that on its own: it means *what is in the field right now*, and the
@@ -2763,13 +2773,18 @@ object DictateController {
         // Then My words where the model wrote a sound-alike ("Naya" for Niah): the on-device Whisper takes no
         // prompt, so this is the one way its transcript learns them. Off the main thread: the dictionary
         // lookups behind it may have to read the word list first.
+        // TypeBetter: what the fixes changed, for the ↶ chip after the dictation lands (empty: nothing changed).
+        var transcriptChanges: List<com.typebetter.personal.TranscriptChange> = emptyList()
         val outputText = if (isSensitiveDictationField(appContext)) {
             mapped
         } else {
             val dictationLanguage = prefs.dictate.activeInputLanguage.get()
             withContext(Dispatchers.Default) {
                 val frequencyOf = appContext.englishWordFrequency(dictationLanguage)
-                com.typebetter.keyboard.PersonalWords.fixTranscript(mapped, frequencyOf)
+                com.typebetter.keyboard.PersonalWords.fixTranscriptTracked(mapped, frequencyOf)
+            }.let { fixed ->
+                transcriptChanges = fixed.changes
+                fixed.text
             }.also {
                 // Only what the user said: a live prompt's answer or an AI rewording is not their wording.
                 if (isPureTranscript) appContext.noteDictatedWords(it, dictationLanguage)
@@ -2876,6 +2891,29 @@ object DictateController {
                 // everyone whose insert works; the always-copy setting (#214) stays what it is.
                 reportOverlayInsertFailure(appContext, committed, outputText)
                 return
+            }
+        }
+        // TypeBetter: the ↶ chip for the last word a fix changed, while the field still ends in this dictation as
+        // written. Not after auto-enter (the text has been sent or moved on), nor from the floating button, whose
+        // field the keyboard does not hold.
+        // A change of case only (chatgpt → ChatGPT) cannot be blocked in one spot and gets no chip: the last other one.
+        val lastChange = transcriptChanges.lastOrNull {
+            com.typebetter.personal.keyOf(it.heard) != com.typebetter.personal.keyOf(it.written)
+        }
+        if (outputTarget == OutputTarget.IME && inField.isNotEmpty()) {
+            runCatching { appContext.keyboardManager().value.forgetUndoForNewText() }
+        }
+        if (lastChange != null && outputTarget == OutputTarget.IME && inField.endsWith(outputText) &&
+            !prefs.dictate.autoEnter.get()
+        ) {
+            val at = inField.length - outputText.length + lastChange.start
+            runCatching {
+                appContext.keyboardManager().value.offerDictationUndo(
+                    tail = inField.substring(at),
+                    heard = lastChange.heard,
+                    written = lastChange.written,
+                    wordBefore = lastChange.wordBefore,
+                )
             }
         }
         // Re-insert safety net (issue #111) + lifetime stats (issue #142) + history log (issue #140).
