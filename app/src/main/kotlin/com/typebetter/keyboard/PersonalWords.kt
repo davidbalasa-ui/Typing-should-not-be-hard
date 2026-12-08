@@ -711,10 +711,13 @@ object PersonalWords {
             // name being typed), not fixing a slip.
             // Not so for a dictated word: the speech model writes a real word for a name it does not know
             // (`silos` for Xylos), and that still only ever becomes an offer (typedKnown → SUGGEST).
-            if (!heard && typedKnown && !known(fixed) && !known(fixed.lowercase())) return@launch
+            // Only for a pair that is a fix by ear alone; a slip-shaped one keeps the rule above.
+            val byEar = heard && !ManualFixes.isLearnablePair(typed, fixed) && ManualFixes.isHeardPair(typed, fixed)
+            if (!byEar && typedKnown && !known(fixed) && !known(fixed.lowercase())) return@launch
             // A capital that came only from where the word stood (a sentence start) is not part of the fix:
             // "Nof" → "Not" there is nof → not everywhere else. A name keeps its capital.
-            val (t, f) = if (typed.firstOrNull()?.isUpperCase() == true && fixed.firstOrNull()?.isUpperCase() == true &&
+            // Not by ear either: there the speech model wrote the capital, the way it writes a name (Sara → Sarah).
+            val (t, f) = if (!byEar && typed.firstOrNull()?.isUpperCase() == true && fixed.firstOrNull()?.isUpperCase() == true &&
                 fixed.drop(1).none { it.isUpperCase() } && known(fixed.lowercase()) && !isMyWord(fixed)
             ) {
                 typed.replaceFirstChar { it.lowercaseChar() } to fixed.lowercase()
