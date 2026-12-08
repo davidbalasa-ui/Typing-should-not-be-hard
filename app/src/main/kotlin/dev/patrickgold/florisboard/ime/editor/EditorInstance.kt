@@ -975,10 +975,13 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
         autoSpace.setInactive()
         phantomSpace.setInactive()
         val text = activeContent.selectedText.ifBlank { currentInputConnection()?.getSelectedText(0) }
-        if (text != null) {
+        if (!text.isNullOrEmpty()) {
             clipboardManager.addNewPlaintext(outgoingClipText(text))
         } else {
             appContext.showShortToastSync("Failed to retrieve selected text requested to cut: Eiter selection state is invalid or an error occurred within the input connection.")
+            // Nothing reached the clipboard, so nothing is deleted: a cut that cannot copy must not
+            // turn into a delete.
+            return false
         }
         // Deletes the *whole* selection, trimmed clip or not: the padding was part of what the user
         // marked, and leaving it behind in the field would be a cut that didn't cut.
