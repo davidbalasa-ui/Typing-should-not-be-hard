@@ -137,14 +137,21 @@ fun TextKeyboardLayout(
 
     val controller = remember { TextKeyboardLayoutController(context) }.also {
         it.keyboard = keyboard
-        if (keyboard.mode == KeyboardMode.CHARACTERS) {
-            val keys = keyboard.keys().asSequence().toList()
-            // Feed key geometry to the autocorrect proximity model regardless of glide (which is off for
-            // many users); the glide classifier still only gets it when glide is enabled.
-            KeyProximityInfo.update(keys)
-            if (glideEnabled) {
-                glideTypingManager.setLayout(keys)
-            }
+    }
+    // The letter keys of this keyboard. A keyboard's keys are fixed objects for its lifetime, so they are
+    // copied once per keyboard, not on every recomposition (A8-16). Empty for any other keyboard.
+    val characterKeys = remember(keyboard) {
+        if (keyboard.mode == KeyboardMode.CHARACTERS) keyboard.keys().asSequence().toList() else emptyList()
+    }
+    // Feed key geometry to the autocorrect proximity model regardless of glide (which is off for
+    // many users); the glide classifier still only gets it when glide is enabled.
+    KeyProximityInfo.update(characterKeys)
+    // After composition rather than during it (A8-01). Still on the main thread and before this frame's
+    // layout pass, so the key width the glide manager reads is the one it always read; the manager only
+    // hands the layout over and builds the vocabulary and index off the main thread.
+    SideEffect {
+        if (glideEnabled) {
+            glideTypingManager.setLayout(characterKeys)
         }
     }
     val touchEventChannel = remember { Channel<MotionEvent>(64) }

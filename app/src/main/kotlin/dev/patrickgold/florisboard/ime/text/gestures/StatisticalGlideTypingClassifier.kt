@@ -79,8 +79,10 @@ class StatisticalGlideTypingClassifier internal constructor(
     private val prunerCache = LruCache<Subtype, Pruner>(PRUNER_CACHE_SIZE)
 
     /**
-     * The minimum distance between points to be added to a gesture.
+     * The minimum distance between points to be added to a gesture. Volatile: the layout is set on the glide
+     * manager's worker thread, points are added on the main thread (A8-01).
      */
+    @Volatile
     private var distanceThresholdSquared = 0
 
     companion object {
@@ -135,6 +137,16 @@ class StatisticalGlideTypingClassifier internal constructor(
     }
 
     override fun setLayout(keyViews: List<TextKey>, subtype: Subtype) {
+        setLayout(keyViews, subtype, keyViews.firstOrNull()?.visibleBounds?.width ?: 0f)
+    }
+
+    /**
+     * [setLayout] with the width of the first key read by the caller beforehand. The glide manager hands the
+     * layout over on the main thread and builds the vocabulary and index on a worker (A8-01); the point
+     * spacing must still come from the key width at the moment of the hand-over, as it did when all of this
+     * ran on the main thread, and not from whatever the bounds read by the time the worker gets to it.
+     */
+    fun setLayout(keyViews: List<TextKey>, subtype: Subtype, keyWidth: Float) {
         setWordData(subtype)
         // stop duplicate calls
         if (layoutSubtype == subtype && keys == keyViews) {
@@ -148,8 +160,9 @@ class StatisticalGlideTypingClassifier internal constructor(
         keys.addAll(keyViews)
         keyMap = GlideKeyMap(keyViews, subtype.primaryLocale.base)
         layoutSubtype = subtype
-        distanceThresholdSquared = (keyViews.first().visibleBounds.width / 4).toInt()
-        distanceThresholdSquared *= distanceThresholdSquared
+        // One write: the main thread reads it while points are added.
+        val distanceThreshold = (keyWidth / 4).toInt()
+        distanceThresholdSquared = distanceThreshold * distanceThreshold
 
         if (
             (wordDataSubtype == layoutSubtype)

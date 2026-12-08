@@ -18,6 +18,7 @@ package dev.patrickgold.florisboard.ime.text.gestures
 
 import android.content.Context
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
+import dev.patrickgold.florisboard.ime.core.Subtype
 import dev.patrickgold.florisboard.ime.nlp.WordSuggestionCandidate
 import dev.patrickgold.florisboard.ime.nlp.backgroundFailureHandler
 import dev.patrickgold.florisboard.ime.text.keyboard.TextKey
@@ -31,6 +32,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.florisboard.lib.kotlin.collectLatestIn
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 import kotlin.math.min
 
 /**
@@ -52,6 +56,18 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
     )
     private var glideTypingClassifier = StatisticalGlideTypingClassifier(context)
     private var lastTime = System.currentTimeMillis()
+
+    /**
+     * Guards the classifier's layout, vocabulary and index (A8-01): built and rebuilt under the write lock on
+     * [scope], read by decodes under the read lock, so a decode never sees a half-built index and decodes
+     * still run side by side. Nothing that holds it suspends.
+     */
+    private val classifierLock = ReentrantReadWriteLock()
+
+    /** A layout handed over by the keyboard view: its keys, the language, and the key width at that moment. */
+    private class Layout(val keys: List<TextKey>, val subtype: Subtype, val keyWidth: Float)
+
+    private val layouts = GlideLayoutHandOff<Layout> { it.keys to it.subtype }
 
     init {
         // Switching either personal dictionary off or on changes the vocabulary just as much as editing a
@@ -84,11 +100,21 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
     }
 
     /**
-     * Change the layout of the internal gesture classifier
+     * Change the layout of the internal gesture classifier. Main thread.
+     *
+     * Only the hand-over happens here (A8-01): the language and the key width are read now, as before; the
+     * vocabulary load and the ~50,000-word index, which used to hold the keyboard's first frame, are built on
+     * [scope]. Until that is done a swipe takes the "not ready" path (see [updateSuggestionsAsync]), the same
+     * one as before any layout was set.
      */
     fun setLayout(keys: List<TextKey>) {
-        if (keys.isNotEmpty()) {
-            glideTypingClassifier.setLayout(keys, subtypeManager.activeSubtype)
+        if (keys.isEmpty()) return
+        val layout = Layout(keys, subtypeManager.activeSubtype, keys.first().visibleBounds.width)
+        if (!layouts.offer(layout)) return
+        scope.launch {
+            classifierLock.write {
+                layouts.drain { glideTypingClassifier.setLayout(it.keys, it.subtype, it.keyWidth) }
+            }
         }
     }
 
@@ -102,7 +128,9 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
      */
     fun invalidateWordData() {
         scope.launch {
-            glideTypingClassifier.invalidateWordData(subtypeManager.activeSubtype)
+            classifierLock.write {
+                glideTypingClassifier.invalidateWordData(subtypeManager.activeSubtype)
+            }
         }
     }
 
@@ -115,7 +143,9 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
      * were successfully set.
      */
     private fun updateSuggestionsAsync(maxSuggestionsToShow: Int, commit: Boolean, callback: (Boolean) -> Unit) {
-        if (!glideTypingClassifier.ready) {
+        // A layout still being handed over (A8-01) counts as not ready: the classifier may still hold the
+        // previous one. Checked first, so the classifier's own state is read after the worker published it.
+        if (!layouts.isSettled || !glideTypingClassifier.ready) {
             callback.invoke(false)
             return
         }
@@ -123,7 +153,9 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
         scope.launch(Dispatchers.Default) {
             var finished = false
             try {
-                val suggestions = glideTypingClassifier.getSuggestions(MAX_SUGGESTION_COUNT, true)
+                val suggestions = classifierLock.read {
+                    glideTypingClassifier.getSuggestions(MAX_SUGGESTION_COUNT, true)
+                }
 
                 withContext(Dispatchers.Main) {
                     // Once for the whole strip: it reads the text before the cursor.
