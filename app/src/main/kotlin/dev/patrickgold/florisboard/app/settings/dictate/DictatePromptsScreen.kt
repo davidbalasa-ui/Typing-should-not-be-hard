@@ -64,6 +64,7 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -128,6 +129,8 @@ fun DictatePromptsScreen(
     val db = remember { PromptsDatabaseHelper.getInstance(context) }
     val scope = rememberCoroutineScope()
     val prompts = remember { mutableStateListOf<PromptModel>() }
+    // True once the list has been read, so a prompt missing from it is known to be gone (not just unread).
+    var promptsLoaded by remember { mutableStateOf(false) }
     // The prompt currently being added/edited, or null when the editor is closed. Declared here so
     // every builder lambda (actions, fab, content) shares the same state.
     var editorTarget by remember { mutableStateOf<PromptModel?>(null) }
@@ -150,6 +153,7 @@ fun DictatePromptsScreen(
         val all = withContext(Dispatchers.IO) { db.getAll() }
         prompts.clear()
         prompts.addAll(all)
+        promptsLoaded = true
         // Push the change into the live keyboard's prompt flow too (same process, shared singleton),
         // so the Smartbar prompt row/panel reflects adds/edits/deletes/reorders without a reopen.
         DictateController.refreshPrompts(context)
@@ -230,12 +234,17 @@ fun DictatePromptsScreen(
         LaunchedEffect(Unit) { reload() }
 
         // The editor was open when the screen was recreated (A5-06): opened again on the same prompt once the
-        // list is in (a prompt deleted meanwhile leaves it closed).
-        LaunchedEffect(prompts.size) {
+        // list is in. A prompt deleted meanwhile closes it for good: the saved id is cleared, and the fields
+        // it saved are keyed to that prompt's id (key below), so no other prompt's editor picks them up.
+        LaunchedEffect(promptsLoaded, prompts.size) {
             val id = editorTargetId ?: return@LaunchedEffect
             if (editorTarget != null) return@LaunchedEffect
             val restored = if (id < 0) newPromptDraft() else prompts.firstOrNull { it.id == id }?.copy()
-            if (restored != null) editorTarget = restored
+            if (restored != null) {
+                editorTarget = restored
+            } else if (promptsLoaded) {
+                editorTargetId = null
+            }
         }
 
         // Deep-linked from a long-pressed prompt chip on the keyboard: open that prompt's editor once
@@ -365,7 +374,8 @@ fun DictatePromptsScreen(
         }
 
         val target = editorTarget
-        if (target != null) {
+        // Keyed to the prompt, so the editor's saved fields (A5-06) belong to this prompt alone.
+        if (target != null) key(target.id) {
             PromptEditorDialog(
                 initial = target,
                 onDismiss = { openEditor(null) },
@@ -630,7 +640,7 @@ private fun PromptEditorDialog(
     var text by rememberSaveable { mutableStateOf(initial.prompt.orEmpty()) }
     var requiresSelection by rememberSaveable { mutableStateOf(initial.requiresSelection) }
     var autoApply by rememberSaveable { mutableStateOf(initial.autoApply) }
-    var reasoning by remember { mutableStateOf(initial.reasoning) }
+    var reasoning by rememberSaveable { mutableStateOf(initial.reasoning) }
     var trigger by rememberSaveable { mutableStateOf(initial.trigger.orEmpty()) }
     var showError by remember { mutableStateOf(false) }
     // Set on save when the trigger itself is the problem, so the field can say which of the two it is.

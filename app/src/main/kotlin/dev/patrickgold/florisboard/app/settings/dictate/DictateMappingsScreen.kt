@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -201,7 +202,8 @@ fun DictateMappingsScreen() = FlorisScreen {
             )
         }
 
-        editingIndex?.let { idx ->
+        // Keyed to the rule, so the editor's saved fields (A5-06) belong to this rule alone.
+        editingIndex?.let { idx -> key(idx) {
             val existing = mappings.items.getOrNull(idx)
             MappingEditorDialog(
                 mapping = existing ?: DictateMappings.Mapping(from = "", to = ""),
@@ -216,7 +218,7 @@ fun DictateMappingsScreen() = FlorisScreen {
                     null
                 },
             )
-        }
+        } }
     }
 }
 

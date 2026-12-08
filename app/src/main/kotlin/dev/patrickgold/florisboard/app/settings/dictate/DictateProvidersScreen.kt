@@ -381,7 +381,8 @@ fun DictateProvidersScreen() = FlorisScreen {
             )
         }
 
-        editingId?.let { id ->
+        // Keyed to the provider, so the editor's saved fields (A5-06) belong to this provider alone.
+        editingId?.let { id -> key(id) {
             val preset = ProviderRegistry.byId(id)
             ProviderEditorDialog(
                 preset = preset,
@@ -430,7 +431,7 @@ fun DictateProvidersScreen() = FlorisScreen {
                     null
                 },
             )
-        }
+        } }
 
     }
 }
