@@ -67,4 +67,54 @@ class PersonalRestoreTest {
         assertEquals(keep.revertCounts, back.revertCounts)
         assertEquals(0, back.starterPackVersion)
     }
+
+    @Test
+    fun `the counts say what a restore adds and removes`() {
+        val now = PersonalRules()
+            .withFix(Fix("teh", "the"))
+            .withFix(Fix("recieve", "receive"))
+            .withNeverChange(NeverChange("its", "it's"))
+        val then = PersonalRules()
+            .withFix(Fix("teh", "the"))
+            .withFix(Fix("recieve", "recieved"))
+            .withFix(Fix("wierd", "weird"))
+        val changes = PersonalRestore.changes(now, listOf("Xylos", "Kasmyra"), then, listOf("xylos", "Niah", "Orrin"))
+        assertEquals(RestoreChanges(wordsAdded = 2, wordsRemoved = 1, correctionsAdded = 2, correctionsRemoved = 2), changes)
+        assertTrue(PersonalRestore.changes(now, listOf("a"), now, listOf("A")).isEmpty)
+    }
+
+    @Test
+    fun `replace gives exactly the copy's lists and keeps the counters`() {
+        val now = PersonalRules()
+            .withFix(Fix("newfix", "new fix"))
+            .recordRevert("teh", "the").first
+        val copy = PersonalBackup.of(saved, listOf("Xylos", "Kasmyra", "kasmyra"), now = 1)
+        val result = PersonalRestore.replace(now, listOf("xylos", "Later"), copy)
+        assertEquals(saved.fixes, result.rules.fixes)
+        assertEquals(listOf("Kasmyra"), result.wordsToAdd)
+        assertEquals(listOf("Later"), result.wordsToRemove)
+        assertEquals(now.revertCounts, result.rules.revertCounts)
+        val changes = PersonalRestore.changes(now, listOf("xylos", "Later"), result.rules, listOf("xylos", "Kasmyra"))
+        assertEquals(1, changes.wordsAdded)
+        assertEquals(1, changes.wordsRemoved)
+        assertEquals(1, changes.correctionsRemoved)
+        assertEquals(3, changes.correctionsAdded)
+    }
+
+    @Test
+    fun `adding back a weekly copy never takes starter entries out`() {
+        // A phone with only the pack, and a copy from when the pack was off: the import of another phone's
+        // backup would take the pack out, adding back this phone's own copy must not.
+        val packOnly = StarterPack.apply(PersonalRules()).first
+        val copy = PersonalBackup.of(PersonalRules().withFix(Fix("qwzx", "Qwzx Inc")), emptyList(), now = 1)
+            .copy(starterPackVersion = StarterPack.VERSION, starterWords = emptyList())
+        val asImport = PersonalImport.merge(packOnly, emptyList(), copy)
+        assertTrue(asImport.removedStarterFixes.isNotEmpty(), "precondition: an import removes them")
+        val additive = PersonalImport.merge(packOnly, emptyList(), copy, removeDeletedStarter = false)
+        assertTrue(additive.removedStarterFixes.isEmpty())
+        assertTrue(additive.rules.fixes.containsAll(packOnly.fixes))
+        val changes = PersonalRestore.changes(packOnly, emptyList(), additive.rules, additive.newWords)
+        assertEquals(0, changes.correctionsRemoved)
+        assertEquals(1, changes.correctionsAdded)
+    }
 }

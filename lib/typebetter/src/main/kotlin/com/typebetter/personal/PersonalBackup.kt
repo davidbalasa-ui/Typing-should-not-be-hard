@@ -202,7 +202,17 @@ data class ImportResult(
 )
 
 object PersonalImport {
-    fun merge(current: PersonalRules, currentWords: Collection<String>, backup: PersonalBackup): ImportResult {
+    /**
+     * [removeDeletedStarter] false keeps the import purely additive even on a phone with only the starter pack:
+     * a weekly copy of this very phone is restored that way, since it would otherwise silently take out the
+     * starter entries it does not hold.
+     */
+    fun merge(
+        current: PersonalRules,
+        currentWords: Collection<String>,
+        backup: PersonalBackup,
+        removeDeletedStarter: Boolean = true,
+    ): ImportResult {
         val knownWords = currentWords.map { keyOf(it) }.toHashSet()
         val newWords = backup.words
             .map { it.trim() }
@@ -218,7 +228,7 @@ object PersonalImport {
         var removedWords = emptyList<String>()
         // A stop the keyboard made by itself after undos ([PersonalRules.confirmUndo]) is not the user's own list.
         val freshPhone = rules.neverChange.all { it.source == Source.LEARNED } && rules.fixes.all { it.source == Source.STARTER }
-        if (freshPhone && backup.starterPackVersion != null && backup.starterPackVersion >= StarterPack.VERSION) {
+        if (removeDeletedStarter && freshPhone && backup.starterPackVersion != null && backup.starterPackVersion >= StarterPack.VERSION) {
             val keptStarter = backup.fixes.filter { it.source == Source.STARTER }.map { it.key }.toSet()
             removed = rules.fixes.filter { it.source == Source.STARTER && it.key !in keptStarter }
             rules = rules.copy(fixes = rules.fixes - removed.toSet())

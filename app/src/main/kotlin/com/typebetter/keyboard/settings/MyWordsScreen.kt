@@ -133,6 +133,8 @@ fun MyWordsScreen() = FlorisScreen {
     var editingWord by rememberSaveable { mutableStateOf<String?>(null) }
     var learning by rememberSaveable { mutableStateOf(false) }
     var restoringWeekly by rememberSaveable { mutableStateOf(false) }
+    // A weekly copy picked, waiting for "Add back" or "Replace" (WeeklyRestoreDialog below).
+    var weeklyPreview by remember { mutableStateOf<PersonalWords.WeeklyPreview?>(null) }
     var importPreview by remember { mutableStateOf<PersonalWords.ImportPreview?>(null) }
     // A delete waiting for "Delete?" to be confirmed: what it removes (shown) and how.
     var pendingDelete by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
@@ -413,12 +415,38 @@ fun MyWordsScreen() = FlorisScreen {
                 onDismiss = { restoringWeekly = false },
                 onPick = { copy ->
                     restoringWeekly = false
+                    // Nothing changes until the user has seen what the copy adds and removes.
                     scope.launch {
-                        val summary = withContext(Dispatchers.IO) { PersonalWords.restoreWeekly(copy) }
-                        if (summary == null) {
-                            context.showLongToast(R.string.typebetter__import_failed)
+                        val preview = withContext(Dispatchers.IO) { PersonalWords.previewWeekly(copy) }
+                        if (preview == null) {
+                            context.showLongToast(R.string.typebetter__weekly_unreadable)
                         } else {
-                            context.showImportDone(summary)
+                            weeklyPreview = preview
+                        }
+                    }
+                },
+            )
+        }
+
+        weeklyPreview?.let { preview ->
+            WeeklyRestoreDialog(
+                preview = preview,
+                onDismiss = { weeklyPreview = null },
+                onRestore = { replace ->
+                    weeklyPreview = null
+                    scope.launch {
+                        val summary = withContext(Dispatchers.IO) { PersonalWords.restoreWeekly(preview, replace) }
+                        val replaced = preview.replace
+                        when {
+                            summary == null -> context.showLongToast(R.string.typebetter__import_failed_now)
+                            replace && replaced != null -> context.showLongToast(
+                                R.string.typebetter__weekly_replace_done,
+                                "words_added" to replaced.wordsAdded,
+                                "fixes_added" to replaced.correctionsAdded,
+                                "words_removed" to replaced.wordsRemoved,
+                                "fixes_removed" to replaced.correctionsRemoved,
+                            )
+                            else -> context.showImportDone(summary)
                         }
                     }
                 },
@@ -839,7 +867,69 @@ private fun ImportDialog(
 
 private const val MAX_PREVIEW_FIXES = 30
 
-/** The weekly copies, newest first; picking one adds back what it holds (nothing is removed). */
+/**
+ * What a weekly copy would change, before anything does: "Add back" only adds what is missing; "Replace"
+ * makes the lists exactly the copy's, after keeping the current ones as a copy of their own.
+ */
+@Composable
+private fun WeeklyRestoreDialog(
+    preview: PersonalWords.WeeklyPreview,
+    onDismiss: () -> Unit,
+    onRestore: (replace: Boolean) -> Unit,
+) {
+    val add = preview.add
+    val replace = preview.replace
+    val nothingMissing = add.wordsAdded == 0 && add.correctionsAdded == 0
+    val canReplace = replace != null && !replace.isEmpty
+    JetPrefAlertDialog(
+        scrollModifier = florisDialogScroll(),
+        title = stringRes(R.string.typebetter__weekly_preview_title),
+        confirmLabel = stringRes(if (nothingMissing) R.string.typebetter__learn_close else R.string.typebetter__weekly_add),
+        onConfirm = { if (nothingMissing) onDismiss() else onRestore(false) },
+        neutralLabel = if (canReplace) stringRes(R.string.typebetter__weekly_replace) else null,
+        onNeutral = { onRestore(true) },
+        dismissLabel = stringRes(R.string.action__cancel),
+        onDismiss = onDismiss,
+    ) {
+        Column {
+            if (nothingMissing) {
+                Text(stringRes(R.string.typebetter__weekly_nothing_missing))
+            } else {
+                Text(
+                    stringRes(
+                        R.string.typebetter__weekly_add_summary,
+                        "words" to add.wordsAdded,
+                        "fixes" to add.correctionsAdded,
+                    ),
+                )
+                if (preview.autoFixes.isNotEmpty()) {
+                    HintText(stringRes(R.string.typebetter__import_auto_hint))
+                    preview.autoFixes.take(MAX_PREVIEW_FIXES).forEach { fix ->
+                        Text("${fix.typed}  →  ${fix.meant}", modifier = Modifier.padding(top = 4.dp))
+                    }
+                    if (preview.autoFixes.size > MAX_PREVIEW_FIXES) {
+                        HintText(stringRes(R.string.typebetter__import_more, "count" to preview.autoFixes.size - MAX_PREVIEW_FIXES))
+                    }
+                }
+            }
+            when {
+                replace == null -> HintText(stringRes(R.string.typebetter__weekly_replace_unavailable))
+                replace.isEmpty -> HintText(stringRes(R.string.typebetter__weekly_same))
+                else -> HintText(
+                    stringRes(
+                        R.string.typebetter__weekly_replace_summary,
+                        "words_added" to replace.wordsAdded,
+                        "fixes_added" to replace.correctionsAdded,
+                        "words_removed" to replace.wordsRemoved,
+                        "fixes_removed" to replace.correctionsRemoved,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+/** The weekly copies (and the copies kept before a restore), newest first; picking one shows what it would change. */
 @Composable
 private fun WeeklyDialog(
     onDismiss: () -> Unit,
@@ -863,7 +953,10 @@ private fun WeeklyDialog(
                 list.isEmpty() -> Text(stringRes(R.string.typebetter__weekly_none), modifier = Modifier.padding(top = 8.dp))
                 else -> list.forEach { copy ->
                     Text(
-                        text = stringRes(R.string.typebetter__weekly_item, "date" to formatter.format(java.util.Date(copy.savedAt))),
+                        text = stringRes(
+                            if (copy.beforeRestore) R.string.typebetter__weekly_before_item else R.string.typebetter__weekly_item,
+                            "date" to formatter.format(java.util.Date(copy.savedAt)),
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onPick(copy) }

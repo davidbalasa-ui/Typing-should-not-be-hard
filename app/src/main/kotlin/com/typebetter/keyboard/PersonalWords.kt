@@ -12,6 +12,7 @@ import com.typebetter.personal.PersonalBackup
 import com.typebetter.personal.PersonalCodec
 import com.typebetter.personal.PersonalImport
 import com.typebetter.personal.PersonalRestore
+import com.typebetter.personal.RestoreChanges
 import com.typebetter.personal.PersonalRules
 import com.typebetter.personal.PromptVocabulary
 import com.typebetter.personal.Source
@@ -62,6 +63,9 @@ object PersonalWords {
     private const val BACKUP_DIR = "backups"
     private const val WEEKLY_BACKUPS_KEPT = 8
     private const val WEEKLY_PREFIX = "typebetter-week-"
+    /** The lists as they were just before a restore replaced them; listed with the weekly copies. */
+    private const val BEFORE_RESTORE_PREFIX = "typebetter-before-restore-"
+    private const val BEFORE_RESTORE_KEPT = 3
     private const val UNREADABLE = ".unreadable-"
     private const val UNREADABLE_KEPT = 3
     private const val RECOVERY_NOTICE_FILE = "typebetter-recovered-from-copy.txt"
@@ -335,19 +339,140 @@ object PersonalWords {
             ?.sortedByDescending { it.name }
             .orEmpty()
 
-    /** A weekly copy, for the restore list. [week] reads like "2026-W46". */
-    data class WeeklyCopy(val week: String, val savedAt: Long, internal val file: File)
+    private fun beforeRestoreFiles(context: Context): List<File> =
+        File(dir(context), BACKUP_DIR).listFiles { f -> f.name.startsWith(BEFORE_RESTORE_PREFIX) && f.name.endsWith(".json") }
+            ?.sortedByDescending { it.name }
+            .orEmpty()
 
+    /**
+     * A weekly copy, for the restore list. [week] reads like "2026-W46". [beforeRestore]: not a weekly copy but
+     * the lists as they were just before a restore replaced them ([keepCopyBeforeRestore]).
+     */
+    data class WeeklyCopy(val week: String, val savedAt: Long, internal val file: File, val beforeRestore: Boolean = false)
+
+    /** The weekly copies and the copies kept before a restore, newest first. */
     fun weeklyCopies(): List<WeeklyCopy> {
         val context = appContext ?: return emptyList()
-        return weeklyFiles(context).map {
+        val weekly = weeklyFiles(context).map {
             WeeklyCopy(it.name.removePrefix(WEEKLY_PREFIX).removeSuffix(".json"), it.lastModified(), it)
+        }
+        val before = beforeRestoreFiles(context).map {
+            WeeklyCopy(it.name.removePrefix(BEFORE_RESTORE_PREFIX).removeSuffix(".json"), it.lastModified(), it, beforeRestore = true)
+        }
+        return (weekly + before).sortedByDescending { it.savedAt }
+    }
+
+    /**
+     * What restoring a weekly copy would do, worked out before anything changes. [add] is "Add back" (only adds,
+     * never removes, not even starter entries); [replace] is "Replace" (the lists become exactly the copy's),
+     * null when My words cannot be read right now, since what it would remove is then unknown. [autoFixes]:
+     * the automatic fixes "Add back" brings, which rewrite typing and dictation without asking.
+     */
+    data class WeeklyPreview(
+        val source: WeeklyCopy,
+        internal val backup: PersonalBackup,
+        val add: RestoreChanges,
+        val replace: RestoreChanges?,
+        val autoFixes: List<Fix>,
+    )
+
+    fun previewWeekly(copy: WeeklyCopy): WeeklyPreview? {
+        if (!ready) return null
+        val text = runCatching { copy.file.readText() }.getOrNull() ?: return null
+        val backup = runCatching { PersonalCodec.decodeBackup(text) }.getOrNull() ?: return null
+        return runCatching {
+            val rules = _rules.value
+            val read = myWordsOrNull()
+            val words = read ?: cachedWords
+            val merged = PersonalImport.merge(rules, words, backup, removeDeletedStarter = false)
+            val before = rules.fixes.map { it.key }.toSet()
+            val replace = read?.let { now ->
+                val replaced = PersonalRestore.replace(rules, now, backup)
+                val gone = replaced.wordsToRemove.map { keyOf(it) }.toHashSet()
+                val after = now.filter { keyOf(it) !in gone } + replaced.wordsToAdd.filter { isValidWord(it) }
+                PersonalRestore.changes(rules, now, replaced.rules, after)
+            }
+            WeeklyPreview(
+                source = copy,
+                backup = backup,
+                add = PersonalRestore.changes(rules, words, merged.rules, words + merged.newWords.filter { isValidWord(it) }),
+                replace = replace,
+                autoFixes = merged.rules.fixes.filter { it.key !in before && it.mode == com.typebetter.personal.FixMode.AUTO },
+            )
+        }.getOrNull()
+    }
+
+    /**
+     * Restores a previewed weekly copy. Without [replace] it only adds what is missing (nothing is removed,
+     * starter entries included). With [replace] the lists become the copy's, after the current ones are kept as
+     * a copy of their own ([keepCopyBeforeRestore]), listed with the weekly copies, so it can be undone.
+     */
+    fun restoreWeekly(preview: WeeklyPreview, replace: Boolean): ImportSummary? =
+        if (replace) replaceWith(preview.backup, replaceWords = true) else importBackup(preview.backup, removeDeletedStarter = false)
+
+    /**
+     * Keeps the lists as they are now (My words, My corrections, Never change, spots) as a copy in the weekly
+     * copies' folder, before a restore replaces them. False when it could not be written: the caller must then
+     * not replace anything.
+     */
+    fun keepCopyBeforeRestore(): Boolean {
+        val context = appContext ?: return false
+        if (!ready || saveBlocked) return false
+        return runCatching {
+            val folder = File(dir(context), BACKUP_DIR).apply { mkdirs() }
+            val now = System.currentTimeMillis()
+            val words = myWordsOrNull() ?: exportFallbackWords()
+            val target = File(folder, "$BEFORE_RESTORE_PREFIX$now.json")
+            val temp = File(folder, "${target.name}.tmp")
+            StoreFiles.writeTextSynced(temp, PersonalCodec.encodeBackup(PersonalBackup.of(_rules.value, words, now)))
+            if (!temp.renameTo(target)) {
+                temp.copyTo(target, overwrite = true)
+                temp.delete()
+            }
+            beforeRestoreFiles(context).drop(BEFORE_RESTORE_KEPT).forEach { it.delete() }
+            true
+        }.getOrElse {
+            flogError { "TypeBetter: could not keep a copy before the restore: $it" }
+            false
         }
     }
 
-    /** Adds back what a weekly copy holds. Like every import it only adds; nothing is removed. */
-    fun restoreWeekly(copy: WeeklyCopy): ImportSummary? =
-        runCatching { copy.file.readText() }.getOrNull()?.let { importText(it) }
+    /**
+     * Makes the lists exactly what [backup] holds ([PersonalRestore.replace]), after keeping the current ones
+     * ([keepCopyBeforeRestore], unless [keepCopy] is false because the caller already did). With [replaceWords]
+     * My words that [backup] lacks are removed too; without it its words are only added. Null, with nothing
+     * changed, when the copy could not be kept or (with [replaceWords]) My words cannot be read.
+     */
+    private fun replaceWith(backup: PersonalBackup, replaceWords: Boolean, keepCopy: Boolean = true): ImportSummary? = synchronized(wordsLock) {
+        runCatching {
+            if (!ready) return@runCatching null
+            invalidateWords()
+            val read = myWordsOrNull()
+            // What would be removed is unknown: nothing is replaced rather than guessing.
+            if (replaceWords && read == null) return@runCatching null
+            if (keepCopy && !keepCopyBeforeRestore()) return@runCatching null
+            val words = read ?: cachedWords
+            var result: com.typebetter.personal.ReplaceResult? = null
+            var before: PersonalRules? = null
+            update { current -> PersonalRestore.replace(current, words, backup).also { result = it; before = current }.rules }
+            val replaced = result ?: return@runCatching null
+            if (replaceWords) removeWords(replaced.wordsToRemove)
+            val added = addWords(replaced.wordsToAdd)
+            // The pack's words that My words no longer holds are not the pack's any more.
+            myWordsOrNull()?.let { now ->
+                val have = now.map { keyOf(it) }.toHashSet()
+                if (_rules.value.starterWords.any { keyOf(it) !in have }) {
+                    update { it.copy(starterWords = it.starterWords.filter { w -> keyOf(w) in have }) }
+                }
+            }
+            val corrections = before?.let { PersonalRestore.changes(it, emptyList(), _rules.value, emptyList()).correctionsAdded } ?: 0
+            val wanted = replaced.wordsToAdd.count { isValidWord(it) }
+            ImportSummary(added.size, corrections, 0, wordsNotAdded = (wanted - added.size).coerceAtLeast(0))
+        }.getOrElse {
+            flogError { "TypeBetter: restore failed: $it" }
+            null
+        }
+    }
 
     private fun update(change: (PersonalRules) -> PersonalRules) {
         var before: PersonalRules? = null
@@ -1017,14 +1142,14 @@ object PersonalWords {
         return importBackup(backup)
     }
 
-    private fun importBackup(backup: PersonalBackup): ImportSummary? = synchronized(wordsLock) {
+    private fun importBackup(backup: PersonalBackup, removeDeletedStarter: Boolean = true): ImportSummary? = synchronized(wordsLock) {
         runCatching {
             var result: com.typebetter.personal.ImportResult? = null
             invalidateWords()
             // Fixes and Never change are restored even while My words cannot be read; the words that could
             // not be added are counted, so the user is told instead of them vanishing.
             val words = myWordsOrNull() ?: cachedWords
-            update { current -> PersonalImport.merge(current, words, backup).also { result = it }.rules }
+            update { current -> PersonalImport.merge(current, words, backup, removeDeletedStarter).also { result = it }.rules }
             val merged = result ?: return@runCatching null
             // Starter words the backup's owner had deleted (new phone only, see [PersonalImport]).
             if (merged.removedStarterWords.isNotEmpty()) removeWords(merged.removedStarterWords)

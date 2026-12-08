@@ -1,10 +1,71 @@
 package com.typebetter.personal
 
 /**
+ * What a restore would change, counted before anything changes so the user sees it first. Corrections are
+ * My corrections and Never change entries; one whose meaning changes counts as one removed and one added.
+ */
+data class RestoreChanges(
+    val wordsAdded: Int = 0,
+    val wordsRemoved: Int = 0,
+    val correctionsAdded: Int = 0,
+    val correctionsRemoved: Int = 0,
+) {
+    val isEmpty: Boolean get() = wordsAdded == 0 && wordsRemoved == 0 && correctionsAdded == 0 && correctionsRemoved == 0
+}
+
+/** The lists as a copy replaces them ([PersonalRestore.replace]). The caller changes My words itself. */
+data class ReplaceResult(
+    val rules: PersonalRules,
+    /** Words of the copy that My words does not have yet. */
+    val wordsToAdd: List<String>,
+    /** My words the copy does not hold. */
+    val wordsToRemove: List<String>,
+)
+
+/**
  * Bringing the lists back from a copy as it was, rather than adding to what is there ([PersonalImport]):
- * when both saved rules files are damaged (the newest readable weekly copy takes their place).
+ * when both saved rules files are damaged (the newest readable weekly copy takes their place), when the user
+ * chooses Replace for a weekly copy, and for an Erase restore of a Backup file.
  */
 object PersonalRestore {
+    /**
+     * My words and the rules exactly as [backup] holds them. [currentWords] is My words now. The counters
+     * a backup does not carry stay as they are on this phone ([rulesFrom]).
+     */
+    fun replace(current: PersonalRules, currentWords: Collection<String>, backup: PersonalBackup): ReplaceResult {
+        val wanted = backup.words.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { keyOf(it) }
+        val wantedKeys = wanted.map { keyOf(it) }.toHashSet()
+        val haveKeys = currentWords.map { keyOf(it) }.toHashSet()
+        return ReplaceResult(
+            rules = rulesFrom(backup, current),
+            wordsToAdd = wanted.filter { keyOf(it) !in haveKeys },
+            wordsToRemove = currentWords.filter { keyOf(it) !in wantedKeys }.distinctBy { keyOf(it) },
+        )
+    }
+
+    /** What going from [beforeRules] and [beforeWords] to [afterRules] and [afterWords] adds and removes. */
+    fun changes(
+        beforeRules: PersonalRules,
+        beforeWords: Collection<String>,
+        afterRules: PersonalRules,
+        afterWords: Collection<String>,
+    ): RestoreChanges {
+        val wordsBefore = beforeWords.map { keyOf(it) }.filter { it.isNotEmpty() }.toHashSet()
+        val wordsAfter = afterWords.map { keyOf(it) }.filter { it.isNotEmpty() }.toHashSet()
+        val before = correctionKeys(beforeRules)
+        val after = correctionKeys(afterRules)
+        return RestoreChanges(
+            wordsAdded = (wordsAfter - wordsBefore).size,
+            wordsRemoved = (wordsBefore - wordsAfter).size,
+            correctionsAdded = (after - before).size,
+            correctionsRemoved = (before - after).size,
+        )
+    }
+
+    private fun correctionKeys(rules: PersonalRules): Set<String> =
+        rules.fixes.mapTo(HashSet()) { "fix\u0000${it.key}\u0000${keyOf(it.meant)}" } +
+            rules.neverChange.map { "never\u0000${it.key}" }
+
     /**
      * The rules [backup] holds, on top of [keep]'s counters (undo counts, asked pairs, hand-fix counts),
      * which a backup does not carry. Every list comes from [backup]: fixes, Never change, "left as typed"
