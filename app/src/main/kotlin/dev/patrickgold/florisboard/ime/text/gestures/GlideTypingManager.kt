@@ -26,6 +26,7 @@ import dev.patrickgold.florisboard.nlpManager
 import dev.patrickgold.florisboard.subtypeManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -152,9 +153,14 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
                 // A decode or commit that threw (the scope's handler logs it) must still end this glide:
                 // without the callback its points would stay in the classifier and bend the next word, and
                 // a hold set for a commit that then never happened would swallow the next suggestions.
+                // On the main thread, where the hold and the classifier are otherwise touched, and even if
+                // this job was cancelled. Only a glide being committed can have set the hold: a preview
+                // must not take away the one a finished glide has just set.
                 if (!finished) {
-                    nlpManager.releaseHeldSuggest()
-                    callback.invoke(false)
+                    withContext(NonCancellable + Dispatchers.Main) {
+                        if (commit) nlpManager.releaseHeldSuggest()
+                        callback.invoke(false)
+                    }
                 }
             }
         }
