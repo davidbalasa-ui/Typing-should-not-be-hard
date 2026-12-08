@@ -37,7 +37,7 @@ Data types to tick (all: **Collected**, **not Shared**, **Optional**, purpose **
 |---|---|---|
 | Audio → Voice or sound recordings | Dictation is sent to the speech service the user picked | `PRIVACY_POLICY.md:73-80`, provider presets in `ProviderRegistry.kt` |
 | App activity → Other user-generated content | Text the user asks to reword, and word-list spelling hints sent with a recording | `PRIVACY_POLICY.md:85-89, 189-191`, `DictateController.kt:2905, 3468` |
-| App activity → In-app search history | GIF search terms go to KLIPY with the built-in key or the user's own, along with a random per-install identifier; inserting a GIF tells KLIPY which one | `KlipyGifProvider.kt:68, 105` |
+| App activity → In-app search history | GIF search terms go to KLIPY with the built-in key or the user's own, along with a random per-install identifier; inserting a GIF tells KLIPY which one, except in a private (incognito) field or session | `KlipyGifProvider.kt:68, 105` |
 
 "Not shared": Google's form exempts transfers the user starts to a service they chose themselves, which is
 every case above. Leave "Processed ephemerally" unticked: the chosen provider's retention is outside our
