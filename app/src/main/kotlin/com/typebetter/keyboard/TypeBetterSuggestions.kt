@@ -2,6 +2,7 @@ package com.typebetter.keyboard
 
 import android.content.Context
 import com.typebetter.personal.ContextBlocks
+import com.typebetter.personal.CorrectionRule
 import com.typebetter.personal.StripOffer
 import com.typebetter.personal.word
 import com.typebetter.personal.keyOf
@@ -30,6 +31,17 @@ object TypeBetterSuggestions {
         isDictionaryWord: suspend (String) -> Boolean,
     ): List<SuggestionCandidate> {
         if (typed.isBlank()) return stock
+        // A rule taken back too often only offers its fix now ([RuleCaution]): still in the strip, never swapped
+        // in by Space. The provider already holds these back; this is the backstop for any other source. The
+        // user's own corrections, added below, are never held back. Also what is returned if the rules fail.
+        val careful = carefulRuleIds()
+        val held = if (careful.isEmpty()) stock else stock.map { c ->
+            if (c is WordSuggestionCandidate && c.isEligibleForAutoCommit && c.rule in careful) {
+                c.copy(isEligibleForAutoCommit = false)
+            } else {
+                c
+            }
+        }
         return try {
             val key = keyOf(typed)
             // Asked once, here, because the rules run synchronously and only ever ask about the typed word.
@@ -42,7 +54,7 @@ object TypeBetterSuggestions {
             }
             val entries = PersonalWords.typingRules().apply(
                 typed = typed,
-                stock = stock,
+                stock = held,
                 textOf = { it.text.toString() },
                 autoCommitOf = { it.isEligibleForAutoCommit },
                 isCommonWord = { it == key && typedIsCommon },
@@ -51,9 +63,18 @@ object TypeBetterSuggestions {
             )
             entries.map { entry ->
                 val original = entry.stock
+                // Chosen by one of the user's own rules (a My correction, a My word): counted as theirs, even where
+                // the keyboard's own guess was the same word.
+                val mine = entry.autoCommit && entry.origin != com.typebetter.personal.TypingRules.Origin.STOCK
                 when {
+                    mine && original is WordSuggestionCandidate && original.rule != CorrectionRule.MINE.id ->
+                        original.copy(isEligibleForAutoCommit = true, rule = CorrectionRule.MINE.id)
                     original != null && original.isEligibleForAutoCommit == entry.autoCommit -> original
-                    original is WordSuggestionCandidate -> original.copy(isEligibleForAutoCommit = entry.autoCommit)
+                    // Made eligible here: one of the user's own rules chose it.
+                    original is WordSuggestionCandidate -> original.copy(
+                        isEligibleForAutoCommit = entry.autoCommit,
+                        rule = if (entry.autoCommit) CorrectionRule.MINE.id else original.rule,
+                    )
                     original != null -> WordSuggestionCandidate(
                         text = original.text,
                         secondaryText = original.secondaryText,
@@ -62,6 +83,7 @@ object TypeBetterSuggestions {
                         isEligibleForUserRemoval = original.isEligibleForUserRemoval,
                         sourceProvider = original.sourceProvider,
                         isLearned = original.isLearned,
+                        rule = CorrectionRule.MINE.id.takeIf { entry.autoCommit },
                     )
                     else -> WordSuggestionCandidate(
                         text = entry.text,
@@ -70,6 +92,7 @@ object TypeBetterSuggestions {
                         // A long-press on one of these adds it to My words (already there: says so).
                         isEligibleForUserRemoval = false,
                         sourceProvider = null,
+                        rule = CorrectionRule.MINE.id.takeIf { entry.autoCommit },
                     )
                 }
             }
@@ -78,7 +101,7 @@ object TypeBetterSuggestions {
             throw e
         } catch (e: Exception) {
             flogError { "TypeBetter: rules failed for a suggestion, keeping the keyboard's own: $e" }
-            stock
+            held
         }
     }
 
@@ -102,8 +125,20 @@ object TypeBetterSuggestions {
             isEligibleForAutoCommit = true,
             isEligibleForUserRemoval = false,
             sourceProvider = null,
+            rule = CorrectionRule.MINE.id,
         )
     }
+
+    /** The ids of the rules that only offer their fixes now ([LearningStatsStore.carefulRules]). Never throws. */
+    fun carefulRuleIds(): Set<String> = try {
+        LearningStatsStore.carefulRules(PersonalWords.rules.value.ruleModes).mapTo(HashSet()) { it.id }
+    } catch (e: Exception) {
+        flogError { "TypeBetter: could not read which rules are careful: $e" }
+        emptySet()
+    }
+
+    /** Whether [rule]'s fixes are only offered now, never made by themselves. */
+    fun isCareful(rule: CorrectionRule): Boolean = rule.id in carefulRuleIds()
 
     /**
      * The word in front of the word being typed ([composing], which [textBefore] ends in), read the way the ↶ chip

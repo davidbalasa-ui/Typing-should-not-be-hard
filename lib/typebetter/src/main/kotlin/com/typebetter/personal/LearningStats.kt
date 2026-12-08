@@ -30,9 +30,20 @@ class LearningStats {
         WORD("words"),
     }
 
-    /** One week's counts; [weekStartDay] is the local epoch day of its Monday. */
-    data class Week(val weekStartDay: Long, val counts: Map<Event, Int>) {
+    /**
+     * One week's counts; [weekStartDay] is the local epoch day of its Monday. [rules] holds, per [CorrectionRule.id],
+     * the automatic fixes that rule made and how many of them were taken back.
+     */
+    data class Week(
+        val weekStartDay: Long,
+        val counts: Map<Event, Int>,
+        val rules: Map<String, RuleCount> = emptyMap(),
+    ) {
         operator fun get(event: Event): Int = counts[event] ?: 0
+
+        fun ruleAuto(rule: CorrectionRule): Int = rules[rule.id]?.auto ?: 0
+
+        fun ruleUndone(rule: CorrectionRule): Int = rules[rule.id]?.undone ?: 0
 
         /** Taken back per 100 automatic fixes, or null with too few fixes to say. */
         val undoRate: Double?
@@ -43,7 +54,13 @@ class LearningStats {
             get() = this[Event.WORD].takeIf { it >= MIN_FOR_RATE }?.let { 100.0 * this[Event.HAND_FIX] / it }
     }
 
+    /** A rule's automatic fixes in a week, and how many of them were taken back. */
+    data class RuleCount(val auto: Int = 0, val undone: Int = 0)
+
     private val weeks = java.util.TreeMap<Long, IntArray>()
+
+    /** Per week, per rule id: automatic fixes [0] and taken back [1]. */
+    private val ruleWeeks = java.util.TreeMap<Long, HashMap<String, IntArray>>()
 
     @Volatile
     var dirty = false
@@ -59,16 +76,31 @@ class LearningStats {
         dirty = true
     }
 
+    /**
+     * Counts an automatic fix by [rule] on local epoch day [day], or one taken back ([undone]). Only the rule's own
+     * counts: the totals ([Event.AUTO_FIX], [Event.UNDONE]) are added by the caller as before.
+     */
+    @Synchronized
+    fun addRule(rule: CorrectionRule, undone: Boolean, day: Long) {
+        val week = weekStartOf(day)
+        ruleWeeks.getOrPut(week) { HashMap() }.getOrPut(rule.id) { IntArray(2) }[if (undone) 1 else 0]++
+        while (ruleWeeks.size > WEEKS_KEPT) ruleWeeks.pollFirstEntry()
+        dirty = true
+    }
+
     /** The kept weeks, oldest first, with empty weeks between them filled in up to [today]'s week. */
     @Synchronized
     fun weeks(today: Long): List<Week> {
         val last = weekStartOf(today)
-        val first = (last - 7L * (WEEKS_KEPT - 1)).coerceAtLeast(weeks.firstEntry()?.key ?: last)
+        val first = (last - 7L * (WEEKS_KEPT - 1)).coerceAtLeast(
+            listOfNotNull(weeks.firstEntry()?.key, ruleWeeks.firstEntry()?.key).minOrNull() ?: last,
+        )
         val out = ArrayList<Week>()
         var w = first
         while (w <= last) {
             val c = weeks[w]
-            out += Week(w, Event.entries.associateWith { c?.get(it.ordinal) ?: 0 }.filterValues { it > 0 })
+            val r = ruleWeeks[w].orEmpty().mapValues { (_, n) -> RuleCount(n[0], n[1]) }
+            out += Week(w, Event.entries.associateWith { c?.get(it.ordinal) ?: 0 }.filterValues { it > 0 }, r)
             w += 7
         }
         return out
@@ -77,6 +109,7 @@ class LearningStats {
     @Synchronized
     fun clearAll() {
         weeks.clear()
+        ruleWeeks.clear()
         dirty = true
     }
 
@@ -85,9 +118,16 @@ class LearningStats {
     fun toText(): String {
         dirty = false
         val sb = StringBuilder()
-        for ((w, c) in weeks) {
+        for (w in (weeks.keys + ruleWeeks.keys).toSortedSet()) {
             sb.append(w)
-            for (e in Event.entries) if (c[e.ordinal] > 0) sb.append('\t').append(e.key).append('=').append(c[e.ordinal])
+            weeks[w]?.let { c ->
+                for (e in Event.entries) if (c[e.ordinal] > 0) sb.append('\t').append(e.key).append('=').append(c[e.ordinal])
+            }
+            // Per rule as `r.<id>.a` and `r.<id>.u`: an older version skips keys it does not know.
+            ruleWeeks[w]?.toSortedMap()?.forEach { (id, n) ->
+                if (n[0] > 0) sb.append('\t').append("r.").append(id).append(".a=").append(n[0])
+                if (n[1] > 0) sb.append('\t').append("r.").append(id).append(".u=").append(n[1])
+            }
             sb.append('\n')
         }
         return sb.toString()
@@ -101,12 +141,21 @@ class LearningStats {
             val parts = line.split('\t')
             val week = parts[0].toLongOrNull() ?: continue
             for (p in parts.drop(1)) {
-                val e = byKey[p.substringBefore('=')] ?: continue
+                val name = p.substringBefore('=')
                 val n = p.substringAfter('=').toIntOrNull()?.takeIf { it > 0 } ?: continue
+                if (name.startsWith("r.")) {
+                    val id = name.removePrefix("r.").substringBeforeLast('.')
+                    val slot = when (name.substringAfterLast('.')) { "a" -> 0; "u" -> 1; else -> continue }
+                    if (CorrectionRule.of(id) == null) continue
+                    ruleWeeks.getOrPut(weekStartOf(week)) { HashMap() }.getOrPut(id) { IntArray(2) }[slot] += n
+                    continue
+                }
+                val e = byKey[name] ?: continue
                 weeks.getOrPut(weekStartOf(week)) { IntArray(Event.entries.size) }[e.ordinal] += n
             }
         }
         while (weeks.size > WEEKS_KEPT) weeks.pollFirstEntry()
+        while (ruleWeeks.size > WEEKS_KEPT) ruleWeeks.pollFirstEntry()
     }
 
     companion object {
@@ -119,6 +168,9 @@ class LearningStats {
         fun pool(weeks: List<Week>): Week = Week(
             weekStartDay = weeks.firstOrNull()?.weekStartDay ?: 0L,
             counts = Event.entries.associateWith { e -> weeks.sumOf { it[e] } }.filterValues { it > 0 },
+            rules = weeks.flatMap { it.rules.keys }.toSet().associateWith { id ->
+                RuleCount(weeks.sumOf { it.rules[id]?.auto ?: 0 }, weeks.sumOf { it.rules[id]?.undone ?: 0 })
+            },
         )
 
         /**

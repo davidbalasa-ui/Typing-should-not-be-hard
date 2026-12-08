@@ -757,7 +757,7 @@ private fun ImportDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    val nothingNew = preview.words == 0 && preview.fixes == 0 && preview.blocks == 0 && preview.spots == 0 &&
+    val nothingNew = preview.words == 0 && preview.fixes == 0 && preview.blocks == 0 && preview.spots == 0 && preview.ruleModes == 0 &&
         preview.removedStarter.isEmpty()
     JetPrefAlertDialog(
         scrollModifier = florisDialogScroll(),
@@ -781,6 +781,9 @@ private fun ImportDialog(
                 )
                 if (preview.spots > 0) {
                     HintText(stringRes(R.string.typebetter__import_spots, "count" to preview.spots))
+                }
+                if (preview.ruleModes > 0) {
+                    HintText(stringRes(R.string.typebetter__import_rule_modes, "count" to preview.ruleModes))
                 }
                 if (preview.autoFixes.isNotEmpty()) {
                     HintText(stringRes(R.string.typebetter__import_auto_hint))

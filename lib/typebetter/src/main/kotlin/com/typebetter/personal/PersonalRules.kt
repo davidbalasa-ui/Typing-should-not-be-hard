@@ -94,6 +94,11 @@ data class PersonalRules(
     /** Corrections taken back with the ↶ chip, blocked only after the word they were taken back after. */
     val contextBlocks: List<ContextBlock> = emptyList(),
     /**
+     * The user's own choice per rule ([CorrectionRule.id] → [RuleCaution.MODE_AUTO] or [RuleCaution.MODE_CAREFUL]),
+     * over what the counts say ([RuleCaution]). A rule not here follows the counts.
+     */
+    val ruleModes: Map<String, String> = emptyMap(),
+    /**
      * How often each automatic correction was taken back and the typed word then kept ([confirmUndo]), keyed
      * by [pairKey]. Unlike [revertCounts] a Backspace that only began deleting the word is not in here.
      */
@@ -141,6 +146,16 @@ data class PersonalRules(
         val entry = ContextBlock(typed.trim(), blocked.trim(), keyOf(wordBefore), now, afterShown = wordBefore.trim())
         val rest = contextBlocks.filterNot { it.key == entry.key && it.after == entry.after }
         return copy(contextBlocks = (rest + entry).takeLast(MAX_CONTEXT_BLOCKS))
+    }
+
+    /**
+     * Sets the user's own choice for [rule] ([RuleCaution.MODE_AUTO] or [RuleCaution.MODE_CAREFUL]), or with null
+     * lets the counts decide again. A choice the rule cannot take (My corrections are never careful) is ignored.
+     */
+    fun withRuleMode(rule: CorrectionRule, mode: String?): PersonalRules = when {
+        mode == null -> copy(ruleModes = ruleModes - rule.id)
+        !isUsableRuleMode(rule, mode) -> this
+        else -> copy(ruleModes = ruleModes + (rule.id to mode))
     }
 
     fun withoutContextBlock(block: ContextBlock): PersonalRules =
@@ -342,6 +357,13 @@ data class PersonalRules(
         /** A kept-undo count this old starts over: three slips of the thumb in a year are not a pattern. */
         const val KEPT_UNDO_FORGET_AFTER_MS = 60L * 24 * 60 * 60 * 1000
         private const val MAX_KEPT_COUNT = 1_000
+
+        /** Whether [mode] is a choice [rule] can take: Auto for any rule, Careful for one that may turn careful. */
+        fun isUsableRuleMode(rule: CorrectionRule, mode: String): Boolean = when (mode) {
+            RuleCaution.MODE_AUTO -> true
+            RuleCaution.MODE_CAREFUL -> rule.mayTurnCareful
+            else -> false
+        }
         private const val SPOT_SEPARATOR = "\u0000"
     }
 }
