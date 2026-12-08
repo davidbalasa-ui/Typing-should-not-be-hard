@@ -3,10 +3,12 @@ package com.typebetter.keyboard.settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
@@ -67,6 +69,8 @@ fun MyCorrectionsScreen() = FlorisScreen {
     // The keyboard's own test box at the bottom: type the word and a space to see the correction happen.
     previewFieldVisible = true
     iconSpaceReserved = true
+    // The content is one lazy list (A4-14), which scrolls by itself.
+    scrollable = false
 
     val navController = LocalNavController.current
     val scope = rememberCoroutineScope()
@@ -86,16 +90,6 @@ fun MyCorrectionsScreen() = FlorisScreen {
     content {
         val suggestionsOn by prefs.suggestion.enabled.collectAsState()
         val autoCorrectOn by prefs.suggestion.autoCorrect.collectAsState()
-        when {
-            !suggestionsOn -> SettingWarning(
-                text = stringRes(R.string.typebetter__corrections_suggestions_off),
-                onTurnOn = { scope.launch { prefs.suggestion.enabled.set(true) } },
-            )
-            !autoCorrectOn -> SettingWarning(
-                text = stringRes(R.string.typebetter__corrections_autocorrect_off),
-                onTurnOn = { scope.launch { prefs.suggestion.autoCorrect.set(true) } },
-            )
-        }
 
         val typedFocus = remember { FocusRequester() }
         val valid = isUsableFix(typed, meant)
@@ -111,100 +105,130 @@ fun MyCorrectionsScreen() = FlorisScreen {
             runCatching { typedFocus.requestFocus() }
         }
 
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text(
-                text = stringRes(R.string.typebetter__corrections_intro),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = typed,
-                onValueChange = { typed = it; justAdded = null },
-                modifier = Modifier.fillMaxWidth().focusRequester(typedFocus),
-                singleLine = true,
-                label = { Text(stringRes(R.string.typebetter__corrections_typed)) },
-                placeholder = { Text("dor") },
-                // The misspelling is typed on purpose here: the keyboard must not "fix" it on the way in.
-                keyboardOptions = verbatimKeyboardOptions(ImeAction.Next),
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = meant,
-                onValueChange = { meant = it; justAdded = null },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text(stringRes(R.string.typebetter__corrections_meant)) },
-                placeholder = { Text("for") },
-                keyboardOptions = verbatimKeyboardOptions(ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { add() }),
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
+        val auto = stringRes(R.string.typebetter__fix_mode_auto)
+        val suggest = stringRes(R.string.typebetter__fix_mode_suggest)
+        val phrase = stringRes(R.string.typebetter__fix_phrase)
+        val starter = stringRes(R.string.typebetter__corrections_from_starter)
+        val learned = stringRes(R.string.typebetter__corrections_learned)
+        val rowKeys = remember(fixes) { uniqueRowKeys(fixes.map { it.key }) }
+        val screenScope = this
+
+        // One lazy list (A4-14): learned fixes have no cap, and only the rows on screen are composed.
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            item {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     when {
-                        replaced != null -> HintText(
-                            stringRes(R.string.typebetter__fix_replaces, "fix" to "${replaced.typed}  →  ${replaced.meant}"),
+                        !suggestionsOn -> SettingWarning(
+                            text = stringRes(R.string.typebetter__corrections_suggestions_off),
+                            onTurnOn = { scope.launch { prefs.suggestion.enabled.set(true) } },
                         )
-                        !valid && (typed.isNotEmpty() || meant.isNotEmpty()) -> HintText(
-                            stringRes(R.string.typebetter__fix_invalid),
+                        !autoCorrectOn -> SettingWarning(
+                            text = stringRes(R.string.typebetter__corrections_autocorrect_off),
+                            onTurnOn = { scope.launch { prefs.suggestion.autoCorrect.set(true) } },
                         )
-                        justAdded != null -> {
-                            HintText(stringRes(R.string.typebetter__corrections_added, "fix" to justAdded))
-                            HintText(stringRes(R.string.typebetter__corrections_try))
+                    }
+
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text(
+                            text = stringRes(R.string.typebetter__corrections_intro),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = typed,
+                            onValueChange = { typed = it; justAdded = null },
+                            modifier = Modifier.fillMaxWidth().focusRequester(typedFocus),
+                            singleLine = true,
+                            label = { Text(stringRes(R.string.typebetter__corrections_typed)) },
+                            placeholder = { Text("dor") },
+                            // The misspelling is typed on purpose here: the keyboard must not "fix" it on the way in.
+                            keyboardOptions = verbatimKeyboardOptions(ImeAction.Next),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = meant,
+                            onValueChange = { meant = it; justAdded = null },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text(stringRes(R.string.typebetter__corrections_meant)) },
+                            placeholder = { Text("for") },
+                            keyboardOptions = verbatimKeyboardOptions(ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { add() }),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                when {
+                                    replaced != null -> HintText(
+                                        stringRes(R.string.typebetter__fix_replaces, "fix" to "${replaced.typed}  →  ${replaced.meant}"),
+                                    )
+                                    !valid && (typed.isNotEmpty() || meant.isNotEmpty()) -> HintText(
+                                        stringRes(R.string.typebetter__fix_invalid),
+                                    )
+                                    justAdded != null -> {
+                                        HintText(stringRes(R.string.typebetter__corrections_added, "fix" to justAdded))
+                                        HintText(stringRes(R.string.typebetter__corrections_try))
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Button(onClick = { add() }, enabled = valid) {
+                                Text(stringRes(R.string.typebetter__corrections_add))
+                            }
+                        }
+                    }
+
+                    // The group's heading and hint; its rows follow as items of their own, in the same scope.
+                    with(screenScope) {
+                        PreferenceGroup(title = stringRes(R.string.typebetter__corrections_list, "count" to fixes.size)) {
+                            Text(
+                                text = stringRes(
+                                    if (fixes.isEmpty()) R.string.typebetter__corrections_empty else R.string.typebetter__corrections_edit_hint,
+                                ),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
-                Spacer(Modifier.width(12.dp))
-                Button(onClick = { add() }, enabled = valid) {
-                    Text(stringRes(R.string.typebetter__corrections_add))
+            }
+            items(count = fixes.size, key = { i -> rowKeys[i] }) { i ->
+                val fix = fixes[i]
+                with(screenScope) {
+                    Preference(
+                        icon = Icons.Default.AutoFixHigh,
+                        title = "${fix.typed}  →  ${fix.meant}",
+                        summary = listOfNotNull(
+                            if (fix.mode == FixMode.AUTO) auto else suggest,
+                            phrase.takeIf { fix.isPhrase },
+                            starter.takeIf { fix.source == Source.STARTER },
+                            learned.takeIf { fix.source == Source.LEARNED },
+                        ).joinToString(" · "),
+                        onClick = { editing = fix },
+                        trailing = {
+                            IconButton(onClick = { pendingDelete = fix }) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = stringRes(R.string.action__delete),
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+            item {
+                // Everything else that used to share a screen with the fixes is one tap away, not gone.
+                with(screenScope) {
+                    Preference(
+                        icon = Icons.AutoMirrored.Filled.List,
+                        title = stringRes(R.string.typebetter__corrections_more),
+                        summary = stringRes(R.string.typebetter__corrections_more_summary),
+                        onClick = { navController.navigate(Routes.Settings.TypeBetterWords) },
+                    )
                 }
             }
         }
-
-        PreferenceGroup(title = stringRes(R.string.typebetter__corrections_list, "count" to fixes.size)) {
-            Text(
-                text = stringRes(
-                    if (fixes.isEmpty()) R.string.typebetter__corrections_empty else R.string.typebetter__corrections_edit_hint,
-                ),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            val auto = stringRes(R.string.typebetter__fix_mode_auto)
-            val suggest = stringRes(R.string.typebetter__fix_mode_suggest)
-            val phrase = stringRes(R.string.typebetter__fix_phrase)
-            val starter = stringRes(R.string.typebetter__corrections_from_starter)
-            val learned = stringRes(R.string.typebetter__corrections_learned)
-            fixes.forEach { fix ->
-                Preference(
-                    icon = Icons.Default.AutoFixHigh,
-                    title = "${fix.typed}  →  ${fix.meant}",
-                    summary = listOfNotNull(
-                        if (fix.mode == FixMode.AUTO) auto else suggest,
-                        phrase.takeIf { fix.isPhrase },
-                        starter.takeIf { fix.source == Source.STARTER },
-                        learned.takeIf { fix.source == Source.LEARNED },
-                    ).joinToString(" · "),
-                    onClick = { editing = fix },
-                    trailing = {
-                        IconButton(onClick = { pendingDelete = fix }) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = stringRes(R.string.action__delete),
-                            )
-                        }
-                    },
-                )
-            }
-        }
-
-        // Everything else that used to share a screen with the fixes is one tap away, not gone.
-        Preference(
-            icon = Icons.AutoMirrored.Filled.List,
-            title = stringRes(R.string.typebetter__corrections_more),
-            summary = stringRes(R.string.typebetter__corrections_more_summary),
-            onClick = { navController.navigate(Routes.Settings.TypeBetterWords) },
-        )
 
         editing?.let { fix ->
             FixDialog(
