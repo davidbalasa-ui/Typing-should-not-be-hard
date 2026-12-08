@@ -6,10 +6,10 @@
 
     <!--
         Project URLs. Keys keep the historic `florisboard__` prefix so the many references in code stay
-        valid. TypeBetter's own pages live in David's repo. The help links still point into the Dictate
-        user guide on GitHub: TypeBetter's features come from Dictate and that guide still describes them.
+        valid. TypeBetter's own pages live in David's repo, and so does Help (the repository's README). The two
+        unused `…_wiki_url` links further down still point into the Dictate user guide on GitHub.
     -->
-    <string name="dictate__wiki_url" translatable="false">https://github.com/DevEmperor/DictateKeyboard/wiki</string>
+    <string name="dictate__wiki_url" translatable="false">https://github.com/davidbalasa-ui/Typing-should-not-be-hard#readme</string>
     <string name="florisboard__repo_url" translatable="false">https://github.com/davidbalasa-ui/Typing-should-not-be-hard</string>
     <!-- Dictate, the app TypeBetter is built on (credit under About). -->
     <string name="dictate__upstream_repo_url" translatable="false">https://github.com/DevEmperor/Dictate</string>

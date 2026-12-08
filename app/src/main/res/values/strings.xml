@@ -802,12 +802,12 @@
     <string name="settings__learned__sightings" comment="How often a word has been seen. The placeholder inserts a count.">Seen {count}×</string>
     <string name="settings__learned__forget" comment="Button that removes one learned word">Forget</string>
     <string name="settings__learned__forget_all" comment="Button that removes every learned word">Forget everything</string>
-    <string name="settings__learned__forget_all_confirm" comment="Confirmation question before deleting all learned words">Forget every learned word? Words already added to your dictionary stay there.</string>
+    <string name="settings__learned__forget_all_confirm" comment="Confirmation question before deleting all learned words">Forget every learned word? This also resets your everyday-word counts and the weekly numbers on \"What TypeBetter learned\". Words already added to your dictionary stay there.</string>
     <string name="settings__learned__tier_remembered" comment="Short name of the first learning stage, used as a folder title">Noticed</string>
     <string name="settings__learned__tier_suggested" comment="Short name of the second learning stage, used as a folder title">Suggested</string>
     <string name="settings__learned__tier_promoted" comment="Short name of the third learning stage, used as a folder title">In your dictionary</string>
     <string name="settings__learned__forget_tier" comment="Button that removes every word at one learning stage">Forget these</string>
-    <string name="settings__learned__forget_tier_confirm" comment="Confirmation question before deleting the words at one stage. The placeholder inserts a already-pluralised word count, e.g. &quot;3 words&quot;.">Forget {words}? Nothing else is touched.</string>
+    <string name="settings__learned__forget_tier_confirm" comment="Confirmation question before deleting the words at one stage, or one word from its row. The placeholder inserts a already-pluralised word count, e.g. &quot;3 words&quot;, or the one word in quotes.">Forget {words}? Nothing else is touched.</string>
     <string name="settings__learned__forget_promoted_confirm" comment="Stronger confirmation before deleting words that reached the personal dictionary. The placeholder inserts an already-pluralised word count, e.g. &quot;3 words&quot;.">Forget {words}? What is at this stage is part of your dictionary — autocorrect leaves it alone, and forgetting it takes it out of the dictionary too.</string>
     <string name="settings__learned__add_now" comment="Button that promotes a learned word into the personal dictionary immediately">Add to dictionary</string>
     <string name="settings__learned__how_it_works" comment="Explanation shown at the top of the learned words screen">A word is only remembered once it looks deliberate rather than mistyped. It is suggested from the second time you type it, and added to your dictionary at the third — from then on autocorrect leaves it alone.\n\nEverything stays on this device. Nothing is learned in incognito mode, in password fields, or from dictation — only from what you actually typed.</string>
@@ -874,7 +874,7 @@
     <string name="pref__gestures__swipe_velocity_threshold__label" comment="Preference title">Swipe velocity threshold</string>
     <string name="pref__gestures__swipe_distance_threshold__label" comment="Preference title">Swipe distance threshold</string>
 
-    <string name="settings__help__title" comment="Row on the settings home screen that opens the online user guide (a wiki with explanations and screenshots)">Help</string>
+    <string name="settings__help__title" comment="Row on the settings home screen that opens the online user guide (the TypeBetter README on GitHub)">Help</string>
     <string name="settings__other__title" comment="Title of Other settings">Other</string>
     <string name="pref__other__settings_theme__label" comment="Label of Settings theme preference in Other">Settings theme</string>
     <string name="pref__other__settings_theme__auto_amoled" comment="Possible value of Settings theme preference in Other">System default (AMOLED)</string>
@@ -1242,9 +1242,9 @@
 
     <!-- Setup UI strings -->
     <string name="setup__title" comment="Title of Setup">Welcome!</string>
-    <string name="setup__intro_message" comment="Short intro message welcoming new users">Welcome to {app_name}! Let\'s get you ready to dictate in just a few quick steps — no technical knowledge needed.</string>
+    <string name="setup__intro_message" comment="Short intro message welcoming new users">Welcome to {app_name}! Let\'s get your keyboard ready in just a few quick steps — no technical knowledge needed.</string>
     <string name="setup__footer__privacy_policy" comment="Privacy policy label for URL">Privacy policy</string>
-    <string name="setup__footer__repository" comment="Repository label for URL">Repository</string>
+    <string name="setup__footer__repository" comment="Label of the link to the TypeBetter project page on GitHub">Project page</string>
     <string name="setup__nav_back" comment="Setup wizard: go to the previous step">Back</string>
     <string name="setup__nav_next" comment="Setup wizard: go to the next, already-reached step">Next</string>
 
@@ -1265,17 +1265,17 @@
     <!-- The two-track choice shown first: buy credit in the app, or bring your own provider key.
          Both are fully supported and the wording must not push either way. -->
     <string name="setup__provider__choose_intro">TypeBetter turns your speech into text with an AI service. Two ways suit most people — and if you\'d rather not use a cloud service at all, there are two more below.</string>
-    <string name="setup__provider__choose_intro_own" comment="Intro of the provider step in setup. TypeBetter offers one headline way (your own AI provider) and two more below (on-device, own server).">TypeBetter turns your speech into text with an AI service. Most people use their own AI provider — and if you\'d rather not use a cloud service at all, there are two more ways below.</string>
     <string name="setup__provider__choice_cloud_title">Buy credit in the app</string>
     <string name="setup__provider__choice_cloud_body">Dictate Cloud: no account anywhere, no API key. You buy dictation minutes through Google Play and they never expire. The convenient way — and somewhat more expensive than going to a provider directly.</string>
     <string name="setup__provider__choice_cloud_btn">Show credit packs</string>
     <string name="setup__provider__choice_own_title">Use your own AI provider</string>
-    <string name="setup__provider__choice_own_body">Create a key with a provider of your choice — Groq is free for everyday dictation. You keep your own account and pay the provider directly at their prices. Takes about two minutes.</string>
-    <string name="setup__provider__choice_own_btn">Set up my own key</string>
+    <string name="setup__provider__choose_intro_device" comment="Intro of the provider step in setup. TypeBetter leads with on-device recognition and offers two online ways below (own AI provider, own server).">TypeBetter can turn your speech into text right on your phone — no account, and nothing leaves the device. If you would rather use an online service, there are two more ways below.</string>
+    <string name="setup__provider__choice_local_btn" comment="Button on the headline on-device card of the provider step; opens the short list of voice models to download">Choose a voice model</string>
+    <string name="setup__provider__more_ways_online" comment="Small heading above the two quieter, online setup options">Rather use an online service?</string>
+    <string name="setup__provider__choice_own_row_body" comment="One-line description of the own-AI-provider option when it is shown as a secondary row">Create a key with an online provider such as Groq. Your recordings are sent to that provider.</string>
     <string name="setup__provider__back_to_choice">Back to all options</string>
     <!-- The two quieter ways below the cards: on-device and a server of the user's own. Both have
          worked for releases but were invisible here, which is what issue #273 is about. -->
-    <string name="setup__provider__more_ways" comment="Small heading above the two quieter setup options">Rather not use a cloud service?</string>
     <string name="setup__provider__choice_local_title">On your device, offline</string>
     <string name="setup__provider__choice_local_body">Download a speech model once. No account, no costs, and no audio ever leaves your phone.</string>
     <string name="setup__provider__choice_server_title">Your own server</string>
@@ -1303,9 +1303,10 @@
     <string name="setup__provider__other_provider_hint">Advanced: pick another service instead of Groq. You\'ll need an API key from that provider.</string>
 
     <string name="setup__finish_up__title">You\'re all set!</string>
-    <string name="setup__finish_up__description_p1">{app_name} is ready. Switch to it with the keyboard switcher, tap the microphone, and start speaking.</string>
-    <string name="setup__finish_up__description_p2">You can change languages, the AI provider and everything else anytime in the settings. If you ever run into a problem or have an idea, reach out from the about screen!</string>
+    <string name="setup__finish_up__description_p1">{app_name} is ready. Switch to it with the keyboard switcher and start typing — or tap the microphone to speak instead.</string>
+    <string name="setup__finish_up__description_p2">You can change languages, the voice model and everything else anytime in the settings. If you ever run into a problem or have an idea, report it from the About screen.</string>
     <string name="setup__finish_up__add_key_hint">Tip: you haven\'t added an AI key yet. Add one anytime in Settings → Dictate → AI providers to start dictating.</string>
+    <string name="setup__finish_up__pick_model_hint" comment="Tip on the last setup page when on-device recognition is selected but no voice model is downloaded yet">Tip: no voice model is downloaded yet. Pick one anytime in Settings → Dictate to start dictating.</string>
     <string name="setup__finish_up__finish_btn">Start using TypeBetter</string>
     <string name="setup__floating_button__btn" comment="Onboarding button that opens the floating-button settings">Set up the floating button</string>
     <string name="setup__floating_button__title" comment="Title of the optional floating-button onboarding step">Dictate anywhere (optional)</string>

@@ -384,8 +384,15 @@ fun HomeScreen() = FlorisScreen {
             title = stringRes(R.string.typebetter__home_next_word),
             summary = stringRes(R.string.typebetter__home_next_word_summary),
             icon = Icons.AutoMirrored.Filled.ShortText,
-            checked = nextWordOn,
-            onCheckedChange = { on -> homeScope.launch { prefs.suggestion.nextWordPrediction.set(on) } },
+            // Same rule as Autocorrect above: next-word needs suggestions on, so the switch shows the
+            // effective state and turning it on turns on both.
+            checked = suggestionsOn && nextWordOn,
+            onCheckedChange = { on ->
+                homeScope.launch {
+                    if (on) prefs.suggestion.enabled.set(true)
+                    prefs.suggestion.nextWordPrediction.set(on)
+                }
+            },
             onOpen = { navController.navigate(Routes.Settings.Typing) },
         )
         val gifOn by prefs.gif.enabled.collectAsState()
@@ -475,7 +482,7 @@ fun HomeScreen() = FlorisScreen {
                 onClick = { navController.navigate(Routes.Settings.Other) },
             )
         }
-        // The user guide (Dictate): every feature and setting explained with pictures, on the GitHub wiki.
+        // TypeBetter's own help page: the README of its repository (upstream's wiki describes features it hides).
         TbRow(
             title = stringRes(R.string.settings__help__title),
             icon = Icons.AutoMirrored.Outlined.HelpOutline,

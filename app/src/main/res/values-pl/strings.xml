@@ -1222,10 +1222,7 @@
     <string name="setup__provider__choice_cloud_body">Dictate Cloud: nigdzie żadnego konta, żadnego klucza API. Kupujesz minuty dyktowania przez Google Play i nigdy nie tracą ważności. Wygodna droga — i nieco droższa niż pójście wprost do dostawcy.</string>
     <string name="setup__provider__choice_cloud_btn">Pokaż pakiety środków</string>
     <string name="setup__provider__choice_own_title">Użyj własnego dostawcy AI</string>
-    <string name="setup__provider__choice_own_body">Załóż klucz u wybranego dostawcy — Groq jest bezpłatny do codziennego dyktowania. Zachowujesz własne konto i płacisz dostawcy bezpośrednio, według jego cen. Zajmuje około dwóch minut.</string>
-    <string name="setup__provider__choice_own_btn">Skonfiguruj własny klucz</string>
     <string name="setup__provider__back_to_choice">Wróć do wszystkich możliwości</string>
-    <string name="setup__provider__more_ways">Wolisz zupełnie bez chmury?</string>
     <string name="setup__provider__choice_local_title">Na twoim urządzeniu, offline</string>
     <string name="setup__provider__choice_local_body">Pobierz raz model mowy. Bez konta, bez kosztów i żadne nagranie nie opuszcza telefonu.</string>
     <string name="setup__provider__choice_server_title">Własny serwer</string>
@@ -2582,7 +2579,6 @@
     <string name="about__credits_donate__summary">Wyślij DevEmperor napiwek za pracę, na której opiera się TypeBetter</string>
     <string name="changelog__donate_credit">Zbudowane na Dictate autorstwa DevEmperor. Dotknij tutaj, aby wesprzeć twórcę ♥</string>
     <string name="apptour51__outro_body_credit">Dziękujemy za korzystanie z TypeBetter! Te funkcje pochodzą z Dictate, aplikacji, na której opiera się TypeBetter. Jeśli pomagają ci każdego dnia, mały napiwek dla jej twórcy, DevEmperor, podtrzymuje tę pracę. Wszystkie przewodniki znajdziesz w Ustawienia › O aplikacji.</string>
-    <string name="setup__provider__choose_intro_own">TypeBetter zamienia mowę na tekst za pomocą usługi AI. Większość osób korzysta z własnego dostawcy AI — a jeśli wolisz nie używać żadnej usługi w chmurze, poniżej są jeszcze dwa sposoby.</string>
     <string name="apptour60__intro_body_own">Ta wersja przynosi pinyin dla chińskiego, słowniki dla siedmiu nowych języków i nagrania, których transkrypcja kosztuje mniej.</string>
     <string name="apptour60__outro_body_own">Jakkolwiek używasz TypeBetter — własny klucz, własny serwer czy model na urządzeniu — w pozostałych sposobach nic się nie zmieniło. Każdy przewodnik obejrzysz ponownie w Ustawienia › Informacje.</string>
 </resources>

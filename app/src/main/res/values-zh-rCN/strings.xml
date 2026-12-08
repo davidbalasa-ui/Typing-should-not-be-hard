@@ -1200,10 +1200,11 @@
     <string name="setup__provider__choice_cloud_body">Dictate Cloud：不用在任何地方注册账号，也不用 API 密钥。你通过 Google Play 购买听写分钟数，且永不过期。这是省事的方式——比直接找服务商略贵一些。</string>
     <string name="setup__provider__choice_cloud_btn">查看额度套餐</string>
     <string name="setup__provider__choice_own_title">使用你自己的 AI 服务商</string>
-    <string name="setup__provider__choice_own_body">在你选定的服务商处创建密钥——Groq 用于日常听写是免费的。你保留自己的账号，按服务商的价格直接付费。大约需要两分钟。</string>
-    <string name="setup__provider__choice_own_btn">设置我自己的密钥</string>
+    <string name="setup__provider__choose_intro_device">TypeBetter 可以直接在你的手机上把语音转成文字 — 无需账号，任何内容都不会离开设备。如果你更想使用在线服务，下方还有另外两种方式。</string>
+    <string name="setup__provider__choice_local_btn">选择语音模型</string>
+    <string name="setup__provider__more_ways_online">更想使用在线服务？</string>
+    <string name="setup__provider__choice_own_row_body">在 Groq 等在线服务商处创建密钥。你的录音会发送给该服务商。</string>
     <string name="setup__provider__back_to_choice">返回全部选项</string>
-    <string name="setup__provider__more_ways">不想用云服务？</string>
     <string name="setup__provider__choice_local_title">在你的设备上，离线</string>
     <string name="setup__provider__choice_local_body">只需下载一次语音模型。无需账号、没有费用，音频也不会离开你的手机。</string>
     <string name="setup__provider__choice_server_title">你自己的服务器</string>
@@ -1230,6 +1231,7 @@
     <string name="setup__provider__other_provider">使用其他 AI 服务商</string>
     <string name="setup__provider__other_provider_hint">高级：选择 Groq 以外的其他服务。您需要该服务商的 API 密钥。</string>
     <string name="setup__finish_up__add_key_hint">提示：您尚未添加 AI 密钥。可随时在设置 → Dictate → AI 服务商中添加，即可开始听写。</string>
+    <string name="setup__finish_up__pick_model_hint">提示：尚未下载语音模型。可随时在设置 → Dictate 中选择一个，即可开始听写。</string>
     <string name="enum__swipe_action__toggle_compact_layout">切换紧凑布局</string>
     <string name="unit__hours__symbol">{v} 小时</string>
     <string name="unit__minutes__symbol">{v} 分</string>
@@ -2547,7 +2549,6 @@
     <string name="about__credits_donate__summary">为 TypeBetter 所依托的工作给 DevEmperor 打赏</string>
     <string name="changelog__donate_credit">基于 DevEmperor 开发的 Dictate。点按此处支持其开发者 ♥</string>
     <string name="apptour51__outro_body_credit">感谢使用 TypeBetter！这些功能来自 TypeBetter 所依托的应用 Dictate。如果它们每天都在帮助你，给开发者 DevEmperor 一点小小的打赏就能让这项工作继续下去。你可以随时在 设置 › 关于 中重新查看这些导览。</string>
-    <string name="setup__provider__choose_intro_own">TypeBetter 借助 AI 服务把你的语音转成文字。大多数人使用自己的 AI 服务商 — 如果你完全不想使用云服务，下方还有另外两种方式。</string>
     <string name="apptour60__intro_body_own">此版本带来了中文拼音、七种新增词典的语言，以及转写成本更低的录音。</string>
     <string name="apptour60__outro_body_own">无论你怎样使用 TypeBetter — 自己的密钥、自己的服务器或设备上的模型 — 其他方式都没有变化。所有导览都可以在 设置 › 关于 中重新查看。</string>
 </resources>

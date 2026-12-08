@@ -1064,10 +1064,11 @@
     <string name="setup__provider__choice_cloud_body">Dictate Cloud: لا حساب في أي مكان، ولا مفتاح API. تشتري دقائق الإملاء عبر Google Play ولا تنتهي صلاحيتها أبدًا. الطريق المريح — وأغلى قليلًا من التوجّه إلى مزوّد مباشرة.</string>
     <string name="setup__provider__choice_cloud_btn">عرض باقات الرصيد</string>
     <string name="setup__provider__choice_own_title">استخدام مزوّد ذكاء اصطناعي خاص بك</string>
-    <string name="setup__provider__choice_own_body">أنشئ مفتاحًا لدى مزوّد تختاره — Groq مجاني للإملاء اليومي. تحتفظ بحسابك وتدفع للمزوّد مباشرة بأسعاره. يستغرق نحو دقيقتين.</string>
-    <string name="setup__provider__choice_own_btn">إعداد مفتاحي الخاص</string>
+    <string name="setup__provider__choose_intro_device">يستطيع TypeBetter تحويل كلامك إلى نص على هاتفك مباشرة — بلا حساب، ولا شيء يغادر الجهاز. وإن كنت تفضّل استخدام خدمة عبر الإنترنت، فهناك طريقتان أخريان أدناه.</string>
+    <string name="setup__provider__choice_local_btn">اختر نموذج تعرّف على الكلام</string>
+    <string name="setup__provider__more_ways_online">تفضّل استخدام خدمة عبر الإنترنت؟</string>
+    <string name="setup__provider__choice_own_row_body">أنشئ مفتاحًا لدى مزوّد عبر الإنترنت مثل Groq. تُرسَل تسجيلاتك إلى ذلك المزوّد.</string>
     <string name="setup__provider__back_to_choice">العودة إلى كل الخيارات</string>
-    <string name="setup__provider__more_ways">تفضّل الاستغناء عن الخدمات السحابية؟</string>
     <string name="setup__provider__choice_local_title">على جهازك، دون اتصال</string>
     <string name="setup__provider__choice_local_body">نزّل نموذج تعرّف على الكلام مرة واحدة. بلا حساب، بلا تكاليف، ولا يغادر أي صوت هاتفك.</string>
     <string name="setup__provider__choice_server_title">خادمك الخاص</string>
@@ -1094,6 +1095,7 @@
     <string name="setup__provider__other_provider">استخدم مزوّد ذكاء اصطناعي آخر</string>
     <string name="setup__provider__other_provider_hint">متقدّم: اختر خدمة أخرى بدلًا من Groq. ستحتاج إلى مفتاح API من ذلك المزوّد.</string>
     <string name="setup__finish_up__add_key_hint">نصيحة: لم تُضِف مفتاح ذكاء اصطناعي بعد. أضِف واحدًا في أي وقت من الإعدادات ← Dictate ← مزوّدو الذكاء الاصطناعي لبدء الإملاء.</string>
+    <string name="setup__finish_up__pick_model_hint">نصيحة: لم يُنزَّل أي نموذج تعرّف على الكلام بعد. اختر واحدًا في أي وقت من الإعدادات ← Dictate لتبدأ الإملاء.</string>
     <string name="enum__swipe_action__toggle_compact_layout">تبديل التخطيط المضغوط</string>
     <string name="unit__hours__symbol">{v} س</string>
     <string name="unit__minutes__symbol">{v} د</string>
@@ -2432,7 +2434,6 @@
     <string name="about__credits_donate__summary">أرسل إكرامية إلى DevEmperor مقابل العمل الذي بُني عليه TypeBetter</string>
     <string name="changelog__donate_credit">مبني على Dictate من تطوير DevEmperor. انقر هنا لدعم مطوّره ♥</string>
     <string name="apptour51__outro_body_credit">شكرًا لاستخدامك TypeBetter! هذه الميزات مصدرها Dictate، التطبيق الذي بُني عليه TypeBetter. إن كانت تساعدك كل يوم، فإكرامية صغيرة لمطوّره DevEmperor تُبقي ذلك العمل مستمرًا. يمكنك مشاهدة هذه الجولات مجددًا في أي وقت من الإعدادات › حول.</string>
-    <string name="setup__provider__choose_intro_own">يحوّل TypeBetter كلامك إلى نص عبر خدمة ذكاء اصطناعي. يستخدم معظم الناس مزوّد الذكاء الاصطناعي الخاص بهم — وإن كنت تفضّل عدم استخدام أي خدمة سحابية، فهناك طريقتان أخريان أدناه.</string>
     <string name="apptour60__intro_body_own">يجلب هذا الإصدار البينيين للصينية، وقواميس لسبع لغات جديدة، وتسجيلات أقل كلفة في التفريغ.</string>
     <string name="apptour60__outro_body_own">أيًّا كانت طريقة استخدامك لـTypeBetter — مفتاحك الخاص، أو خادمك الخاص، أو نموذج على الجهاز — لم يتغير شيء في الطرق الأخرى. يمكنك مراجعة أي جولة من الإعدادات › حول.</string>
 </resources>
