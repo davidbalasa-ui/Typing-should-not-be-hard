@@ -1221,10 +1221,7 @@
     <string name="setup__provider__choice_cloud_body">Dictate Cloud: nikde žádný účet, žádný klíč API. Minuty diktování kupujete přes Google Play a nikdy nevyprší. Pohodlná cesta — a o něco dražší než jít k poskytovateli přímo.</string>
     <string name="setup__provider__choice_cloud_btn">Zobrazit balíčky kreditu</string>
     <string name="setup__provider__choice_own_title">Použít vlastního poskytovatele AI</string>
-    <string name="setup__provider__choice_own_body">Vytvořte si klíč u poskytovatele podle svého výběru — Groq je pro běžné diktování zdarma. Zůstává vám vlastní účet a platíte přímo poskytovateli za jeho ceny. Zabere to asi dvě minuty.</string>
-    <string name="setup__provider__choice_own_btn">Nastavit vlastní klíč</string>
     <string name="setup__provider__back_to_choice">Zpět ke všem možnostem</string>
-    <string name="setup__provider__more_ways">Raději úplně bez cloudové služby?</string>
     <string name="setup__provider__choice_local_title">Ve vašem zařízení, offline</string>
     <string name="setup__provider__choice_local_body">Jednou stáhnete řečový model. Žádný účet, žádné náklady a žádná nahrávka neopustí telefon.</string>
     <string name="setup__provider__choice_server_title">Vlastní server</string>
@@ -2581,7 +2578,6 @@
     <string name="about__credits_donate__summary">Pošli DevEmperor spropitné za práci, na které TypeBetter stojí</string>
     <string name="changelog__donate_credit">Postaveno na Dictate od DevEmperor. Klepnutím sem podpoříš jeho vývojáře ♥</string>
     <string name="apptour51__outro_body_credit">Díky, že používáš TypeBetter! Tyto funkce pocházejí z Dictate, aplikace, na které TypeBetter stojí. Pokud ti každý den pomáhají, malé spropitné jejímu vývojáři DevEmperor udrží tuto práci v chodu. Všechny prohlídky najdeš kdykoli v Nastavení › O aplikaci.</string>
-    <string name="setup__provider__choose_intro_own">TypeBetter převádí řeč na text pomocí služby AI. Většina lidí používá vlastního poskytovatele AI — a pokud nechcete žádnou cloudovou službu, níže jsou ještě dva další způsoby.</string>
     <string name="apptour60__intro_body_own">Tato verze přináší pinyin pro čínštinu, slovníky pro sedm nových jazyků a nahrávky, jejichž přepis stojí méně.</string>
     <string name="apptour60__outro_body_own">Ať používáte TypeBetter jakkoli — vlastní klíč, vlastní server nebo model v zařízení — u ostatních způsobů se nic nezměnilo. Každou prohlídku si znovu pustíte v Nastavení › O aplikaci.</string>
 </resources>

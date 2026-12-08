@@ -267,16 +267,23 @@ fun LearnedWordsScreen() = FlorisScreen {
         for (entry in words) {
             LearnedWordRow(
                 entry = entry,
-                onForget = { scope.launch { forgetEverywhere(context, entry) } },
+                // Asks first, through the same dialog as "Forget these": the icon sits next to "Add to
+                // dictionary", and a slip there used to drop the word (and its dictionary entry) at once.
+                onForget = { confirmForget = listOf(entry) },
                 onPromote = { scope.launch { promoteByHand(context, entry) } },
             )
         }
 
         confirmForget?.let { victims ->
             val promoted = victims.any { it.promoted }
+            // One word is named; several are counted.
+            val single = victims.singleOrNull()
+            val actionLabel = stringRes(
+                if (single != null) R.string.settings__learned__forget else R.string.settings__learned__forget_tier,
+            )
             AlertDialog(
                 onDismissRequest = { confirmForget = null },
-                title = { Text(stringRes(R.string.settings__learned__forget_tier)) },
+                title = { Text(actionLabel) },
                 text = {
                     Text(
                         stringRes(
@@ -287,7 +294,7 @@ fun LearnedWordsScreen() = FlorisScreen {
                             } else {
                                 R.string.settings__learned__forget_tier_confirm
                             },
-                            "words" to wordCount(victims.size),
+                            "words" to (single?.let { "\u201C${it.word}\u201D" } ?: wordCount(victims.size)),
                         ),
                     )
                 },
@@ -299,7 +306,7 @@ fun LearnedWordsScreen() = FlorisScreen {
                                 for (entry in victims) forgetEverywhere(context, entry)
                             }
                         },
-                    ) { Text(stringRes(R.string.settings__learned__forget_tier)) }
+                    ) { Text(actionLabel) }
                 },
                 dismissButton = {
                     TextButton(onClick = { confirmForget = null }) {

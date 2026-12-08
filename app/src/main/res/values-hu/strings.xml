@@ -1203,10 +1203,7 @@
     <string name="setup__provider__choice_cloud_body">Dictate Cloud: sehol nem kell fiók, nem kell API-kulcs. A diktálási perceket a Google Play-en keresztül veszi meg, és soha nem járnak le. A kényelmes út — és valamivel drágább, mintha közvetlenül egy szolgáltatóhoz fordulna.</string>
     <string name="setup__provider__choice_cloud_btn">Egyenlegcsomagok megjelenítése</string>
     <string name="setup__provider__choice_own_title">Saját MI-szolgáltató használata</string>
-    <string name="setup__provider__choice_own_body">Hozzon létre kulcsot egy tetszőleges szolgáltatónál — a Groq ingyenes a mindennapi diktáláshoz. Megmarad a saját fiókja, és közvetlenül a szolgáltatónak fizet, az ő árain. Nagyjából két perc.</string>
-    <string name="setup__provider__choice_own_btn">Saját kulcs beállítása</string>
     <string name="setup__provider__back_to_choice">Vissza az összes lehetőséghez</string>
-    <string name="setup__provider__more_ways">Inkább felhőszolgáltatás nélkül?</string>
     <string name="setup__provider__choice_local_title">A készülékén, offline</string>
     <string name="setup__provider__choice_local_body">Töltsön le egyszer egy beszédmodellt. Nincs fiók, nincs költség, és semmilyen hang nem hagyja el a telefont.</string>
     <string name="setup__provider__choice_server_title">Saját szerver</string>
@@ -2555,7 +2552,6 @@
     <string name="about__credits_donate__summary">Küldj borravalót DevEmperornak azért a munkáért, amelyre a TypeBetter épül</string>
     <string name="changelog__donate_credit">A DevEmperor által készített Dictate alapján. Koppints ide a fejlesztő támogatásához ♥</string>
     <string name="apptour51__outro_body_credit">Köszönjük, hogy a TypeBettert használod! Ezek a funkciók a Dictate-ből származnak, arra az alkalmazásra épül a TypeBetter. Ha minden nap segítenek, egy kis borravaló a fejlesztőnek, DevEmperornak, fenntartja ezt a munkát. A bemutatókat bármikor újra megnézheted a Beállítások › Névjegy alatt.</string>
-    <string name="setup__provider__choose_intro_own">A TypeBetter egy MI-szolgáltatással alakítja szöveggé a beszédet. A legtöbben a saját MI-szolgáltatójukat használják — és ha egyáltalán nem szeretnél felhőszolgáltatást, lent van még két másik mód.</string>
     <string name="apptour60__intro_body_own">Ez a kiadás pinyint hoz a kínaihoz, szótárt hét új nyelvhez, és olcsóbban átírható felvételeket.</string>
     <string name="apptour60__outro_body_own">Akárhogy használod a TypeBettert — saját kulccsal, saját szerverrel vagy eszközön futó modellel —, a többi módban semmi sem változott. Minden bemutatót újranézhetsz a Beállítások › Névjegy alatt.</string>
 </resources>

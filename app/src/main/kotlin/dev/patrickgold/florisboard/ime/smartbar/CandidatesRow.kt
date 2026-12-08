@@ -451,6 +451,10 @@ private fun CandidateItem(
                         elementName = "$elementName-secondary-text",
                         attributes = attributes,
                         selector = selector,
+                        // One line: the row has a fixed height, and a long hint ("teh → the · tap to undo")
+                        // wrapped out of it and was cut mid-letter. Past the cell's width it ends in an ellipsis.
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         text = candidate.secondaryText!!.toString(),
                     )
                 }

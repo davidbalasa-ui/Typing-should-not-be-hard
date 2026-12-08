@@ -86,6 +86,10 @@ class FlorisAppActivity : ComponentActivity() {
     private var showAppIcon = true
     private var resourcesContext by mutableStateOf(this as Context)
     private var intentToBeHandled by mutableStateOf<Intent?>(null)
+    // True once the intent this activity holds (its launch link, or a later one passed to onNewIntent)
+    // has been acted on, or needs no action. Kept across recreation, so a rotation, theme flip or
+    // process restore neither replays a link already followed nor drops one not yet followed.
+    private var launchIntentHandled = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Splash screen should be installed before calling super.onCreate()
@@ -93,6 +97,7 @@ class FlorisAppActivity : ComponentActivity() {
             setKeepOnScreenCondition { !appContext.preferenceStoreLoaded.value }
         }
         super.onCreate(savedInstanceState)
+        launchIntentHandled = savedInstanceState?.getBoolean(KEY_LAUNCH_INTENT_HANDLED, false) ?: false
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
         prefs.other.settingsTheme.asFlow().collectIn(lifecycleScope) {
@@ -136,8 +141,19 @@ class FlorisAppActivity : ComponentActivity() {
                     }
                 }
             }
-            onNewIntent(intent)
+            // Only while the link has not been followed. After a rotation, theme flip or process
+            // restore the navigation state is restored as it was, and replaying a link already followed
+            // would jump back to its screen (or push the import screen a second time); a link the
+            // previous instance never reached (recreated under the splash screen) is still followed.
+            if (!launchIntentHandled) {
+                onNewIntent(intent)
+            }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_LAUNCH_INTENT_HANDLED, launchIntentHandled)
     }
 
     override fun onPause() {
@@ -160,17 +176,21 @@ class FlorisAppActivity : ComponentActivity() {
 
         if (intent.action == Intent.ACTION_VIEW && intent.categories?.contains(Intent.CATEGORY_BROWSABLE) == true) {
             intentToBeHandled = intent
+            launchIntentHandled = false
             return
         }
         if (intent.action == Intent.ACTION_VIEW && intent.data != null) {
             intentToBeHandled = intent
+            launchIntentHandled = false
             return
         }
         if (intent.action == Intent.ACTION_SEND && intent.clipData != null) {
             intentToBeHandled = intent
+            launchIntentHandled = false
             return
         }
         intentToBeHandled = null
+        launchIntentHandled = true
     }
 
     @Composable
@@ -258,8 +278,13 @@ class FlorisAppActivity : ComponentActivity() {
                     val workspace = runCatching { cacheManager.readFromUriIntoCache(data) }.getOrNull()
                     navController.navigate(Routes.Ext.Import(ExtensionImportScreenType.EXT_ANY, workspace?.uuid))
                 }
+                launchIntentHandled = true
             }
             intentToBeHandled = null
         }
+    }
+
+    private companion object {
+        const val KEY_LAUNCH_INTENT_HANDLED = "dev.patrickgold.florisboard.app.LAUNCH_INTENT_HANDLED"
     }
 }
