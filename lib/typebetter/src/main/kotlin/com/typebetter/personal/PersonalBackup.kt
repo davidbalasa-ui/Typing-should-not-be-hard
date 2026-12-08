@@ -207,7 +207,8 @@ object PersonalImport {
         // a phone in use, an import only ever adds.
         var removed = emptyList<Fix>()
         var removedWords = emptyList<String>()
-        val freshPhone = rules.neverChange.isEmpty() && rules.fixes.all { it.source == Source.STARTER }
+        // A stop the keyboard made by itself after undos ([PersonalRules.confirmUndo]) is not the user's own list.
+        val freshPhone = rules.neverChange.all { it.source == Source.LEARNED } && rules.fixes.all { it.source == Source.STARTER }
         if (freshPhone && backup.starterPackVersion != null && backup.starterPackVersion >= StarterPack.VERSION) {
             val keptStarter = backup.fixes.filter { it.source == Source.STARTER }.map { it.key }.toSet()
             removed = rules.fixes.filter { it.source == Source.STARTER && it.key !in keptStarter }

@@ -41,6 +41,11 @@ data class NeverChange(
     val blocked: String,
     val source: Source = Source.USER,
     val addedAt: Long = 0L,
+    /**
+     * For a stop the keyboard made by itself ([PersonalRules.confirmUndo]): the starter-pack or learned
+     * correction it switched off, so taking the stop back ([PersonalRules.withoutLearnedStop]) brings it back.
+     */
+    val replacedFix: Fix? = null,
 ) {
     val key: String get() = pairKey(typed, blocked)
 }
@@ -88,6 +93,18 @@ data class PersonalRules(
     val manualFixSeen: Map<String, Long> = emptyMap(),
     /** Corrections taken back with the ↶ chip, blocked only after the word they were taken back after. */
     val contextBlocks: List<ContextBlock> = emptyList(),
+    /**
+     * How often each automatic correction was taken back and the typed word then kept ([confirmUndo]), keyed
+     * by [pairKey]. Unlike [revertCounts] a Backspace that only began deleting the word is not in here.
+     */
+    val keptUndoCounts: Map<String, Int> = emptyMap(),
+    /** When each of [keptUndoCounts] was last counted (epoch ms), so an old one starts over. */
+    val keptUndoSeen: Map<String, Long> = emptyMap(),
+    /**
+     * How often a correction in [keptUndoCounts] was made and left standing since it was first taken back
+     * ([noteCorrectionMade]): a fix that is right far more often than wrong is not switched off.
+     */
+    val keptCorrectionCounts: Map<String, Int> = emptyMap(),
 ) {
     fun fixFor(typed: String): Fix? {
         val key = keyOf(typed)
@@ -147,7 +164,9 @@ data class PersonalRules(
         val rest = neverChange.filterNot { it.key == entry.key }
         // "Never turn X into Y" and a fix "X means Y" cannot both stand.
         val fixesLeft = fixes.filterNot { it.key == keyOf(entry.typed) && keyOf(it.meant) == keyOf(entry.blocked) }
+        // The pair is decided: its kept-undo counts go, so taking the block back later starts from nothing.
         return copy(neverChange = rest + entry.trimmed(), fixes = fixesLeft, askedPairs = askedPairs + entry.key)
+            .withoutKeptUndo(entry.key)
     }
 
     fun withoutNeverChange(typed: String, blocked: String): PersonalRules =
@@ -165,12 +184,97 @@ data class PersonalRules(
         val count = (revertCounts[key] ?: 0) + 1
         val ask = count >= ASK_AFTER_REVERTS && key !in askedPairs && !isBlocked(typed, corrected)
         // Asked once: the question counts as asked as soon as it is shown, answered or not.
+        // The correction just taken back was counted as made ([noteCorrectionMade]); kept or not, it did not stand.
+        val stood = keptCorrectionCounts[key]
         val updated = copy(
             revertCounts = (revertCounts + (key to count)).trimmedCounts(keep = key),
             askedPairs = if (ask) askedPairs + key else askedPairs,
+            keptCorrectionCounts = if (stood != null && stood > 0) keptCorrectionCounts + (key to stood - 1) else keptCorrectionCounts,
         )
         return updated to ask
     }
+
+    /**
+     * The keyboard just turned [typed] into [corrected] by itself. Only counted for a pair the user has taken
+     * back and kept before ([keptUndoCounts]) within [KEPT_UNDO_FORGET_AFTER_MS]; for every other pair the same
+     * object comes back, so nothing is saved. Every undo of it takes the count back again ([recordRevert]).
+     */
+    fun noteCorrectionMade(typed: String, corrected: String, now: Long = 0L): PersonalRules {
+        val key = pairKey(typed, corrected)
+        if (key !in keptUndoCounts) return this
+        val seen = keptUndoSeen[key]
+        if (seen != null && now - seen > KEPT_UNDO_FORGET_AFTER_MS) return this
+        val made = keptCorrectionCounts[key] ?: 0
+        if (made >= MAX_KEPT_COUNT) return this
+        return copy(keptCorrectionCounts = keptCorrectionCounts + (key to made + 1))
+    }
+
+    /**
+     * The correction from [typed] to [corrected] was taken back after [wordBefore] and the typed word kept:
+     * the ↶ chip was tapped, or Backspace put the word back and the user went on. The undo itself is counted
+     * first ([recordRevert]). Kept undos add up:
+     *
+     * - it is not made again in that spot ([withContextBlock]);
+     * - on the [FORGET_LEARNED_AFTER]th, a correction the keyboard learned from the user's own hand fixes
+     *   ([Source.LEARNED]) is forgotten: two hand fixes taught it, two undos take it back;
+     * - on the [STOP_AFTER_KEPT_UNDOS]th, it is not made anywhere any more (a learned [NeverChange], listed and
+     *   removable).
+     *
+     * Both only when it was taken back more often than it was left standing since the first kept undo
+     * ([keptCorrectionCounts]): a fix that is right far more often than wrong stays, and only its bad spots go.
+     * A correction the user wrote or imported is never switched off this way; that stays their call
+     * ("Stop changing?"). Each kept undo must come within [KEPT_UNDO_FORGET_AFTER_MS] of the one before, or the
+     * count starts over.
+     */
+    fun confirmUndo(typed: String, corrected: String, wordBefore: String, now: Long = 0L): ConfirmedUndo {
+        if (typed.isBlank() || corrected.isBlank() || keyOf(typed) == keyOf(corrected)) return ConfirmedUndo(this)
+        val key = pairKey(typed, corrected)
+        val spotted = withContextBlock(typed, corrected, wordBefore, now)
+        if (isBlocked(typed, corrected)) return ConfirmedUndo(spotted)
+        val seen = keptUndoSeen[key]
+        val fresh = seen == null || now - seen <= KEPT_UNDO_FORGET_AFTER_MS
+        val count = (if (fresh) keptUndoCounts[key] ?: 0 else 0) + 1
+        val stood = if (fresh) keptCorrectionCounts[key] ?: 0 else 0
+        val fix = fixFor(typed)?.takeIf { keyOf(it.meant) == keyOf(corrected) }
+        val ownFix = fix != null && (fix.source == Source.USER || fix.source == Source.IMPORTED)
+        val learnedFix = fix?.takeIf { it.source == Source.LEARNED }
+        if (count >= STOP_AFTER_KEPT_UNDOS && count > stood && !ownFix) {
+            val stop = NeverChange(typed.trim(), corrected.trim(), Source.LEARNED, now, replacedFix = fix)
+            return ConfirmedUndo(spotted.withNeverChange(stop), stopped = stop, forgot = fix)
+        }
+        if (learnedFix != null && count >= FORGET_LEARNED_AFTER && count > stood) {
+            // Its counts go with it: learned again later, it starts with a clean slate.
+            return ConfirmedUndo(spotted.withoutFix(typed).withoutKeptUndo(key), forgot = learnedFix)
+        }
+        val counts = (keptUndoCounts + (key to count)).trimmedCounts(keep = key)
+        return ConfirmedUndo(
+            spotted.copy(
+                keptUndoCounts = counts,
+                keptUndoSeen = (keptUndoSeen + (key to now)).filterKeys { it in counts },
+                keptCorrectionCounts = (keptCorrectionCounts + (key to stood)).filterKeys { it in counts },
+            ),
+        )
+    }
+
+    /**
+     * Takes back a learned stop ([ConfirmedUndo.stopped]) and nothing else: a block the user set themselves
+     * stays. A correction the stop had switched off ([NeverChange.replacedFix]) comes back, unless the typed
+     * word has been given another meaning since. The counts were cleared when the stop was made, so it takes
+     * three more kept undos to come back.
+     */
+    fun withoutLearnedStop(typed: String, blocked: String): PersonalRules {
+        val key = pairKey(typed, blocked)
+        val stop = neverChange.firstOrNull { it.key == key && it.source == Source.LEARNED } ?: return this
+        val without = copy(neverChange = neverChange - stop)
+        val fix = stop.replacedFix?.takeIf { fixFor(it.typed) == null && isUsableFix(it.typed, it.meant) } ?: return without
+        return without.withFix(fix)
+    }
+
+    private fun withoutKeptUndo(key: String): PersonalRules = copy(
+        keptUndoCounts = keptUndoCounts - key,
+        keptUndoSeen = keptUndoSeen - key,
+        keptCorrectionCounts = keptCorrectionCounts - key,
+    )
 
     /**
      * Notes that the user changed the finished word [typed] into [fixed] by hand ([ManualFixes]).
@@ -205,7 +309,7 @@ data class PersonalRules(
         return withFix(fix).copy(
             manualFixCounts = manualFixCounts.filterKeys { !it.startsWith(typedKey) },
             manualFixSeen = manualFixSeen.filterKeys { !it.startsWith(typedKey) },
-        ) to fix
+        ).withoutKeptUndo(key) to fix
     }
 
     /** Remembers that the user answered (or dismissed) the question for this pair. */
@@ -231,9 +335,22 @@ data class PersonalRules(
         const val ASK_AFTER_REVERTS = 2
         private const val MAX_REVERT_ENTRIES = 500
         const val MAX_CONTEXT_BLOCKS = 500
+        /** Kept undos of one correction before it is switched off everywhere ([confirmUndo]). */
+        const val STOP_AFTER_KEPT_UNDOS = 3
+        /** Kept undos of a learned My correction before it is forgotten. */
+        const val FORGET_LEARNED_AFTER = 2
+        /** A kept-undo count this old starts over: three slips of the thumb in a year are not a pattern. */
+        const val KEPT_UNDO_FORGET_AFTER_MS = 60L * 24 * 60 * 60 * 1000
+        private const val MAX_KEPT_COUNT = 1_000
         private const val SPOT_SEPARATOR = "\u0000"
     }
 }
+
+/**
+ * What [PersonalRules.confirmUndo] made of a kept undo: the new [rules], the learned "never change" it added
+ * ([stopped]) and the learned My correction it dropped ([forgot]), each null when that did not happen.
+ */
+data class ConfirmedUndo(val rules: PersonalRules, val stopped: NeverChange? = null, val forgot: Fix? = null)
 
 private fun Fix.trimmed() = copy(typed = tidy(typed), meant = tidy(meant))
 

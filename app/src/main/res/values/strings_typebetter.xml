@@ -7,6 +7,7 @@
     <string name="typebetter__offer_learned_title">Learned</string>
     <string name="typebetter__offer_learned_hint">tap to undo</string>
     <string name="typebetter__offer_undo_hint">don\'t correct</string>
+    <string name="typebetter__offer_stopped_title">Won\'t fix again</string>
 
     <!-- Home entry and screen -->
     <string name="typebetter__screen_title">My words &amp; fixes</string>
@@ -364,11 +365,14 @@
     <string name="typebetter__learned_waiting">Seen once, learned if you fix it again: {count}</string>
     <string name="typebetter__import_spots">Also {count} spots where you tapped ↶ to keep your word (What TypeBetter learned)</string>
     <string name="typebetter__learned_spots">Left as you typed it</string>
-    <string name="typebetter__learned_spots_none">After a word is corrected, a small ↶ chip at the right of the strip shows what you typed. Tap it to put your word back: TypeBetter stops making that change after the same word, and it shows up here.</string>
+    <string name="typebetter__learned_spots_none">After a word is corrected, a small ↶ chip at the right of the strip shows what you typed. Tap it, or press Backspace and carry on typing, to put your word back: TypeBetter stops making that change after the same word, and it shows up here.</string>
     <string name="typebetter__learned_spot_title">{typed}, not {blocked}</string>
     <string name="typebetter__learned_spot_after">after “{after}”</string>
     <string name="typebetter__learned_spot_start">at the start, or after punctuation</string>
     <string name="typebetter__learned_spot_remove">Correct it here again</string>
+    <string name="typebetter__learned_stops">Stopped because you kept undoing it</string>
+    <string name="typebetter__learned_stop_summary">not changed anywhere any more</string>
+    <string name="typebetter__learned_stop_remove">Correct it again</string>
     <string name="typebetter__learned_everyday">Your everyday words</string>
     <string name="typebetter__learned_everyday_intro">{count} words you write often now win close calls. Your most used, with how often:</string>
     <string name="typebetter__learned_everyday_none">Words you write three times or more win close calls. None yet.</string>
