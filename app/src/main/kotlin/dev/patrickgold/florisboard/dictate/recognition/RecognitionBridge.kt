@@ -59,7 +59,7 @@ object RecognitionBridge {
         receiver?.onPartialText(text)
     }
 
-    /** The terminal outcome of the transcription (`success` / `noSpeech` / `promptEcho` / error kinds). */
+    /** The terminal outcome of the transcription (`success` / `noSpeech` / `promptEcho` / `emptyTranscript` / error kinds). */
     fun completeOutcome(outcome: String) {
         receiver?.onOutcome(outcome)
     }
