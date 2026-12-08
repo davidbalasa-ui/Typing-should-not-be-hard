@@ -69,6 +69,38 @@ title_alone_re = re.compile(r'^(\s*)title = stringRes\(R\.string\.[A-Za-z0-9_]+\
 opener_re = re.compile(r'^\s*([A-Za-z][A-Za-z0-9_]*)\(')
 func_re = re.compile(r'^fun ([A-Za-z0-9_]+)\(\) = FlorisScreen \{')
 
+# Rows the player can never reach are left out of the index, so search never lands on nothing:
+#  - a row whose call carries `visibleIf = { false }` (parked upstream rows);
+#  - a row directly inside `if (BuildConfig.DEBUG) {` (release builds do not have it);
+#  - titles listed here by hand, with the reason.
+EXCLUDED_TITLES = {
+    "devtools__title",                       # Developer tools: debug builds only
+    "prefs__media__sticker_import_source",   # row removed from the Media screen; only the string is left
+}
+never_visible_re = re.compile(r'visibleIf\s*=\s*\{\s*false\s*\}')
+debug_only_re = re.compile(r'^\s*if \(BuildConfig\.DEBUG\) \{\s*$')
+
+def call_end(lines, opline):
+    # last line of the composable call that opens on `opline` (parentheses balanced)
+    depth = 0
+    for j in range(opline, min(len(lines), opline + 60)):
+        depth += lines[j].count("(") - lines[j].count(")")
+        if depth <= 0:
+            return j
+    return opline
+
+def is_unreachable(lines, opline, key, title_line):
+    if key in EXCLUDED_TITLES:
+        return True
+    end = call_end(lines, opline)
+    if title_line > end:
+        # the title sits after that call closed (e.g. `PreferenceGroup(title = ...)` on one line),
+        # so the opener found is a neighbouring row, not this one: its flags say nothing here
+        return False
+    if any(never_visible_re.search(lines[k]) for k in range(opline, end + 1)):
+        return True
+    return opline > 0 and bool(debug_only_re.match(lines[opline - 1]))
+
 def nearest_opener(lines, i):
     # scan backward for the nearest composable-call opener line
     depth_paren = 0
@@ -113,6 +145,7 @@ for path in sorted(glob.glob(f"{SETTINGS}/**/*.kt", recursive=True)):
                 continue  # the screen title line itself
             op, opline = nearest_opener(lines, i)
             if op not in ROW_OPENERS: continue
+            if is_unreachable(lines, opline, key, i): continue
             if key in seen_here: continue
             seen_here.add(key)
             anchor = None
