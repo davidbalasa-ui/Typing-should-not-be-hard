@@ -443,8 +443,10 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
         val offered = layouts.offer(keys to subtype) {
             Layout(keys, subtype, GlideKeyMap(keys, subtype.primaryLocale.base))
         }
-        if (!offered) return
+        // Set even when the offer is refused (a repeat, or a failed build still in its retry pause), so that
+        // glides are never decoded against an earlier language's index while this one is on screen.
         handedOverSubtype = subtype
+        if (!offered) return
         // A build that throws is reported by the scope's handler and counts as handled, so glide does not wait
         // on it; the same layout is accepted again (see [GlideLayoutHandOff.offer]) and the build retried on
         // the first recomposition that hands it over once [GlideLayoutHandOff.RETRY_AFTER_MS] have passed, not
