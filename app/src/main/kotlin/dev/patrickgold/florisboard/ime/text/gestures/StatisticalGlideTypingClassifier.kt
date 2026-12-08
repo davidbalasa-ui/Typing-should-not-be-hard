@@ -497,8 +497,13 @@ class StatisticalGlideTypingClassifier internal constructor(
                     // starts and ends on (issue #426). This used to strip the accent instead, so `állatkert` sat
                     // under `a` while its swipe starts on `á`, and a word ending in `ß` or `ł` sat nowhere.
                     // [GlideKeyMap] lower-cases, so a capitalised noun is filed like any other word (issue #127).
-                    for (first in keyMap.keysFor(word.first())) {
-                        for (last in keyMap.keysFor(word.last())) {
+                    // Its first and last letter *with a key*, like the path: `'em`, `'tis`, `goin'` and `ol'`
+                    // start or end on an apostrophe or hyphen, which is never a stop (audit A2-08), and were
+                    // filed nowhere, so they could not be glided at all.
+                    val firstChar = word.firstOrNull { keyMap.keysFor(it).isNotEmpty() } ?: continue
+                    val lastChar = word.lastOrNull { keyMap.keysFor(it).isNotEmpty() } ?: continue
+                    for (first in keyMap.keysFor(firstChar)) {
+                        for (last in keyMap.keysFor(lastChar)) {
                             wordTree.getOrPut(first.glideCode() to last.glideCode()) { arrayListOf() }.add(word)
                         }
                     }

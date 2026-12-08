@@ -188,6 +188,23 @@ class GlideGeometryTest {
         }
     }
 
+    @Test
+    fun `a word that starts or ends on an apostrophe or hyphen can still be glided`() {
+        // Filed by its first and last letter that has a key, like its path; it used to be filed nowhere.
+        for (apostropheKey in listOf(false, true)) {
+            val board = Board(apostropheKey = apostropheKey)
+            board.layOut(1080f)
+            val glide = StatisticalGlideTypingClassifier(FixedVocabulary(mapOf(
+                "'em" to 220, "'tis" to 180, "goin'" to 200, "ol'" to 190, "going" to 230, "old" to 225,
+            )))
+            glide.setLayout(board.keys, SUBTYPE)
+            for (word in listOf("'em", "'tis", "goin'", "ol'")) {
+                assertEquals(word, glide.swipe(board.trace(word, step = 12f)).firstOrNull(),
+                    "swiping $word, apostrophe key $apostropheKey")
+            }
+        }
+    }
+
     // ── Ordering (audit A2-06) ────────────────────────────────────────────────────────────────────────────
 
     @Test
