@@ -255,10 +255,17 @@ according to your account terms with them (for example, to deliver the service o
 for abuse monitoring).
 
 ### 3.2 GIF search
-If you use the GIF panel, the search terms you type there are sent to **KLIPY**
-(https://klipy.com/privacy-policy) to fetch results, using an API key you supply
-yourself. The feature is unavailable until you configure that key, and nothing is
-sent to KLIPY unless you open the panel and search.
+If you use the GIF panel, it talks to **KLIPY**
+(https://klipy.com/privacy-policy). Release builds carry a built-in KLIPY API key,
+so the panel works without any setup; a key you save yourself in the settings is
+used instead. Opening the panel loads the currently trending GIFs, and the search
+terms you type there are sent to KLIPY to fetch results. Each request carries a
+random identifier that the app creates once per installation (it is not derived
+from your device or account), and your content-filter setting. When you insert a
+GIF, the app downloads it from KLIPY's servers and tells KLIPY which GIF was
+shared, together with the same identifier. Nothing is sent to KLIPY unless you
+open the GIF panel, and nothing at all while "Enable GIF search" is switched off
+in the settings.
 
 ### 3.3 Google Play
 Purchases of Dictate Cloud credit are processed by **Google**, who is the seller

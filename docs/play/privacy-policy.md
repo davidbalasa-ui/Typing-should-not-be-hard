@@ -27,7 +27,7 @@ https://github.com/davidbalasa-ui/Typing-should-not-be-hard/issues.
 | Words from your lists (My words, My fixes) | Sent along with a recording | The same speech service, as spelling hints. Not sent with on-device recognition. |
 | Text you ask to reword, and your prompts | Only when you tap a rewording prompt | Your chosen text service (for example OpenAI or Anthropic). |
 | API keys | Stored when you enter them | App-private storage on your phone. Each key is sent only to its own service. |
-| GIF searches | Only when you search GIFs | KLIPY, with your own KLIPY key. |
+| GIF panel: trending GIFs, your GIF searches, and which GIF you insert | When you open the GIF panel (trending GIFs load right away), search in it, or insert a GIF. Never while "Enable GIF search" is off. | KLIPY, with the App's built-in KLIPY key or your own. Each request carries a random identifier created once per installation. |
 | Dictation history, clipboard history, My words, My fixes, Never change | On your phone | Nowhere. You can view and delete them in Settings. Clipboard history is off unless you turn it on. |
 | Scan text photos and translations | On your phone | Nowhere. Google ML Kit's usage reporting is switched off. |
 | Model and dictionary downloads | When you add a language or a model | Downloaded from GitHub. GitHub sees your IP address and the file requested, nothing else. |
@@ -46,9 +46,11 @@ content.
 
 ### Smartwatch
 
-If you use the Wear OS companion, the phone sends your TypeBetter settings to your watch (including
-your API key while standalone mode is on, so the watch can dictate on its own), and the watch can send
-recordings to the phone. This uses Google's Wear OS data layer between your own devices.
+The phone keeps a copy of your TypeBetter dictation settings in Google's Wear OS data layer, ready for
+a Wear OS companion, whether or not a watch is paired. While "Sync key to watch" is on (it is on by
+default, under Settings → Dictate → Wear OS) that copy includes your API key, so a watch could dictate
+on its own; it also includes your prompts and the words from your lists. A paired watch can send
+recordings to the phone. The data layer only connects your own devices.
 
 ### Backup
 
