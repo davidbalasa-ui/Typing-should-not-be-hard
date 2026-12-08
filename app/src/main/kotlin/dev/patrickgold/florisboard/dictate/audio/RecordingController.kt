@@ -15,6 +15,7 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.delay
@@ -125,7 +126,12 @@ class RecordingController(private val context: Context) {
         if (recording) return
         val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL, ENCODING)
         require(minBuf > 0) { "AudioRecord unavailable on this device" }
-        val bufferSize = minBuf * 2
+        // Read in small frames as before (the meter, the live transcriber and the dead-route check all
+        // work per frame), but let the recorder itself hold about a second (audit A3-10): twice the
+        // minimum is well under 100 ms, and the capture thread shares the phone with the early decoder's
+        // native threads, so a short stall overflowed it and dropped speech without a trace.
+        val readSize = minBuf * 2
+        val bufferSize = captureBufferBytes(minBuf)
         val rec = acquire(audioSource, bufferSize) ?: error("AudioRecord failed to initialize")
         // A file of its own: a stopped transcription that is still unwinding deletes its recording when it
         // ends, and with one shared name that was this one (see [RecordingFiles]).
@@ -163,7 +169,10 @@ class RecordingController(private val context: Context) {
         longestSilentMs = 0L
         rec.startRecording()
         thread = Thread {
-            val buf = ByteArray(bufferSize)
+            // Audio priority, as the platform's own recorders run at (A3-10): this thread must not wait
+            // behind the decoder that transcribes what it captures.
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
+            val buf = ByteArray(readSize)
             // When the first of an unbroken run of failed reads happened, or 0 while frames are arriving.
             var failingSince = 0L
             // The same, for frames that arrive but contain nothing but zeros.
@@ -585,6 +594,17 @@ class RecordingController(private val context: Context) {
             val after = (capturedSamples - cutAtSample).coerceAtLeast(0L) * 2
             return after.coerceAtMost(pcmBytes - pcmBytes % 2)
         }
+        /**
+         * The size of the recorder's own buffer for a platform minimum of [minBuf] bytes (audit A3-10): about
+         * one second of audio, so the capture thread can be held up that long without losing a frame; never
+         * less than the twice-the-minimum it used to be, and always whole samples.
+         */
+        internal fun captureBufferBytes(minBuf: Int): Int {
+            val oneSecond = SAMPLE_RATE * CHANNELS * BITS_PER_SAMPLE / 8
+            val size = maxOf(minBuf.coerceAtLeast(0) * 2, oneSecond)
+            return size - size % 2
+        }
+
         /** Roughly half a second of patience for a busy microphone, then the start genuinely failed. */
         private const val ACQUIRE_ATTEMPTS = 5
         private const val ACQUIRE_RETRY_MS = 120L
