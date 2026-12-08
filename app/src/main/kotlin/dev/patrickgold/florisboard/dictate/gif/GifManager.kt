@@ -12,6 +12,8 @@ package dev.patrickgold.florisboard.dictate.gif
 
 import android.content.Context
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
+import dev.patrickgold.florisboard.dictate.media.MediaCache
+import dev.patrickgold.florisboard.dictate.media.MediaStaging
 import dev.patrickgold.florisboard.editorInstance
 import dev.patrickgold.florisboard.ime.editor.EditorInstance
 import dev.patrickgold.florisboard.ime.keyboard.PrivateSession
@@ -19,7 +21,12 @@ import dev.patrickgold.florisboard.lib.devtools.flogError
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -50,6 +57,18 @@ object GifManager {
             .build()
     }
 
+    /**
+     * One download at a time. A second tap on a GIF that is still downloading waits here and then
+     * finds the finished file, instead of starting a second download of the same thing.
+     */
+    private val downloadLock = Mutex()
+
+    /**
+     * Outlives the panel: the ranking ping and the cache clean-up are nobody's business to wait for,
+     * and must not be cut short when the panel that asked for the insert closes.
+     */
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     /** Generates and persists a stable per-install id for KLIPY relevance/localization, if not set yet. */
     suspend fun ensureCustomerId() {
         if (prefs.gif.customerId.get().isBlank()) {
@@ -58,32 +77,45 @@ object GifManager {
     }
 
     /**
-     * Downloads [item]'s full GIF into `cacheDir/gif-media/` (reusing an existing file if present) and
+     * Downloads [item]'s full GIF into the media cache (reusing a finished file if present) and
      * returns it, or null on failure.
+     *
+     * The bytes go to a temporary file and only a complete download gets the final name
+     * ([MediaStaging.stage]), so a file under that name is always whole: a failed or interrupted
+     * download leaves nothing behind and is simply tried again on the next tap.
      */
-    private suspend fun download(context: Context, item: GifItem): File? = withContext(Dispatchers.IO) {
-        try {
-            val dir = File(context.cacheDir, "gif-media").apply { mkdirs() }
-            val safeName = item.id.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
-                .take(64).ifBlank { "gif" }
-            val file = File(dir, "$safeName.gif")
-            if (file.exists() && file.length() > 0L) return@withContext file
-            val request = Request.Builder().url(item.fullGifUrl).build()
-            downloadClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext null
-                val body = response.body ?: return@withContext null
-                file.outputStream().use { out -> body.byteStream().copyTo(out) }
+    private suspend fun download(context: Context, item: GifItem): File? = downloadLock.withLock {
+        withContext(Dispatchers.IO) {
+            try {
+                val safeName = item.id.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+                    .take(64).ifBlank { "gif" }
+                val file = File(MediaCache.dir(context), "$safeName.gif")
+                if (MediaStaging.isComplete(file)) {
+                    // Pruning drops the least recently modified files first; one that is being sent
+                    // again right now is not the one to drop.
+                    file.setLastModified(System.currentTimeMillis())
+                    return@withContext file
+                }
+                val request = Request.Builder().url(item.fullGifUrl).build()
+                downloadClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@withContext null
+                    val body = response.body ?: return@withContext null
+                    MediaStaging.stage(file) { out -> body.byteStream().copyTo(out) }
+                }
+            } catch (e: Exception) {
+                flogError { "Failed to download GIF ${item.id}: ${e.message}" }
+                null
             }
-            if (file.length() > 0L) file else null
-        } catch (e: Exception) {
-            flogError { "Failed to download GIF ${item.id}: ${e.message}" }
-            null
         }
     }
 
     /**
      * Downloads [item] and inserts it into the current editor. On success (inserted or copied to the
      * clipboard) the GIF is recorded in the history and a best-effort share ping is sent.
+     *
+     * Returns as soon as the GIF is committed. The ping is not waited for (it can take as long as its
+     * 30 s timeout on a bad connection, and the panel stays open until this returns), and it is not
+     * sent at all from a private session: it tells the provider which GIF this install just used.
      */
     suspend fun insertGif(context: Context, item: GifItem): EditorInstance.MediaCommitResult {
         val file = download(context, item) ?: return EditorInstance.MediaCommitResult.FAILED
@@ -92,10 +124,17 @@ object GifManager {
         val result = withContext(Dispatchers.Main) {
             editorInstance.commitMedia(file, MIME_GIF, item.title?.ifBlank { "GIF" } ?: "GIF")
         }
+        val isPrivate = PrivateSession.isActive(context)
         if (result != EditorInstance.MediaCommitResult.FAILED) {
-            GifHistoryHelper.addInsertedGif(prefs, PrivateSession.isActive(context), item)
-            provider.registerShare(item.id)
+            GifHistoryHelper.addInsertedGif(prefs, isPrivate, item)
+            if (!isPrivate) {
+                backgroundScope.launch { provider.registerShare(item.id) }
+            }
         }
+        // Until this was here only the sticker panel pruned this directory, so the GIFs of someone
+        // who never sends stickers piled up past the cache's budget.
+        val appContext = context.applicationContext
+        backgroundScope.launch { MediaCache.prune(appContext) }
         return result
     }
 
