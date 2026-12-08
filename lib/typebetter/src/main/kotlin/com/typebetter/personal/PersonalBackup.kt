@@ -141,6 +141,14 @@ data class PersonalBackup(
     /** The user's Auto/Careful choice per rule ([PersonalRules.ruleModes]). Empty in older files. */
     val ruleModes: Map<String, String> = emptyMap(),
 ) {
+    /**
+     * False when this copy does not hold the full list of My words: a saved rules file read as a backup (an
+     * old weekly copy, see [PersonalCodec.decodeBackup]), or a copy written while My words could not be read.
+     * Both have [exportedAt] 0. A Replace from such a copy never removes a word ([PersonalRestore.replace]).
+     * Not a stored field: derived, so the file format is unchanged.
+     */
+    val hasWordList: Boolean get() = exportedAt != 0L
+
     companion object {
         const val FORMAT = "typebetter-personal-words"
 

@@ -18,7 +18,7 @@ data class ReplaceResult(
     val rules: PersonalRules,
     /** Words of the copy that My words does not have yet. */
     val wordsToAdd: List<String>,
-    /** My words the copy does not hold. */
+    /** My words the copy does not hold. Always empty when the copy has no word list ([PersonalBackup.hasWordList]). */
     val wordsToRemove: List<String>,
 )
 
@@ -30,7 +30,8 @@ data class ReplaceResult(
 object PersonalRestore {
     /**
      * My words and the rules exactly as [backup] holds them. [currentWords] is My words now. The counters
-     * a backup does not carry stay as they are on this phone ([rulesFrom]).
+     * a backup does not carry stay as they are on this phone ([rulesFrom]). A copy without a full word list
+     * ([PersonalBackup.hasWordList] false) replaces the rules only: its words are added, none is removed.
      */
     fun replace(current: PersonalRules, currentWords: Collection<String>, backup: PersonalBackup): ReplaceResult {
         val wanted = backup.words.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { keyOf(it) }
@@ -39,7 +40,9 @@ object PersonalRestore {
         return ReplaceResult(
             rules = rulesFrom(backup, current),
             wordsToAdd = wanted.filter { keyOf(it) !in haveKeys },
-            wordsToRemove = currentWords.filter { keyOf(it) !in wantedKeys }.distinctBy { keyOf(it) },
+            wordsToRemove = if (!backup.hasWordList) emptyList() else {
+                currentWords.filter { keyOf(it) !in wantedKeys }.distinctBy { keyOf(it) }
+            },
         )
     }
 

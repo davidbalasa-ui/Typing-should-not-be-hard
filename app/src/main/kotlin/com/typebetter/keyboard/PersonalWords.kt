@@ -376,7 +376,13 @@ object PersonalWords {
         val add: RestoreChanges,
         val replace: RestoreChanges?,
         val autoFixes: List<Fix>,
-    )
+    ) {
+        /**
+         * False for a copy without the full list of My words (an old weekly copy, or one kept while My words
+         * could not be read): Replace then replaces the corrections only and removes no word.
+         */
+        val hasWordList: Boolean get() = backup.hasWordList
+    }
 
     fun previewWeekly(copy: WeeklyCopy): WeeklyPreview? {
         if (!ready) return null
@@ -423,10 +429,14 @@ object PersonalWords {
         return runCatching {
             val folder = File(dir(context), BACKUP_DIR).apply { mkdirs() }
             val now = System.currentTimeMillis()
-            val words = myWordsOrNull() ?: exportFallbackWords()
+            val read = myWordsOrNull()
+            val words = read ?: exportFallbackWords()
             val target = File(folder, "$BEFORE_RESTORE_PREFIX$now.json")
             val temp = File(folder, "${target.name}.tmp")
-            StoreFiles.writeTextSynced(temp, PersonalCodec.encodeBackup(PersonalBackup.of(_rules.value, words, now)))
+            // Unread words make a copy without a full word list (exportedAt 0, [PersonalBackup.hasWordList]): a
+            // Replace from it must not remove every word it happens to lack.
+            val copy = PersonalBackup.of(_rules.value, words, if (read != null) now else 0L)
+            StoreFiles.writeTextSynced(temp, PersonalCodec.encodeBackup(copy))
             if (!temp.renameTo(target)) {
                 temp.copyTo(target, overwrite = true)
                 temp.delete()
@@ -461,15 +471,24 @@ object PersonalWords {
             if (replaceWords) removeWords(replaced.wordsToRemove)
             val added = addWords(replaced.wordsToAdd)
             // The pack's words that My words no longer holds are not the pack's any more.
+            var wordsRemoved = 0
             myWordsOrNull()?.let { now ->
                 val have = now.map { keyOf(it) }.toHashSet()
+                if (replaceWords) wordsRemoved = replaced.wordsToRemove.count { keyOf(it) !in have }
                 if (_rules.value.starterWords.any { keyOf(it) !in have }) {
                     update { it.copy(starterWords = it.starterWords.filter { w -> keyOf(w) in have }) }
                 }
             }
-            val corrections = before?.let { PersonalRestore.changes(it, emptyList(), _rules.value, emptyList()).correctionsAdded } ?: 0
+            val changes = before?.let { PersonalRestore.changes(it, emptyList(), _rules.value, emptyList()) }
             val wanted = replaced.wordsToAdd.count { isValidWord(it) }
-            ImportSummary(added.size, corrections, 0, wordsNotAdded = (wanted - added.size).coerceAtLeast(0))
+            ImportSummary(
+                added.size,
+                changes?.correctionsAdded ?: 0,
+                0,
+                wordsNotAdded = (wanted - added.size).coerceAtLeast(0),
+                wordsRemoved = wordsRemoved,
+                fixesRemoved = changes?.correctionsRemoved ?: 0,
+            )
         }.getOrElse {
             flogError { "TypeBetter: restore failed: $it" }
             null
@@ -1017,7 +1036,17 @@ object PersonalWords {
     // Export and import
 
     /** What an import did. [wordsNotAdded]: words it holds that could not be added (dictionary off or failing). */
-    data class ImportSummary(val words: Int, val fixes: Int, val blocks: Int, val wordsNotAdded: Int = 0, val spots: Int = 0, val ruleModes: Int = 0)
+    data class ImportSummary(
+        val words: Int,
+        val fixes: Int,
+        val blocks: Int,
+        val wordsNotAdded: Int = 0,
+        val spots: Int = 0,
+        val ruleModes: Int = 0,
+        /** A Replace only: the words and corrections it removed. */
+        val wordsRemoved: Int = 0,
+        val fixesRemoved: Int = 0,
+    )
 
     /** Everything, in the export format: what Export writes and the app's own Backup includes. */
     fun exportText(): String = export().text

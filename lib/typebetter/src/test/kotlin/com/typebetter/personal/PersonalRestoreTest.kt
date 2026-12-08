@@ -117,4 +117,26 @@ class PersonalRestoreTest {
         assertEquals(0, changes.correctionsRemoved)
         assertEquals(1, changes.correctionsAdded)
     }
+
+    @Test
+    fun `replace from a copy without a word list replaces the rules and removes no word`() {
+        val now = PersonalRules().withFix(Fix("newfix", "new fix"))
+        // An old weekly copy: a saved rules file, read as a backup with no words.
+        val rulesOnly = assertNotNull(PersonalCodec.decodeBackup(PersonalCodec.encodeRules(saved)))
+        assertEquals(false, rulesOnly.hasWordList)
+        val result = PersonalRestore.replace(now, listOf("Kasmyra", "Later"), rulesOnly)
+        assertEquals(saved.fixes, result.rules.fixes)
+        assertEquals(emptyList(), result.wordsToRemove)
+        assertEquals(emptyList(), result.wordsToAdd)
+
+        // A copy kept while My words could not be read (exportedAt 0): its words are added, none removed.
+        val partial = PersonalBackup.of(saved, listOf("Xylos"), now = 0)
+        assertEquals(false, partial.hasWordList)
+        val fromPartial = PersonalRestore.replace(now, listOf("Kasmyra"), partial)
+        assertEquals(listOf("Xylos"), fromPartial.wordsToAdd)
+        assertEquals(emptyList(), fromPartial.wordsToRemove)
+
+        // A full copy still removes what it does not hold.
+        assertEquals(true, PersonalBackup.of(saved, listOf("Xylos"), now = 1).hasWordList)
+    }
 }

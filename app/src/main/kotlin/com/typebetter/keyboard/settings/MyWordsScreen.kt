@@ -436,15 +436,15 @@ fun MyWordsScreen() = FlorisScreen {
                     weeklyPreview = null
                     scope.launch {
                         val summary = withContext(Dispatchers.IO) { PersonalWords.restoreWeekly(preview, replace) }
-                        val replaced = preview.replace
                         when {
                             summary == null -> context.showLongToast(R.string.typebetter__import_failed_now)
-                            replace && replaced != null -> context.showLongToast(
+                            // What the replace really did, not what the preview expected.
+                            replace && summary.wordsNotAdded == 0 -> context.showLongToast(
                                 R.string.typebetter__weekly_replace_done,
-                                "words_added" to replaced.wordsAdded,
-                                "fixes_added" to replaced.correctionsAdded,
-                                "words_removed" to replaced.wordsRemoved,
-                                "fixes_removed" to replaced.correctionsRemoved,
+                                "words_added" to summary.words,
+                                "fixes_added" to summary.fixes,
+                                "words_removed" to summary.wordsRemoved,
+                                "fixes_removed" to summary.fixesRemoved,
                             )
                             else -> context.showImportDone(summary)
                         }
@@ -915,6 +915,15 @@ private fun WeeklyRestoreDialog(
             when {
                 replace == null -> HintText(stringRes(R.string.typebetter__weekly_replace_unavailable))
                 replace.isEmpty -> HintText(stringRes(R.string.typebetter__weekly_same))
+                // A copy without the full word list: Replace changes the corrections and removes no word.
+                !preview.hasWordList -> HintText(
+                    stringRes(
+                        R.string.typebetter__weekly_replace_summary_no_words,
+                        "words_added" to replace.wordsAdded,
+                        "fixes_added" to replace.correctionsAdded,
+                        "fixes_removed" to replace.correctionsRemoved,
+                    ),
+                )
                 else -> HintText(
                     stringRes(
                         R.string.typebetter__weekly_replace_summary,
