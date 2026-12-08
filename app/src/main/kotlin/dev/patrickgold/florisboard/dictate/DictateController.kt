@@ -2163,6 +2163,9 @@ object DictateController {
         // The recording's text so far, transcribed while it was spoken (on-device batch only). Used only
         // if it was made with the model and language this transcription resolves to; otherwise dropped.
         early: LocalEarlyDecoder? = null,
+        // The field the dictation was for, carried over by a hand-over to another provider (A3-04): asked
+        // again then, it would be whatever field the user has moved on to.
+        carriedField: DictatedField? = null,
     ) {
         logLatency(latencyTrace, "transcribeEntered")
         val account = fallbackAccount ?: if (forceLocal) localTranscriptionAccount() else transcriptionAccount()
@@ -2248,6 +2251,13 @@ object DictateController {
         // Live prompt is consumed by this transcription only (the next recording is normal again).
         val live = livePromptArmed
         livePromptArmed = false
+        // The keyboard field this dictation is for (audit A3-04): its text is written there or nowhere, even
+        // if the transcription ends after the user has moved on. The other targets check their own writes.
+        val dictatedField = when {
+            carriedField != null -> carriedField.key
+            outputTarget == OutputTarget.IME -> runCatching { sink(appContext).fieldKey() }.getOrNull()
+            else -> null
+        }
         val unwinding = unwindingTranscribeJob
         unwindingTranscribeJob = null
         val coroutineScheduledNanos = SystemClock.elapsedRealtimeNanos()
@@ -2620,6 +2630,8 @@ object DictateController {
                     capture = capture,
                     latencyTrace = latencyTrace,
                     handedOver = handedOver,
+                    dictatedField = dictatedField,
+                    fieldWasSensitive = sensitiveField,
                 )
                 logLatency(latencyTrace, "finalizeCompleted", finalizeStartedNanos)
                 outcome = "success"
@@ -2649,7 +2661,7 @@ object DictateController {
                     appContext, h.audio, recordedSeconds, gate = false,
                     isReplay = isReplay, source = source, replayHistoryId = replayHistoryId,
                     adoptHistoryId = pendingHistoryId, latencyTrace = latencyTrace, handedOver = handedOver,
-                    fallbackAccount = h.account,
+                    fallbackAccount = h.account, carriedField = DictatedField(dictatedField),
                 )
                 // Same dictation, new attempt: a waiting second part (#39) now waits for that one.
                 val takenOverBy = transcribeJob
@@ -2787,6 +2799,10 @@ object DictateController {
         capture: HistoryCapture? = null,
         latencyTrace: BatchLatencyTrace? = null,
         handedOver: String = "",
+        // The keyboard field the dictation is for, and whether it was a password or incognito one (A3-04):
+        // see [commitOutput] and the not-inserted branch below.
+        dictatedField: String? = null,
+        fieldWasSensitive: Boolean = false,
     ) {
         swallowedRewording = null // this dictation's own slate (issue #284)
         // The spoken command word (#139): a transcript that opens with the user's trigger is an
@@ -2974,7 +2990,7 @@ object DictateController {
                 copyToSystemClipboard(appContext, outputText)
             }
             lead = leadFor(appContext, outputText)
-            val committed = commitOutput(appContext, lead + outputText)
+            val committed = commitOutput(appContext, lead + outputText, dictatedField)
             if (committed) latencyTrace?.let { logLatency(it, "outputCommitted") }
             if (committed) inField = lead + outputText
             // Floating button (#156): the accessibility insert can be silently swallowed by some app fields
@@ -2994,6 +3010,39 @@ object DictateController {
                 // Copying on failure alone keeps the clipboard (and the Samsung toast) out of the way of
                 // everyone whose insert works; the always-copy setting (#214) stays what it is.
                 reportOverlayInsertFailure(appContext, committed, outputText)
+                return
+            }
+            // The keyboard's field was left before the text was ready (audit A3-04): the keyboard has no
+            // field any more, or a different one, which must not get it. This used to end as a success,
+            // with the text typed nowhere or into that other field. Now nothing is written and the bar says
+            // so; the text is kept where a dictation is always kept, for Reinsert and in History, so it can
+            // be put in once the user is back in the field. Not for a password or incognito field (#383),
+            // whose text is kept nowhere.
+            if (!committed && outputTarget == OutputTarget.IME && outputText.isNotEmpty()) {
+                val message = if (fieldWasSensitive) {
+                    R.string.dictate__not_inserted_field_left_dropped
+                } else {
+                    rememberLastDictation(appContext, dictated)
+                    if (capture?.isReplay != true) {
+                        DictateStats.recordDictation(prefs, dictated, recordedSeconds)
+                        if (recordedSeconds > 0L) creditAudioSeconds(recordedSeconds)
+                    }
+                    recordHistory(appContext, dictated, originalForHistory, recordedSeconds, capture, reworded = isLive)
+                    // Reinsert only counts when it now holds this text: it may have declined, and then it
+                    // still holds an older dictation.
+                    val reinsertable = prefs.dictate.rememberLastDictation.get() &&
+                        prefs.dictate.lastDictation.get() == dictated
+                    if (reinsertable || isHistoryEnabled()) {
+                        R.string.dictate__not_inserted_field_left
+                    } else {
+                        // Neither is switched on: the clipboard is the one place left.
+                        copyToSystemClipboard(appContext, dictated)
+                        R.string.dictate__not_inserted_field_left_clipboard
+                    }
+                }
+                discardRetainedAudio()
+                Log.i(LATENCY_LOG_TAG, "phase=notInserted fieldLeft=true")
+                _state.value = UiState.Error(message = appContext.getString(message))
                 return
             }
         }
@@ -3939,10 +3988,14 @@ object DictateController {
      * an optional auto-enter (10.1). Runs on the caller's (Main) coroutine, so the typewriter delay
      * suspends rather than blocks.
      */
-    private suspend fun commitOutput(context: Context, text: String): Boolean {
+    private suspend fun commitOutput(context: Context, text: String, dictatedField: String? = null): Boolean {
         // Empty result (e.g. silence): nothing to insert — a no-op is a success, not a failed write.
         if (text.isEmpty()) return true
         val sink = sink(context)
+        // Only into the field the dictation is for (audit A3-04), asked right before the write: a different
+        // field, or none, gets nothing, and the caller keeps the text instead.
+        fun stillInField() = DictationField.mayWrite(dictatedField, runCatching { sink.fieldKey() }.getOrNull())
+        if (!stillInField()) return false
         var committed: Boolean
         // System voice input (#67) returns the whole result at once — no typewriter animation, which only
         // makes sense when we're the one typing into a visible field.
@@ -3953,11 +4006,18 @@ object DictateController {
             val results = ArrayList<Boolean>(text.length)
             // Verify the first character only: it is the one [typedCommitLanded] judges, and a read-back
             // per character would be hundreds of extra round trips into the host app (issue #277).
-            text.forEachIndexed { i, ch ->
+            var leftField = false
+            for ((i, ch) in text.withIndex()) {
+                // Typed out over seconds: the user can leave the field in the middle of it (A3-04). The rest
+                // is not typed into whatever has the keys by then, and the whole text is kept as not inserted.
+                if (i > 0 && !stillInField()) {
+                    leftField = true
+                    break
+                }
                 results.add(writeToSink(sink, ch.toString(), verify = i == 0))
                 delay(perChar)
             }
-            committed = typedCommitLanded(results)
+            committed = !leftField && typedCommitLanded(results)
         }
         // No auto-enter on an empty result (e.g. silence): don't fire a stray newline into the field (#124),
         // and none when nothing landed either (#278) — an Enter on a swallowed insert sends an empty message.
@@ -6033,6 +6093,9 @@ object DictateController {
      * would eventually have finished. The slider goes to 600 s for exactly that case.
      */
     private fun localTimeoutMillis(): Long = prefs.dictate.requestTimeout.get() * 1000L
+
+    /** The keyboard field a dictation is for ([DictationField.key], null: none known), handed on as is. */
+    private class DictatedField(val key: String?)
 
     /** Tells "the early decoder had no answer" apart from "the wait for it timed out". */
     private class EarlyAnswer(val result: LocalEarlyDecoder.Result?)
