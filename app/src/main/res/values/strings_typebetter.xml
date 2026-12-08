@@ -7,6 +7,7 @@
     <string name="typebetter__offer_learned_title">Learned</string>
     <string name="typebetter__offer_learned_hint">tap to undo</string>
     <string name="typebetter__offer_undo_hint">don\'t correct</string>
+    <string name="typebetter__offer_stopped_title">Won\'t fix again</string>
 
     <!-- Home entry and screen -->
     <string name="typebetter__screen_title">My words &amp; fixes</string>
@@ -369,6 +370,9 @@
     <string name="typebetter__learned_spot_after">after “{after}”</string>
     <string name="typebetter__learned_spot_start">at the start, or after punctuation</string>
     <string name="typebetter__learned_spot_remove">Correct it here again</string>
+    <string name="typebetter__learned_stops">Stopped after you undid it three times</string>
+    <string name="typebetter__learned_stop_summary">not changed anywhere any more</string>
+    <string name="typebetter__learned_stop_remove">Correct it again</string>
     <string name="typebetter__learned_everyday">Your everyday words</string>
     <string name="typebetter__learned_everyday_intro">{count} words you write often now win close calls. Your most used, with how often:</string>
     <string name="typebetter__learned_everyday_none">Words you write three times or more win close calls. None yet.</string>

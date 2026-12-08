@@ -18,6 +18,7 @@ import com.typebetter.personal.StripOffers
 import com.typebetter.personal.TranscriptFixer
 import com.typebetter.personal.TypingRules
 import com.typebetter.personal.keyOf
+import com.typebetter.personal.pairKey
 import dev.patrickgold.florisboard.ime.dictionary.DictionaryManager
 import dev.patrickgold.florisboard.ime.dictionary.FREQUENCY_MAX
 import dev.patrickgold.florisboard.ime.dictionary.UserDictionaryEntry
@@ -603,6 +604,27 @@ object PersonalWords {
         }
     }
 
+    /**
+     * Backspace put [typed] back where autocorrect had written [corrected], after [wordBefore], and the user
+     * typed on, so the word was kept: the correction is not made again in that spot, and kept undos add up
+     * ([StripOffers.afterUndoKept]). The undo itself was counted when it happened ([onCorrectionUndone]).
+     */
+    fun onUndoKept(typed: String, corrected: String, wordBefore: String) = update { rules ->
+        StripOffers.afterUndoKept(rules, typed, corrected, wordBefore, System.currentTimeMillis())
+    }
+
+    /**
+     * The keyboard just turned [typed] into [corrected] by itself. Counted only for a correction the user has
+     * taken back before ([PersonalRules.noteCorrectionMade]); for any other nothing changes and nothing is saved.
+     */
+    fun onCorrectionMade(typed: String, corrected: String) {
+        if (pairKey(typed, corrected) !in _rules.value.keptUndoCounts) return
+        update { it.noteCorrectionMade(typed, corrected) }
+    }
+
+    /** Takes back a correction TypeBetter stopped making after it was undone three times ([StripOffer.Stopped]). */
+    fun removeLearnedStop(typed: String, blocked: String) = update { it.withoutLearnedStop(typed, blocked) }
+
     /** Takes back a "Left as you typed it" entry: the correction is made after that word again. */
     fun removeContextBlock(block: com.typebetter.personal.ContextBlock) = update { it.withoutContextBlock(block) }
 
@@ -701,6 +723,8 @@ object PersonalWords {
             // Changes the text, so the strip hands it to the keyboard (KeyboardManager.undoCorrectionFromChip);
             // reaching here only ends the chip.
             is StripOffer.Undo -> Unit
+            // Taken back: only the stop the keyboard made by itself goes; the spots it was undone in stay.
+            is StripOffer.Stopped -> removeLearnedStop(offer.typed, offer.corrected)
         }
     }
 
