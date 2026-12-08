@@ -46,6 +46,7 @@ import dev.patrickgold.florisboard.keyboardManager
 import dev.patrickgold.florisboard.lib.util.NetworkUtils
 import dev.patrickgold.florisboard.subtypeManager
 import dev.patrickgold.florisboard.lib.devtools.flogError
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -127,6 +128,21 @@ internal fun <T> chooseStripCandidates(
     else -> emptyList()
 }
 
+/**
+ * What a background scope of the keyboard does with an exception nothing caught: log it and drop that one
+ * piece of work, instead of handing it to the crash handler, which kills the keyboard process mid-typing
+ * (and gives the phone to another keyboard after two crashes in a row).
+ *
+ * Meant for work whose loss costs the user one result — the suggestions for a word, one word's learning,
+ * one glide — and leaves nothing half-written that later work trusts. Cancellation never reaches a handler,
+ * so it still ends a coroutine the normal way. An [Error] (out of memory, stack overflow) is thrown on to
+ * the thread's own handler as before: after one of those the process is not in a state worth keeping.
+ */
+internal fun backgroundFailureHandler(what: String) = CoroutineExceptionHandler { _, e ->
+    if (e !is Exception) throw e
+    flogError { "TypeBetter: $what failed in the background, dropped: ${e.stackTraceToString()}" }
+}
+
 class NlpManager(context: Context) {
     private val blankStrRegex = Regex(BLANK_STR_PATTERN)
 
@@ -140,7 +156,9 @@ class NlpManager(context: Context) {
     // NlpManager, so it must not be built while this one is still being constructed.
     private val glideTypingManager = context.glideTypingManager()
 
-    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val scope = CoroutineScope(
+        Dispatchers.Default + SupervisorJob() + backgroundFailureHandler("suggestions or word learning"),
+    )
 
     /**
      * Whether a selection was already running the last time the Smartbar's expanded state was decided, so
@@ -374,7 +392,17 @@ class NlpManager(context: Context) {
         val word = content.composingText.toString()
         suggestJob?.cancel()
         suggestJob = scope.launch {
-            val candidates = computeSuggestions(subtype, content)
+            // A failure here (an index bug on an unusual word, a list that will not read) costs this word its
+            // suggestions and nothing else: an empty list is published for it, so the strip never keeps
+            // showing the previous word's candidates and Space finds nothing to swap in.
+            val candidates = try {
+                computeSuggestions(subtype, content)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                flogError { "TypeBetter: suggestions failed, showing none for this word: ${e.stackTraceToString()}" }
+                emptyList()
+            }
             internalSuggestionsGuard.withLock {
                 if (internalSuggestions.first < reqTime) {
                     suggestionsWord = word
