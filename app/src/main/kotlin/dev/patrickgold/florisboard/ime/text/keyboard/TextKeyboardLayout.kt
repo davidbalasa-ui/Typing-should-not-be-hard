@@ -570,10 +570,16 @@ private class TextKeyboardLayoutController(
                     onTouchCancelInternal(event, oldPointer)
                     pointerMap.removeById(oldPointer.id)
                 }
-                // Search for active character keys and cancel them
+                // Finish the keys other fingers still hold, so keys type in touch-down order (KeyRollover)
                 for (pointer in pointerMap) {
                     val activeKey = pointer.activeKey
-                    if (activeKey != null && popupUiController.isSuitableForPopups(activeKey)) {
+                    if (activeKey != null && KeyRollover.releasesOnNextDown(
+                            code = activeKey.computedData.code,
+                            showsPopups = popupUiController.isSuitableForPopups(activeKey),
+                            gestureStarted = pointer.hasTriggeredGestureMove || pointer.hasTriggeredLongPress ||
+                                pointer.hasTriggeredMassSelection,
+                        )
+                    ) {
                         swipeGestureDetector.onTouchCancel(event, pointer)
                         onTouchUpInternal(event, pointer)
                     }
