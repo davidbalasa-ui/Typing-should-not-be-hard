@@ -42,6 +42,7 @@
     <string name="gif__powered_by" comment="Attribution shown in the GIF panel">Powered by KLIPY</string>
     <string name="gif__no_results" comment="Empty state when a search returns nothing">No GIFs found</string>
     <string name="gif__error" comment="Shown when a GIF request fails">Couldn\'t load GIFs. Check your connection and API key.</string>
+    <string name="gif__retry" comment="Button under the error message of the GIF panel; runs the failed request again">Try again</string>
     <string name="gif__setup_needed" comment="Empty state prompting the user to add a key">Add a free KLIPY API key in Settings to search GIFs</string>
     <string name="gif__setup_needed_action" comment="Button to open settings">Set up GIF search</string>
     <string name="gif__search_off" comment="Empty state of the GIF panel while the user has switched GIF search off in the settings">GIF search is turned off</string>

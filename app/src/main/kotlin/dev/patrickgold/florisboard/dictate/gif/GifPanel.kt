@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,8 +81,11 @@ import dev.patrickgold.florisboard.ime.text.keyboard.TextKeyData
 import dev.patrickgold.florisboard.ime.theme.FlorisImeUi
 import dev.patrickgold.florisboard.keyboardManager
 import dev.patrickgold.jetpref.datastore.model.collectAsState as collectPrefAsState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import org.florisboard.lib.android.AndroidKeyguardManager
 import org.florisboard.lib.android.showShortToast
+import org.florisboard.lib.android.systemService
 import org.florisboard.lib.compose.stringRes
 import org.florisboard.lib.compose.panelScrollbar
 import org.florisboard.lib.snygg.ui.SnyggBox
@@ -127,6 +131,15 @@ fun GifPanel(
     var initialLoading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
+    // Bumped by "Try again" on the error state, to run the first-page request once more.
+    var reloadToken by remember { mutableIntStateOf(0) }
+    // The GIF being downloaded and inserted right now. A full GIF is megabytes; without a ring on
+    // the cell a tap on mobile data reads as a tap that did nothing. Taps are ignored while set.
+    var insertingId by remember { mutableStateOf<String?>(null) }
+    // What was sent recently is not for whoever picks up a locked phone, the same rule the emoji
+    // and clipboard panels follow.
+    val androidKeyguardManager = remember { context.systemService(AndroidKeyguardManager::class) }
+    val deviceLocked = androidKeyguardManager.let { it.isDeviceLocked || it.isKeyguardLocked }
     // The long-pressed GIF, if any. Its own state rather than an id, because the sheet shows it.
     var menuItem by remember { mutableStateOf<GifItem?>(null) }
     val gridState = rememberLazyStaggeredGridState()
@@ -137,8 +150,8 @@ fun GifPanel(
         if (submittedQuery.isNullOrBlank()) GifManager.provider.trending(p)
         else GifManager.provider.search(submittedQuery!!, p)
 
-    // First page (and reset) whenever the key or the submitted query changes.
-    LaunchedEffect(hasKey, submittedQuery) {
+    // First page (and reset) whenever the key or the submitted query changes, or on "Try again".
+    LaunchedEffect(hasKey, submittedQuery, reloadToken) {
         if (!hasKey) return@LaunchedEffect
         initialLoading = true; loadError = false; gifs = emptyList(); page = 1; hasNext = false
         GifManager.ensureCustomerId()
@@ -150,6 +163,10 @@ fun GifPanel(
             val first = loadPage(1)
             gifs = appendUnseenGifs(emptyList(), first.items)
             hasNext = first.hasNext
+        } catch (e: CancellationException) {
+            // An abandoned request (the query changed, the panel closed) changes no state: by the
+            // time it gets here the request that replaced it has already reset everything.
+            throw e
         } catch (e: Exception) {
             loadError = true
         }
@@ -158,6 +175,8 @@ fun GifPanel(
 
     // Infinite scroll: fetch the next page as the user nears the end of the grid.
     LaunchedEffect(gridState, submittedQuery, hasKey) {
+        // A request abandoned by the previous run of this effect no longer clears the flag itself.
+        loadingMore = false
         snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
             .collect { lastVisible ->
                 if (hasKey && hasNext && !loadingMore && gifs.isNotEmpty() && lastVisible >= gifs.size - 6) {
@@ -167,8 +186,11 @@ fun GifPanel(
                         gifs = appendUnseenGifs(gifs, next.items)
                         page += 1
                         hasNext = next.hasNext
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
-                        hasNext = false
+                        // One failed request is not the end of the list: hasNext stays as it was,
+                        // and the next scroll near the end asks for the same page again.
                     }
                     loadingMore = false
                 }
@@ -176,8 +198,16 @@ fun GifPanel(
     }
 
     fun insert(item: GifItem) {
+        // One insert at a time: a second tap while a GIF is on its way would send it twice.
+        if (insertingId != null) return
+        insertingId = item.id
         scope.launch {
-            when (GifManager.insertGif(context, item)) {
+            val result = try {
+                GifManager.insertGif(context, item)
+            } finally {
+                insertingId = null
+            }
+            when (result) {
                 EditorInstance.MediaCommitResult.COMMITTED ->
                     keyboardManager.activeState.imeUiMode = ImeUiMode.TEXT
                 EditorInstance.MediaCommitResult.COPIED_TO_CLIPBOARD -> {
@@ -294,12 +324,28 @@ fun GifPanel(
                     }
                     initialLoading -> GifCentered { CircularProgressIndicator(color = accent) }
                     loadError -> GifCentered {
-                        SnyggText(FlorisImeUi.MediaEmojiSubheader.elementName, text = stringRes(R.string.gif__error))
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            SnyggText(FlorisImeUi.MediaEmojiSubheader.elementName, text = stringRes(R.string.gif__error))
+                            SnyggText(
+                                elementName = FlorisImeUi.SmartbarCandidateWordText.elementName,
+                                text = stringRes(R.string.gif__retry),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        inputFeedbackController.keyPress(TextKeyData.UNSPECIFIED)
+                                        reloadToken += 1
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
                     }
                     else -> {
                         Column(modifier = Modifier.fillMaxSize()) {
                             // Home view: a row of recently used GIFs above trending. (Hidden while showing results.)
-                            if (!inResults && history.recentGifs.isNotEmpty()) {
+                            if (!inResults && !deviceLocked && history.recentGifs.isNotEmpty()) {
                                 LazyRow(
                                     state = recentsState,
                                     modifier = Modifier
@@ -312,6 +358,8 @@ fun GifPanel(
                                         GifThumb(
                                             item = item,
                                             fixedHeight = true,
+                                            inserting = insertingId == item.id,
+                                            accent = accent,
                                             scrolling = { recentsState.isScrollInProgress },
                                             onClick = {
                                                 inputFeedbackController.keyPress(TextKeyData.UNSPECIFIED)
@@ -346,6 +394,8 @@ fun GifPanel(
                                     items(gifs, key = { it.id }) { item ->
                                         GifThumb(
                                             item = item,
+                                            inserting = insertingId == item.id,
+                                            accent = accent,
                                             scrolling = { gridState.isScrollInProgress },
                                             onClick = {
                                                 inputFeedbackController.keyPress(TextKeyData.UNSPECIFIED)
@@ -400,6 +450,8 @@ fun GifPanel(
 @Composable
 private fun GifThumb(
     item: GifItem,
+    inserting: Boolean,
+    accent: Color,
     onClick: () -> Unit,
     scrolling: () -> Boolean,
     fixedHeight: Boolean = false,
@@ -425,20 +477,41 @@ private fun GifThumb(
     } else {
         Modifier.clickable { onClick() }
     }
-    AsyncImage(
-        model = item.previewUrl,
-        contentDescription = item.title,
-        contentScale = ContentScale.Crop,
-        onSuccess = { state ->
-            animation = (state.result.image as? DrawableImage)?.drawable as? Animatable
-        },
+    // The box carries the size, shape and click that the image used to carry itself, so the busy
+    // overlay below can sit exactly on the cell.
+    Box(
         modifier = base
             .then(if (fixedHeight) Modifier.padding(horizontal = 3.dp) else Modifier)
             .aspectRatio(ratio)
             .clip(RoundedCornerShape(8.dp))
             .background(Color(0x22808080))
             .then(clickMod),
-    )
+    ) {
+        AsyncImage(
+            model = item.previewUrl,
+            contentDescription = item.title,
+            contentScale = ContentScale.Crop,
+            onSuccess = { state ->
+                animation = (state.result.image as? DrawableImage)?.drawable as? Animatable
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (inserting) {
+            // Same ring as a sticker that is being prepared (StickerPanel): sized to the cell so it
+            // reads as "this one is busy". Accent, because with no MaterialTheme in the IME an
+            // untinted indicator comes out in Compose's built-in purple.
+            Box(
+                modifier = Modifier.matchParentSize().background(Color(0x66000000)),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(24.dp),
+                    strokeWidth = 2.dp,
+                    color = accent,
+                )
+            }
+        }
+    }
 }
 
 @Composable
