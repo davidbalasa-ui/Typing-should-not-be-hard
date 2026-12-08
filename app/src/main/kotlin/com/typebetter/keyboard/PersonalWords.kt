@@ -696,10 +696,11 @@ object PersonalWords {
      * The user changed the finished word [typed] into [fixed] by hand (Backspace and retype, or a tap on
      * the strip). Counted; the second time it becomes a learned My correction ([ManualFixes]) and the strip
      * says so for one tap of undo. [isKnown] asks the keyboard's dictionary, off the main thread: a real
-     * word (or one of My words) typed by mistake is learned as an offer, never as a swap.
+     * word (or one of My words) typed by mistake is learned as an offer, never as a swap. [heard]: a dictation
+     * wrote [typed], so a word that only sounds like it is a fix too (`Naya` → Niah, [ManualFixes.isHeardPair]).
      */
-    fun onManualFix(typed: String, fixed: String, isKnown: (String) -> Boolean) {
-        if (!ManualFixes.isLearnablePair(typed, fixed)) return
+    fun onManualFix(typed: String, fixed: String, heard: Boolean = false, isKnown: (String) -> Boolean) {
+        if (!ManualFixes.isLearnable(typed, fixed, heard)) return
         // Not a new ticket yet: that would void the "+ word" answer for the same word whenever nothing is
         // learned. The Learned chip shows only if no later word has asked for the strip since.
         val seenTicket = currentOfferTicket()
@@ -720,7 +721,7 @@ object PersonalWords {
             }
             var learned: Fix? = null
             update { rules ->
-                val (updated, fix) = rules.recordManualFix(t, f, typedKnown, System.currentTimeMillis())
+                val (updated, fix) = rules.recordManualFix(t, f, typedKnown, System.currentTimeMillis(), heard)
                 learned = fix
                 updated
             }
