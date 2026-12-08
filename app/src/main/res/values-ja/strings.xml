@@ -1140,10 +1140,11 @@
     <string name="setup__provider__choice_cloud_body">Dictate Cloud：どこにもアカウント不要、API キーも不要。Google Play で音声入力の分数を購入でき、有効期限はありません。手軽な方法ですが、プロバイダーに直接申し込むより少し割高です。</string>
     <string name="setup__provider__choice_cloud_btn">クレジットパックを見る</string>
     <string name="setup__provider__choice_own_title">自分の AI プロバイダーを使う</string>
-    <string name="setup__provider__choice_own_body">お好きなプロバイダーでキーを作成します。Groq は日常的な音声入力なら無料です。ご自身のアカウントのまま、プロバイダーの料金で直接支払います。2分ほどで終わります。</string>
-    <string name="setup__provider__choice_own_btn">自分のキーを設定する</string>
+    <string name="setup__provider__choose_intro_device">TypeBetterは音声を端末上でそのままテキストにできます。アカウントは不要で、何も端末の外に出ません。オンラインサービスを使いたい場合は、下にほかの方法が2つあります。</string>
+    <string name="setup__provider__choice_local_btn">音声モデルを選ぶ</string>
+    <string name="setup__provider__more_ways_online">オンラインサービスを使いたいですか？</string>
+    <string name="setup__provider__choice_own_row_body">Groq などのオンラインプロバイダーでキーを作成します。録音はそのプロバイダーに送信されます。</string>
     <string name="setup__provider__back_to_choice">すべての選択肢に戻る</string>
-    <string name="setup__provider__more_ways">クラウドサービスは使いたくないですか？</string>
     <string name="setup__provider__choice_local_title">端末上で、オフライン</string>
     <string name="setup__provider__choice_local_body">音声モデルを一度ダウンロードするだけ。アカウントも費用も不要で、音声が端末から出ることはありません。</string>
     <string name="setup__provider__choice_server_title">自分のサーバー</string>
@@ -1170,6 +1171,7 @@
     <string name="setup__provider__other_provider">別のAIプロバイダーを使用</string>
     <string name="setup__provider__other_provider_hint">詳細設定: Groq以外のサービスを選択します。そのプロバイダーのAPIキーが必要です。</string>
     <string name="setup__finish_up__add_key_hint">ヒント: まだAIキーを追加していません。設定 → Dictate → AIプロバイダーでいつでも追加して、音声入力を始められます。</string>
+    <string name="setup__finish_up__pick_model_hint">ヒント: 音声モデルがまだダウンロードされていません。設定 → Dictateでいつでも選んで、音声入力を始められます。</string>
     <string name="enum__swipe_action__toggle_compact_layout">コンパクトレイアウトの切り替え</string>
     <string name="unit__hours__symbol">{v}時間</string>
     <string name="unit__minutes__symbol">{v}分</string>
@@ -2488,7 +2490,6 @@
     <string name="about__credits_donate__summary">TypeBetterの土台となった成果に対してDevEmperorにチップを送る</string>
     <string name="changelog__donate_credit">DevEmperorのDictateをもとに作成。ここをタップして開発者を支援 ♥</string>
     <string name="apptour51__outro_body_credit">TypeBetterをご利用いただきありがとうございます！これらの機能は、TypeBetterの土台であるDictateから来ています。毎日役に立っているなら、開発者のDevEmperorへの小さなチップがその活動を支えます。これらのツアーは「設定 › 情報」からいつでも見直せます。</string>
-    <string name="setup__provider__choose_intro_own">TypeBetterはAIサービスを使って音声をテキストにします。多くの人は自分のAIプロバイダーを使います。クラウドサービスを一切使いたくない場合は、下にほかの方法が2つあります。</string>
     <string name="apptour60__intro_body_own">このリリースでは、中国語のピンイン、辞書が加わった7つの言語、文字起こしのコストが下がる録音が追加されました。</string>
     <string name="apptour60__outro_body_own">TypeBetterをどう使っていても — 自分のキー、自分のサーバー、端末内モデルのどれでも — ほかの方法に変更はありません。各ツアーは設定 › このアプリについて から見直せます。</string>
 </resources>

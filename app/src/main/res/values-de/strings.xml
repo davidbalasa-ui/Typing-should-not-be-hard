@@ -489,7 +489,7 @@
     <string name="settings__learned__sightings" comment="How often a word has been seen. The placeholder inserts a count.">{count}× gesehen</string>
     <string name="settings__learned__forget" comment="Button that removes one learned word">Vergessen</string>
     <string name="settings__learned__forget_all" comment="Button that removes every learned word">Alles vergessen</string>
-    <string name="settings__learned__forget_all_confirm" comment="Confirmation question before deleting all learned words">Alle gelernten Wörter vergessen? Wörter, die schon im Wörterbuch stehen, bleiben dort.</string>
+    <string name="settings__learned__forget_all_confirm" comment="Confirmation question before deleting all learned words">Alle gelernten Wörter vergessen? Das setzt auch die Zähler deiner Alltagswörter und die Wochenzahlen unter „What TypeBetter learned“ zurück. Wörter, die schon im Wörterbuch stehen, bleiben dort.</string>
     <string name="settings__learned__tier_remembered" comment="Short name of the first learning stage, used as a folder title">Bemerkt</string>
     <string name="settings__learned__tier_suggested" comment="Short name of the second learning stage, used as a folder title">Vorgeschlagen</string>
     <string name="settings__learned__tier_promoted" comment="Short name of the third learning stage, used as a folder title">Im Wörterbuch</string>
@@ -1142,10 +1142,11 @@
     <string name="setup__provider__choice_cloud_body">Dictate Cloud: kein Konto irgendwo, kein API-Schlüssel. Du kaufst Diktatminuten über Google Play, und sie verfallen nicht. Der bequeme Weg — und etwas teurer, als direkt zu einem Anbieter zu gehen.</string>
     <string name="setup__provider__choice_cloud_btn">Guthaben-Pakete anzeigen</string>
     <string name="setup__provider__choice_own_title">Eigenen KI-Anbieter nutzen</string>
-    <string name="setup__provider__choice_own_body">Leg dir bei einem Anbieter deiner Wahl einen Schlüssel an — Groq ist für den Alltag kostenlos. Du behältst dein eigenes Konto und zahlst direkt beim Anbieter zu dessen Preisen. Dauert etwa zwei Minuten.</string>
-    <string name="setup__provider__choice_own_btn">Eigenen Schlüssel einrichten</string>
+    <string name="setup__provider__choose_intro_device">TypeBetter kann deine Sprache direkt auf deinem Telefon in Text umwandeln — ohne Konto, und nichts verlässt das Gerät. Wenn du lieber einen Online-Dienst nutzen möchtest, gibt es unten zwei weitere Wege.</string>
+    <string name="setup__provider__choice_local_btn">Sprachmodell auswählen</string>
+    <string name="setup__provider__more_ways_online">Lieber einen Online-Dienst nutzen?</string>
+    <string name="setup__provider__choice_own_row_body">Leg dir bei einem Online-Anbieter wie Groq einen Schlüssel an. Deine Aufnahmen werden an diesen Anbieter gesendet.</string>
     <string name="setup__provider__back_to_choice">Zurück zu allen Möglichkeiten</string>
-    <string name="setup__provider__more_ways">Lieber ganz ohne Cloud-Dienst?</string>
     <string name="setup__provider__choice_local_title">Auf deinem Gerät, offline</string>
     <string name="setup__provider__choice_local_body">Ein Sprachmodell einmal herunterladen. Kein Konto, keine Kosten, und keine Aufnahme verlässt dein Telefon.</string>
     <string name="setup__provider__choice_server_title">Eigener Server</string>
@@ -1172,6 +1173,7 @@
     <string name="setup__provider__other_provider">Einen anderen KI-Anbieter verwenden</string>
     <string name="setup__provider__other_provider_hint">Erweitert: einen anderen Dienst statt Groq wählen. Du brauchst einen API-Schlüssel dieses Anbieters.</string>
     <string name="setup__finish_up__add_key_hint">Tipp: Du hast noch keinen KI-Schlüssel hinzugefügt. Füge jederzeit einen unter Einstellungen → Dictate → KI-Anbieter hinzu, um mit dem Diktieren zu beginnen.</string>
+    <string name="setup__finish_up__pick_model_hint">Tipp: Es ist noch kein Sprachmodell heruntergeladen. Wähle jederzeit eines unter Einstellungen → Dictate aus, um mit dem Diktieren zu beginnen.</string>
     <string name="enum__swipe_action__toggle_compact_layout">Kompaktes Layout umschalten</string>
     <string name="unit__hours__symbol">{v} Std.</string>
     <string name="unit__minutes__symbol">{v} Min.</string>
@@ -2470,7 +2472,6 @@
     <string name="about__credits_donate__summary">DevEmperor ein Trinkgeld für die Arbeit schicken, auf der TypeBetter aufbaut</string>
     <string name="changelog__donate_credit">Basiert auf Dictate von DevEmperor. Hier tippen, um seinen Entwickler zu unterstützen ♥</string>
     <string name="apptour51__outro_body_credit">Danke, dass du TypeBetter nutzt! Diese Funktionen stammen aus Dictate, der App, auf der TypeBetter aufbaut. Wenn sie dir jeden Tag helfen, hält ein kleines Trinkgeld an den Entwickler DevEmperor diese Arbeit am Laufen. Alle Touren findest du jederzeit wieder unter Einstellungen › Über.</string>
-    <string name="setup__provider__choose_intro_own">TypeBetter macht aus deiner Sprache Text, mit einem KI-Dienst. Die meisten nutzen ihren eigenen KI-Anbieter — und wenn du lieber gar keinen Cloud-Dienst willst, gibt es unten zwei weitere Wege.</string>
     <string name="apptour60__intro_body_own">Diese Version bringt Pinyin für Chinesisch, sieben Sprachen mit neuem Wörterbuch und Aufnahmen, deren Transkription weniger kostet.</string>
     <string name="apptour60__outro_body_own">Egal wie du TypeBetter benutzt — eigener Schlüssel, eigener Server oder ein Modell auf dem Gerät: an den jeweils anderen Wegen hat sich nichts geändert. Alle Touren findest du erneut unter Einstellungen › Über.</string>
 </resources>

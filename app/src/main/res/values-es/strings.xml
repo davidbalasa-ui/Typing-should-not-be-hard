@@ -1187,10 +1187,11 @@
     <string name="setup__provider__choice_cloud_body">Dictate Cloud: sin cuenta en ningún sitio, sin clave API. Compras minutos de dictado a través de Google Play y nunca caducan. La vía cómoda, y algo más cara que acudir directamente a un proveedor.</string>
     <string name="setup__provider__choice_cloud_btn">Ver paquetes de saldo</string>
     <string name="setup__provider__choice_own_title">Usar tu propio proveedor de IA</string>
-    <string name="setup__provider__choice_own_body">Crea una clave con el proveedor que prefieras: Groq es gratuito para el dictado diario. Conservas tu propia cuenta y pagas directamente al proveedor a sus precios. Tarda unos dos minutos.</string>
-    <string name="setup__provider__choice_own_btn">Configurar mi propia clave</string>
+    <string name="setup__provider__choose_intro_device">TypeBetter puede convertir tu voz en texto directamente en tu teléfono — sin cuenta, y nada sale del dispositivo. Si prefieres usar un servicio en línea, abajo hay dos formas más.</string>
+    <string name="setup__provider__choice_local_btn">Elegir un modelo de voz</string>
+    <string name="setup__provider__more_ways_online">¿Prefieres usar un servicio en línea?</string>
+    <string name="setup__provider__choice_own_row_body">Crea una clave con un proveedor en línea como Groq. Tus grabaciones se envían a ese proveedor.</string>
     <string name="setup__provider__back_to_choice">Volver a todas las opciones</string>
-    <string name="setup__provider__more_ways">¿Prefieres no usar ningún servicio en la nube?</string>
     <string name="setup__provider__choice_local_title">En tu dispositivo, sin conexión</string>
     <string name="setup__provider__choice_local_body">Descarga un modelo de voz una sola vez. Sin cuenta, sin costes y ningún audio sale de tu teléfono.</string>
     <string name="setup__provider__choice_server_title">Tu propio servidor</string>
@@ -1217,6 +1218,7 @@
     <string name="setup__provider__other_provider">Usar otro proveedor de IA</string>
     <string name="setup__provider__other_provider_hint">Avanzado: elige otro servicio en lugar de Groq. Necesitarás una clave de API de ese proveedor.</string>
     <string name="setup__finish_up__add_key_hint">Consejo: aún no has añadido una clave de IA. Añade una cuando quieras en Ajustes → Dictate → Proveedores de IA para empezar a dictar.</string>
+    <string name="setup__finish_up__pick_model_hint">Consejo: aún no se ha descargado ningún modelo de voz. Elige uno cuando quieras en Ajustes → Dictate para empezar a dictar.</string>
     <string name="enum__swipe_action__toggle_compact_layout">Alternar diseño compacto</string>
     <string name="unit__hours__symbol">{v} h</string>
     <string name="unit__minutes__symbol">{v} min</string>
@@ -2539,7 +2541,6 @@
     <string name="about__credits_donate__summary">Envía una propina a DevEmperor por el trabajo en el que se basa TypeBetter</string>
     <string name="changelog__donate_credit">Basado en Dictate de DevEmperor. Toca aquí para apoyar a su desarrollador ♥</string>
     <string name="apptour51__outro_body_credit">¡Gracias por usar TypeBetter! Estas funciones vienen de Dictate, la app en la que se basa TypeBetter. Si te ayudan cada día, una pequeña propina a su desarrollador, DevEmperor, mantiene ese trabajo en marcha. Puedes volver a ver estos recorridos cuando quieras en Ajustes › Acerca de.</string>
-    <string name="setup__provider__choose_intro_own">TypeBetter convierte tu voz en texto con un servicio de IA. La mayoría usa su propio proveedor de IA — y si prefieres no usar ningún servicio en la nube, abajo hay dos formas más.</string>
     <string name="apptour60__intro_body_own">Esta versión trae pinyin para el chino, siete idiomas que ganaron diccionario y grabaciones que cuestan menos de transcribir.</string>
     <string name="apptour60__outro_body_own">Uses TypeBetter como lo uses — tu propia clave, tu propio servidor o un modelo en el dispositivo —, nada ha cambiado en las demás formas. Puedes volver a ver cualquier recorrido en Ajustes › Acerca de.</string>
 </resources>

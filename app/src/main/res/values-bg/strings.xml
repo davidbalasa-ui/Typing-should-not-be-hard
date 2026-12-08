@@ -1207,10 +1207,7 @@
     <string name="setup__provider__choice_cloud_body">Dictate Cloud: никъде няма нужда от акаунт, нито от API ключ. Купувате минути за диктовка през Google Play и те никога не изтичат. Удобният път — и малко по-скъп от това да отидете директно при доставчик.</string>
     <string name="setup__provider__choice_cloud_btn">Показване на пакетите</string>
     <string name="setup__provider__choice_own_title">Използване на собствен ИИ доставчик</string>
-    <string name="setup__provider__choice_own_body">Създайте ключ при доставчик по ваш избор — Groq е безплатен за ежедневна диктовка. Запазвате собствения си акаунт и плащате директно на доставчика по неговите цени. Отнема около две минути.</string>
-    <string name="setup__provider__choice_own_btn">Настройване на собствен ключ</string>
     <string name="setup__provider__back_to_choice">Назад към всички възможности</string>
-    <string name="setup__provider__more_ways">Предпочитате изобщо без облачна услуга?</string>
     <string name="setup__provider__choice_local_title">На вашето устройство, офлайн</string>
     <string name="setup__provider__choice_local_body">Изтеглете еднократно модел за разпознаване на реч. Без регистрация, без разходи и без звук да напуска телефона.</string>
     <string name="setup__provider__choice_server_title">Собствен сървър</string>
@@ -2559,7 +2556,6 @@
     <string name="about__credits_donate__summary">Изпратете бакшиш на DevEmperor за работата, върху която е изграден TypeBetter</string>
     <string name="changelog__donate_credit">Създадено върху Dictate от DevEmperor. Докоснете тук, за да подкрепите разработчика ♥</string>
     <string name="apptour51__outro_body_credit">Благодарим, че използвате TypeBetter! Тези функции идват от Dictate, приложението, върху което е изграден TypeBetter. Ако ви помагат всеки ден, малък бакшиш за разработчика DevEmperor поддържа тази работа. Можете да прегледате обиколките отново по всяко време в Настройки › Относно.</string>
-    <string name="setup__provider__choose_intro_own">TypeBetter превръща речта в текст с помощта на ИИ услуга. Повечето хора използват собствен ИИ доставчик — а ако не искате никаква облачна услуга, по-долу има още два начина.</string>
     <string name="apptour60__intro_body_own">Тази версия носи пинин за китайски, речници за седем нови езика и записи, чието транскрибиране струва по-малко.</string>
     <string name="apptour60__outro_body_own">Както и да използвате TypeBetter — собствен ключ, собствен сървър или модел на устройството, — при другите начини нищо не се е променило. Всяка обиколка може да се види отново в Настройки › Относно.</string>
 </resources>
