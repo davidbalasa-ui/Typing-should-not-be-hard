@@ -124,6 +124,29 @@ object WordUsageStore {
         }
     }
 
+    /**
+     * The counts as the saved file holds them, for the app's Backup: the counts in memory once the file has
+     * loaded (they include the last few seconds not saved yet), else the saved file. Null when there is none.
+     */
+    fun exportText(): String? {
+        if (loaded) return synchronized(fileLock) { usage.toText() }
+        val context = appContext ?: return null
+        return runCatching { File(File(context.filesDir, DIR), FILE).takeIf { it.exists() }?.readText() }.getOrNull()
+    }
+
+    /**
+     * A Backup's counts ([exportText]) restored: added to the ones here ([WordUsage.load]), or with [replace]
+     * (an Erase restore) in place of them. Saved a few seconds later, like any change.
+     */
+    fun importText(text: String, replace: Boolean) {
+        synchronized(fileLock) {
+            if (replace) usage.clearAll()
+            usage.load(text)
+        }
+        versionCounter.incrementAndGet()
+        scheduleSave()
+    }
+
     /** Forgets every count (Settings → clear learned words). */
     fun clear() {
         val context = appContext

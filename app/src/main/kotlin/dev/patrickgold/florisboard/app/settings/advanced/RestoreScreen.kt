@@ -395,6 +395,16 @@ fun RestoreScreen() = FlorisScreen {
                     else -> null
                 }
             }
+            // The word-use ranking and the learning counts: added to the ones here, replacing them on Erase. An
+            // archive from before they were included has neither file and leaves them as they are.
+            withContext(Dispatchers.IO) {
+                dictionaryDir.subFile(Backup.WORD_USAGE_TSV_NAME).takeIf { it.exists() }?.let { file ->
+                    com.typebetter.keyboard.WordUsageStore.importText(file.readText(), replace = shouldReset)
+                }
+                dictionaryDir.subFile(Backup.LEARNING_STATS_TSV_NAME).takeIf { it.exists() }?.let { file ->
+                    com.typebetter.keyboard.LearningStatsStore.importText(file.readText(), replace = shouldReset)
+                }
+            }
             val learnedFile = dictionaryDir.subFile(Backup.LEARNED_WORDS_JSON_NAME)
             val pairsFile = dictionaryDir.subFile(Backup.LEARNED_BIGRAMS_JSON_NAME)
             if (learnedFile.exists() || pairsFile.exists()) {
