@@ -137,9 +137,16 @@ object TypeBetterSuggestions {
         val offers = PersonalWords.offers.value
         if (offers.isEmpty()) return candidates
         val composing = composingText.trim()
+<<<<<<< HEAD
         // The ↶ chip is not about the word being composed (after a dictation that can be any word, and a strip
         // worked out for the word as typed can land late): the keyboard ends it itself, at the next key.
         val stillOnWord = composing.isEmpty() || offers.all { it is StripOffer.Undo || keyOf(it.word) == keyOf(composing) }
+=======
+        // The ↶ chip is also still on its word while a strip worked out for the word as typed lands late.
+        val stillOnWord = composing.isEmpty() || offers.all {
+            keyOf(it.word) == keyOf(composing) || (it is StripOffer.Undo && keyOf(it.typed) == keyOf(composing))
+        }
+>>>>>>> b26a49b2edab34cf5ab8f8d1ec8a085d11c41f82
         if (!stillOnWord || isPrivateField) {
             PersonalWords.dropStaleOffers(offers)
             return candidates
