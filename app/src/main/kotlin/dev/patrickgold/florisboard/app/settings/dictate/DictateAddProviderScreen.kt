@@ -82,7 +82,8 @@ fun DictateAddProviderScreen() = FlorisScreen {
 
         var query by rememberSaveable { mutableStateOf("") }
         var filters by remember { mutableStateOf(emptySet<ProviderListing.Filter>()) }
-        var editingId by remember { mutableStateOf<String?>(null) }
+        // Saved, with the editor's fields, across a rotation or a theme change (A5-06).
+        var editingId by rememberSaveable { mutableStateOf<String?>(null) }
 
         val activeIds = setOf(transcriptionId, rewordingId)
         val shown = ProviderRegistry.presets
