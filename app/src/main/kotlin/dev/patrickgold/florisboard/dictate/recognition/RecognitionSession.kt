@@ -155,7 +155,7 @@ class RecognitionSession(
                 val text = buffer.toString().trim()
                 if (text.isNotEmpty()) host.onResults(text) else host.onError(SpeechRecognizer.ERROR_NO_MATCH)
             }
-            "noSpeech", "promptEcho" -> host.onError(SpeechRecognizer.ERROR_NO_MATCH)
+            "noSpeech", "promptEcho", "emptyTranscript" -> host.onError(SpeechRecognizer.ERROR_NO_MATCH)
             "apiError" -> host.onError(SpeechRecognizer.ERROR_NETWORK)
             "cancelled" -> Unit // the caller aborted; nothing to deliver
             else -> host.onError(SpeechRecognizer.ERROR_CLIENT)

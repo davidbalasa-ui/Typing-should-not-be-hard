@@ -2507,6 +2507,27 @@ object DictateController {
                     )
                     return@launch // audio is dropped by the finally block
                 }
+                // The model heard the recording and answered with nothing (audit A3-03): a quiet voice,
+                // noise, a clipped word. This used to run on as a finished dictation: nothing typed, the
+                // green check, the recording deleted and its history row taken back out. Now it says so,
+                // and the recording stays where a failed one stays: on the resend chip, and in the row
+                // written when the audio went out (#358), which is left as it is. Neutral like "no speech
+                // detected", since nothing broke. Not when part of a realtime preview was already taken
+                // over (#421): that dictation has text, and goes on as before.
+                if (result.text.isBlank() && handedOver.isBlank()) {
+                    outcome = "emptyTranscript"
+                    _pendingPrompts.value = emptyList()
+                    keepAudio = retainFailedAudio(
+                        audioFile, live, recordedSeconds,
+                        historyId = pendingHistoryId ?: replayHistoryId,
+                    )
+                    _state.value = UiState.Error(
+                        message = appContext.getString(R.string.dictate__nothing_recognised),
+                        action = if (keepAudio) ErrorAction.RESEND else ErrorAction.NONE,
+                        neutral = true,
+                    )
+                    return@launch
+                }
                 // Shared finalize: rewording/formatting + mappings + commit + stats. Reused by the
                 // realtime path (issue #128), which supplies its own already-streamed transcript.
                 val configured = HistoryEngine(account.providerId, historyProviderName, model)
