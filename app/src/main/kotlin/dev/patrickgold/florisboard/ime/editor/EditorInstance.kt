@@ -754,11 +754,16 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
      * flags as the typed path's own rule (cursorCapsMode), so a field that does not capitalise sentences, or
      * an abbreviation such as `e.g.`, is answered exactly as it is for typing. False when the glide will not
      * write a space: the shift state already tells the whole story then.
+     *
+     * Only the sentence and word rules are asked. A field that capitalises every character answers "capital"
+     * at any cursor, and there the shift state is the whole story too: unshifted in such a field means the
+     * user took the shift off by hand, which a glide honours as it always has.
      */
     fun gestureStartsCapitalized(): Boolean {
         if (activeInfo.isRawInputEditor || !phantomSpace.determine("a", forceActive = true)) return false
         val before = activeContent.textBeforeSelection
-        return TextUtils.getCapsMode("$before$SPACE", before.length + 1, activeInfo.inputAttributes.raw) != 0
+        val asked = activeInfo.inputAttributes.raw and (TextUtils.CAP_MODE_WORDS or TextUtils.CAP_MODE_SENTENCES)
+        return TextUtils.getCapsMode("$before$SPACE", before.length + 1, asked) != 0
     }
 
     /**

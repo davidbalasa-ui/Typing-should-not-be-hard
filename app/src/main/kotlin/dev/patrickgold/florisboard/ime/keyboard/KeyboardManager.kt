@@ -1318,7 +1318,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         lastWordCorrection = null
         // A glide produces a whole word at once, so there are no per-character taps to reason about (#242).
         TouchTrace.reset()
-        val glided = glideCase(word)
+        // Asked once for the word and its alternatives: the answer reads the text before the cursor.
+        val startsSentence = glideStartsSentence()
+        val glided = glideCase(word, startsSentence)
         // A glide never passes through onInputKeyDown, so the emoji/GIF search interception there never
         // sees it — swiping a word while searching used to drop it into the app's text field instead of
         // the search box. Route it to the query the same way a typed character goes.
@@ -1338,7 +1340,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         }
         val text = personalFix ?: glided
         // Cased together with the word, before the commit can move the shift state on.
-        val shorter = if (personalFix != null) null else CorrectionUndo.glideUndoTarget(text, alternatives.map { glideCase(it) })
+        val shorter = if (personalFix != null) null else CorrectionUndo.glideUndoTarget(text, alternatives.map { glideCase(it, startsSentence) })
         val glideAt = editorInstance.activeContent.selection.start
         flushGlideFix()
         flushGlideUsage()
@@ -1421,8 +1423,11 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * through Space, where a typed word gets its capital I: the same rule is asked here
      * ([LatinLanguageProvider.standaloneCapitalizationIn]), on the terms the typed path asks it on (not with
      * auto-capitalisation off, not in a correction box or a password field). Then the shift state ([fixCase]).
+     *
+     * [startsSentence] is [glideStartsSentence]'s answer; a caller casing several words of one glide asks
+     * it once and hands it in, because it reads the text before the cursor each time.
      */
-    fun glideCase(word: String): String {
+    fun glideCase(word: String, startsSentence: Boolean = glideStartsSentence()): String {
         val spelled = if (prefs.correction.autoCapitalization.get() && !isVerbatimField() &&
             activeState.keyVariation != KeyVariation.PASSWORD
         ) {
@@ -1431,7 +1436,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         } else {
             word
         }
-        return if (glideStartsSentence()) {
+        return if (startsSentence) {
             spelled.titlecase(subtypeManager.activeSubtype.primaryLocale)
         } else {
             fixCase(spelled)
@@ -1446,7 +1451,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * terms (auto-capitalisation on, a language with capitals). A shift the user or the field already set is
      * left to [fixCase].
      */
-    private fun glideStartsSentence(): Boolean {
+    fun glideStartsSentence(): Boolean {
         if (activeState.inputShiftState != InputShiftState.UNSHIFTED) return false
         if (!prefs.correction.autoCapitalization.get() ||
             !subtypeManager.activeSubtype.primaryLocale.supportsCapitalization

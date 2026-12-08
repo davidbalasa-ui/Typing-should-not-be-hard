@@ -125,11 +125,13 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
                 val suggestions = glideTypingClassifier.getSuggestions(MAX_SUGGESTION_COUNT, true)
 
                 withContext(Dispatchers.Main) {
+                    // Once for the whole strip: it reads the text before the cursor.
+                    val startsSentence = keyboardManager.glideStartsSentence()
                     val suggestionList = buildList {
                         suggestions.subList(
                             1.coerceAtMost(min(commit.compareTo(false), suggestions.size)),
                             maxSuggestionsToShow.coerceAtMost(suggestions.size)
-                        ).map { keyboardManager.glideCase(it) }.forEach {
+                        ).map { keyboardManager.glideCase(it, startsSentence) }.forEach {
                             add(WordSuggestionCandidate(it, confidence = 1.0))
                         }
                     }
