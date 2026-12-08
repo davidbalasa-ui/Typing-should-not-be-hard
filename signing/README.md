@@ -24,3 +24,7 @@ What to do:
   no longer opens the file, the build stops with an error instead of publishing.
 - Without the secret, builds still run and test, but the APK is signed with a throwaway key and is not
   published as a release.
+
+`release-cert.sha256` is the fingerprint of the key's public certificate (safe to publish). Every build that
+is about to be published is checked against it, so a build signed with any other key stops before it
+reaches GitHub releases or Google Play.
