@@ -2022,6 +2022,7 @@
 
     <!-- Dictate errors. %s is a provider/system error detail. -->
     <string name="dictate__error_recording_failed" comment="Error when audio recording could not be started. %s is the system error detail.">Recording failed – grant the microphone permission. (%s)</string>
+    <string name="dictate__error_recording_not_started" comment="Error when audio recording could not be started although the microphone permission is granted (for example the microphone is in use by another app, or storage is full). %s is the system error detail.">Recording could not start. (%s)</string>
     <string name="dictate__error_no_audio" comment="Error when no audio was captured">No recording detected – please speak a little longer.</string>
     <string name="dictate__no_speech_detected" comment="Shown when the on-device VAD found no speech in the recording (issue #93)">No speech detected</string>
     <string name="dictate__voice_input_listening" comment="Status in the system voice-input popup while recording (issue #67)">Listening…</string>

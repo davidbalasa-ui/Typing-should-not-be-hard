@@ -1702,9 +1702,21 @@ object DictateController {
                 // Cancelled by [cancelRecording] rather than failed: the user ended the start, and that is
                 // not a failure to report back to them.
                 if (!isActive) return@launch
+                // The permission advice only when the permission is what is missing (audit A3-12). A full
+                // disk or a microphone another app holds used to get it too, and sent the user to a
+                // setting that was already right.
+                val micPermissionMissing = androidx.core.content.ContextCompat.checkSelfPermission(
+                    appContext, android.Manifest.permission.RECORD_AUDIO,
+                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
                 _state.value = UiState.Error(
-                    // Most common cause is the missing RECORD_AUDIO permission (granted in onboarding).
-                    appContext.getString(R.string.dictate__error_recording_failed, t.message ?: ""),
+                    appContext.getString(
+                        if (micPermissionMissing) {
+                            R.string.dictate__error_recording_failed
+                        } else {
+                            R.string.dictate__error_recording_not_started
+                        },
+                        t.message ?: "",
+                    ),
                 )
             }
         }
