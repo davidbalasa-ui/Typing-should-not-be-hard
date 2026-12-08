@@ -175,6 +175,9 @@ object PersonalWords {
     private fun dir(context: Context) = File(context.filesDir, DIR).apply { mkdirs() }
 
     private fun loadRules(context: Context): PersonalRules {
+        // First, before any return below: a notice saved by an earlier run is still shown on this one, when
+        // the rules file reads again.
+        _recoveryNotice.value = readRecoveryNotice(context)
         val file = File(dir(context), RULES_FILE)
         val backup = File(dir(context), "$RULES_FILE.bak")
         var unsafe = false
@@ -195,7 +198,6 @@ object PersonalWords {
         }
         saveBlocked = unsafe
         pruneUnreadableCopies(context)
-        _recoveryNotice.value = readRecoveryNotice(context)
         // Both copies were there and neither reads (the damaged ones are kept aside above): the newest weekly
         // copy that reads takes their place, instead of starting from empty lists and the starter pack coming
         // back over every starter fix the user had deleted. Said once on the settings home ([recoveryNotice]).
