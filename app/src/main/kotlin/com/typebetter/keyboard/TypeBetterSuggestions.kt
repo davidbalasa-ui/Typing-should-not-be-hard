@@ -119,6 +119,10 @@ object TypeBetterSuggestions {
         return ContextBlocks.wordBefore(front)
     }
 
+    /** [whole] ends in the word [part] after a separator ("well-known" and "known"). */
+    private fun isWordEnd(whole: String, part: String): Boolean =
+        whole.length > part.length && whole.endsWith(part) && !whole[whole.length - part.length - 1].isLetterOrDigit()
+
     /** Word slots the classic strip shows; the offers go at its end so they stay visible there. */
     private const val VISIBLE_SLOTS = 3
 
@@ -141,8 +145,9 @@ object TypeBetterSuggestions {
         // word); a strip worked out for a word as typed can land late, so that word still counts for the chip.
         val anchor = PersonalWords.anchorOf(offers)
         // Loosely: the keyboard and the editor may split a word like "well-known" differently.
-        val atAnchor = anchor != null && anchor.isNotEmpty() &&
-            (keyOf(composing).endsWith(keyOf(anchor)) || keyOf(anchor).endsWith(keyOf(composing)))
+        val atAnchor = anchor != null && keyOf(anchor).isNotEmpty() && keyOf(composing).isNotEmpty() &&
+            (keyOf(composing) == keyOf(anchor) || isWordEnd(keyOf(composing), keyOf(anchor)) ||
+                isWordEnd(keyOf(anchor), keyOf(composing)))
         val stillOnWord = composing.isEmpty() || atAnchor ||
             offers.all { keyOf(it.word) == keyOf(composing) || (it is StripOffer.Undo && keyOf(it.typed) == keyOf(composing)) }
         if (!stillOnWord || isPrivateField) {

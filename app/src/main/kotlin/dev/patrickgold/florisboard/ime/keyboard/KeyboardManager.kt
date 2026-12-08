@@ -1194,6 +1194,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // left to take back. [commitAutoCorrection] re-arms it immediately afterwards for its own case.
         pendingAutoCorrection = null
         PersonalWords.dropUndoChip()
+        PersonalWords.dropAnchoredOffers()
         pendingGlideWord = null
         undoCursorAtKeep = null
         lastWordCorrection = null
@@ -1315,6 +1316,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         pendingExpansion = null
         pendingAutoCorrection = null
         PersonalWords.dropUndoChip()
+        PersonalWords.dropAnchoredOffers()
         pendingGlideWord = null
         undoCursorAtKeep = null
         lastWordCorrection = null
