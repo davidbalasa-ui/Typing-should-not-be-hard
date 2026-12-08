@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -188,7 +189,8 @@ private fun ModelChoice(
                 BorderStroke(if (selected) 2.dp else 1.dp, if (selected) scheme.secondary else scheme.outlineVariant),
                 shape,
             )
-            .clickable(role = Role.RadioButton, onClick = onClick)
+            // selectable, not clickable: a screen reader then says which model is the chosen one.
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(start = 4.dp, end = 14.dp, top = 6.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {

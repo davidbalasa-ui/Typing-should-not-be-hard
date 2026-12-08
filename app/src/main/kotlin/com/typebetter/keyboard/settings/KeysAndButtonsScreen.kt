@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,14 +39,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -114,12 +118,13 @@ fun KeysAndButtonsScreen() = FlorisScreen {
 
         var status by remember { mutableStateOf<Status?>(null) }
         var topPicker by remember { mutableStateOf<QuickAction?>(null) }
-        var stickyPicker by remember { mutableStateOf(false) }
+        // The two plain on/off states survive a rotation; the pickers that hold a button or key do not yet.
+        var stickyPicker by rememberSaveable { mutableStateOf(false) }
         var pendingTopSwap by remember { mutableStateOf<Pair<QuickAction, QuickAction>?>(null) }
         var keyPicker by remember { mutableStateOf<KeySlot?>(null) }
         var addPicker by remember { mutableStateOf<RowSide?>(null) }
         var pendingKeySwap by remember { mutableStateOf<Pair<KeySlot, BottomKeyAction>?>(null) }
-        var showMoreInfo by remember { mutableStateOf(false) }
+        var showMoreInfo by rememberSaveable { mutableStateOf(false) }
 
         // Preference writes are suspending; each edit is one short write on the screen's scope.
         val scope = rememberCoroutineScope()
@@ -239,7 +244,10 @@ fun KeysAndButtonsScreen() = FlorisScreen {
         status?.let { s ->
             Text(
                 text = s.render(),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    // Spoken when it changes, so a tap's result is not silent for a screen reader.
+                    .semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.primary,
@@ -879,7 +887,8 @@ private fun PickerRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            // selectable, so a screen reader says which row is the current choice (the check icon is silent).
+            .selectable(selected = selected, onClick = onClick)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
