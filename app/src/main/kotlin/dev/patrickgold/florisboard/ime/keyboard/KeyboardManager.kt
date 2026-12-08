@@ -798,6 +798,16 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val got = editorInstance.textBeforeCursorFromEditor(undone.tail.length) ?: return
         if (got != undone.tail) return
         PersonalWords.onUndoKept(undone.typed, undone.corrected, undone.wordBefore)
+        // A word no dictionary knows, taken back and kept, is the user's word from now on: with the two
+        // sightings the undo itself counted, this one promotes it (WordLearningGate.KEPT_UNDO_WEIGHT). A word
+        // the dictionary knows is not counted there at all.
+        nlpManager.learnFinishedWord(
+            word = undone.typed,
+            origin = WordOrigin.TYPED,
+            tapPoints = null,
+            weight = WordLearningGate.KEPT_UNDO_WEIGHT,
+            trustedByUser = true,
+        )
     }
 
     private fun chipFor(correction: AutoCorrection): StripOffer.Undo? {
@@ -1859,7 +1869,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                 word = restored,
                 origin = WordOrigin.TYPED,
                 tapPoints = null,
-                weight = WordLearningGate.REJECTION_WEIGHT,
+                // The ↶ chip is a kept undo at once; after Backspace the next key says so ([confirmUndoKept]).
+                weight = WordLearningGate.REJECTION_WEIGHT + if (byChip) WordLearningGate.KEPT_UNDO_WEIGHT else 0,
                 trustedByUser = true,
             )
         }

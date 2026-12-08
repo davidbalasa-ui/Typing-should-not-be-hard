@@ -81,3 +81,15 @@ correction for good; deleting a learned stop from My words gives its correction 
 places. Answered: an undo before the rules file has loaded can miss the one-time question (as before this
 change); a backup from a future version with unknown values inside a stop's remembered correction would
 be refused whole (not reachable today).
+
+## Stage 2: a kept undo makes a new word yours
+
+A word no dictionary knows used to be corrected again after its first undo: the undo counted two
+sightings and a word needs three to be left alone (`WordLearningGate`). A kept undo now adds the third
+(`KEPT_UNDO_WEIGHT`): tap ↶, or Backspace and type on, and the word goes onto My words and is never
+corrected again, anywhere. A Backspace undo that turns into deleting the word still counts two, as
+before. Words the dictionary knows are not affected (they are never counted there).
+
+Typing: yes. Swipe: a glided word is only ever a dictionary or My word, so there is nothing to learn.
+Dictation: a heard word put back with the chip is counted the same way when it is a word no dictionary
+knows.
