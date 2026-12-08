@@ -13,14 +13,17 @@ package dev.patrickgold.florisboard.dictate.provider
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * App-scoped coordinator for on-device model downloads (issue #207). Unlike a download launched from a
@@ -44,7 +47,9 @@ object LocalModelDownloads {
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val jobs = mutableMapOf<String, Job>()
+    // Who owns each model id's download. A cancelled job stays registered until it has unwound or a
+    // restart replaces it, and only ever cleans up what is still its own (audit A3-05).
+    private val jobs = DownloadJobSlots()
 
     private val _state = MutableStateFlow<Map<String, State>>(emptyMap())
     /** modelId -> current state. Present while downloading or holding a not-yet-dismissed error. */
@@ -67,39 +72,66 @@ object LocalModelDownloads {
      */
     fun start(context: Context, spec: LocalModelSpec, onInstalled: (suspend () -> Unit)? = null) {
         val appContext = context.applicationContext
-        if (jobs[spec.id]?.isActive == true) return
+        if (jobs.isRunning(spec.id)) return
+        // A download of this model that was cancelled a moment ago may still be unwinding: it only notices
+        // at its next network read, which can wait out the whole read timeout. It shares the staging
+        // folder with this one, so this one waits for it instead of starting beside it (A3-05).
+        val previous = jobs.unfinished(spec.id)
         _state.update { it + (spec.id to State(spec.id, 0)) }
         ModelDownloadService.start(appContext)
-        jobs[spec.id] = scope.launch {
+        // Lazy, so the job is registered before any of it runs: its checks below ask whether it is still
+        // the registered one.
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val self = coroutineContext[Job]
             try {
+                previous?.join()
                 LocalModelManager.download(appContext, spec) { done, total ->
                     val pct = if (total > 0) (done * 100 / total).toInt().coerceIn(0, 100) else 0
                     val cur = _state.value[spec.id]
-                    if (cur != null && cur.percent != pct) {
+                    if (cur != null && cur.percent != pct && jobs.owns(spec.id, self)) {
                         _state.update { it + (spec.id to cur.copy(percent = pct)) }
                     }
                 }
-                _state.update { it - spec.id }
+                if (jobs.owns(spec.id, self)) _state.update { it - spec.id }
                 _installedTick.update { it + 1 }
                 onInstalled?.let { callback -> runCatching { callback() } }
             } catch (_: CancellationException) {
-                _state.update { it - spec.id }
+                // Only its own entry: a restart may already be showing its progress under this id.
+                if (jobs.owns(spec.id, self)) _state.update { it - spec.id }
             } catch (t: Throwable) {
-                val pct = _state.value[spec.id]?.percent ?: 0
-                val failure = DictationReadiness.classify(t)
-                _state.update {
-                    it + (spec.id to State(spec.id, pct, error = t.message ?: "download failed", failure = failure))
+                when {
+                    // Replaced by a restart: the entry under this id is the new download's.
+                    !jobs.owns(spec.id, self) -> Unit
+                    // Cancelled, and the read it was waiting in failed instead of returning (a timeout, a
+                    // closed socket). That is the cancel arriving, not a failed download to report.
+                    self?.isCancelled == true -> _state.update { it - spec.id }
+                    else -> {
+                        val pct = _state.value[spec.id]?.percent ?: 0
+                        val failure = DictationReadiness.classify(t)
+                        _state.update {
+                            it + (spec.id to State(spec.id, pct, error = t.message ?: "download failed", failure = failure))
+                        }
+                    }
                 }
             } finally {
-                jobs.remove(spec.id)
+                // Cancelled while still waiting for the one before: stay registered until that one has
+                // ended too, so the next restart goes on waiting for it.
+                if (previous != null && !previous.isCompleted) withContext(NonCancellable) { previous.join() }
+                jobs.release(spec.id, self)
             }
         }
+        jobs.claim(spec.id, job)
+        job.start()
     }
 
-    /** Cancels an in-flight download and clears its state (staging dir is cleaned up by the manager). */
+    /**
+     * Cancels an in-flight download and clears its state (staging dir is cleaned up by the manager).
+     *
+     * The job stays registered until it has actually ended, which can be a network timeout later: a
+     * restart in the meantime finds it there and waits for it (A3-05).
+     */
     fun cancel(modelId: String) {
-        jobs[modelId]?.cancel()
-        jobs.remove(modelId)
+        jobs.current(modelId)?.cancel()
         _state.update { it - modelId }
     }
 
