@@ -134,10 +134,17 @@ class InputEventDispatcher private constructor(private val repeatableKeyCodes: I
                         val repeatData = determineRepeatData(data)
                         val repeatDelay = determineRepeatDelay(repeatData)
                         while (isActive) {
-                            val onRepeatResult = withContext(Dispatchers.Main) { onRepeat() }
-                            if (onRepeatResult) {
-                                keyEventReceiver?.onInputKeyRepeat(repeatData)
-                                pressedKeyInfo.blockUp = true
+                            // Each tick on the main thread, like the press itself (audit A2-09): a repeat
+                            // deletes and updates the word being edited, the learning queues and the input
+                            // connection, which touches and selection updates use on Main. In the same hop
+                            // as onRepeat, so the timing is unchanged; a tick the key-up cancelled before it
+                            // got its turn on Main does not run at all. blockUp is set in the same hop, so a
+                            // key-up handled right after a tick never adds one more delete.
+                            withContext(Dispatchers.Main) {
+                                if (isActive && onRepeat()) {
+                                    keyEventReceiver?.onInputKeyRepeat(repeatData)
+                                    pressedKeyInfo.blockUp = true
+                                }
                             }
                             delay(repeatDelay)
                         }

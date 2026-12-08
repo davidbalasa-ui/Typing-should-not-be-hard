@@ -87,6 +87,7 @@ import dev.patrickgold.florisboard.lib.lowercase
 import dev.patrickgold.florisboard.lib.titlecase
 import dev.patrickgold.florisboard.lib.uppercase
 import dev.patrickgold.florisboard.lib.util.InputMethodUtils
+import dev.patrickgold.florisboard.glideTypingManager
 import dev.patrickgold.florisboard.nlpManager
 import dev.patrickgold.florisboard.subtypeManager
 import java.lang.ref.WeakReference
@@ -155,6 +156,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     private val extensionManager by context.extensionManager()
     private val nlpManager by context.nlpManager()
     private val subtypeManager by context.subtypeManager()
+    /** Not delegated: a key must not create the glide machinery just to learn there is no glide pending. */
+    private val glideTypingManager = context.glideTypingManager()
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     val layoutManager = LayoutManager(context)
@@ -3079,6 +3082,15 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     }
 
     override fun onInputKeyUp(data: KeyData) = activeState.batchEdit {
+        // A glide lifted just before this key is written first, so the key acts behind its word (audit A2-06).
+        // One that cannot be written in time is dropped if this key writes text, so it never lands behind or
+        // inside what is typed now (A8-01 review); Shift and the layer keys write none (except Shift over a
+        // selection, which cycles its capitals) and leave it to be written once it is decoded.
+        if (glideTypingManager.isInitialized()) {
+            val keyWritesText = !CorrectionUndo.keepsUndo(data.code) ||
+                editorInstance.activeContent.selection.isSelectionMode
+            glideTypingManager.value.flushPendingCommit(keyWritesText)
+        }
         // Both undos last until the next keystroke that edits: anything but a plain backspace lets them
         // go, and the expansion and the correction re-arm themselves further down (issues #283, #295).
         // Shift and the layer keys change no text, so they keep it (CorrectionUndo.keepsUndo) — except
