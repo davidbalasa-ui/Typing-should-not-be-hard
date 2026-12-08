@@ -363,14 +363,19 @@ jobs:
           # by the TypeBetter release key, never by a debug or throwaway key (phones and Play would refuse
           # it, or worse, a first install would lock onto the wrong key).
           apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
-          "$apksigner" verify --print-certs out/TypeBetter.apk > certs.txt
-          grep -E '^Signer #1 certificate (DN|SHA-256 digest)' certs.txt
+          if ! "$apksigner" verify --print-certs out/TypeBetter.apk > certs.txt 2>&1; then
+            cat certs.txt
+            echo "::error::The APK's signature does not verify."
+            exit 1
+          fi
+          # Printed whole: the wording of these lines differs between apksigner versions.
+          grep -iE 'certificate (DN|SHA-256 digest)' certs.txt || cat certs.txt
           # signing/release-cert.sha256 holds the fingerprint of the release certificate (public, not a
           # secret; read from the published build 273). A repository that has not made its key yet has no
           # such file and only prints the fingerprint above.
           if [ "$SIGNED" = "true" ] && [ -s signing/release-cert.sha256 ]; then
             want=$(tr -d '[:space:]' < signing/release-cert.sha256)
-            if ! grep -qi "^Signer #1 certificate SHA-256 digest: $want\$" certs.txt; then
+            if ! grep -qiE "certificate SHA-256 digest: $want\$" certs.txt; then
               echo "::error::This build is not signed with the TypeBetter release key (signing/release-cert.sha256). Nothing is published."
               exit 1
             fi
