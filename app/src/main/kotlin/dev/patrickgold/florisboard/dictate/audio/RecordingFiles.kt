@@ -136,6 +136,37 @@ internal object RecordingFiles {
         return orphans.sortedBy { it.first }.map { it.second }
     }
 
+    /**
+     * Deletes every file in [liveDir] that no recovery marker vouches for (review of A3-02), at each process
+     * start, as the cache wipe did before recordings were made outside the cache: a password or incognito
+     * field's recording, or one whose field was never known, must not outlive the process that made it
+     * until the keyboard is next used. Marked recordings and their markers stay for [collectOrphans]; a file
+     * named in this process (a recording being made now, marked or not yet) is never touched, so this may
+     * run on any thread while a recording starts. Returns how many were deleted. Never throws.
+     */
+    fun deleteUnmarked(liveDir: File): Int {
+        val files = runCatching { liveDir.listFiles() }.getOrNull() ?: return 0
+        var deleted = 0
+        for (file in files) {
+            if (!file.isFile || file.name.endsWith(RECOVERABLE_SUFFIX)) continue
+            if (file.absolutePath in namedHere || recoverableMarker(file).exists()) continue
+            if (runCatching { file.delete() }.getOrDefault(false)) deleted++
+        }
+        return deleted
+    }
+
+    /**
+     * Whether the interrupted-recording slot [slot] already holds a recording, and if so its length in whole
+     * seconds; null when it holds none (no file, or nothing after the header). The file is the truth here,
+     * never the persisted "pending" marker: that is cleared while the slot still holds a continuation's
+     * first part, and written only in the background after a stash (review of A3-02). Never throws.
+     */
+    fun heldSlotSeconds(slot: File): Long? {
+        val length = runCatching { if (slot.isFile) slot.length() else 0L }.getOrDefault(0L)
+        if (length <= AudioWav.HEADER_SIZE) return null
+        return orphanDataBytes(length) / BYTES_PER_SECOND
+    }
+
     /** Lets go of an [Orphan] once its audio is safe elsewhere: the file (if still there) and its marker. */
     fun release(orphan: Orphan) {
         runCatching { orphan.file.delete() }

@@ -1372,6 +1372,17 @@ object DictateController {
     /** The floating button's question to the accessibility service behind [recordingFieldSensitive]. */
     private var recordingFieldProbe: Job? = null
 
+    /**
+     * Called when the keyboard starts on a field (see [FlorisImeService.onStartInputView]). A keyboard
+     * recording that runs on into a password or incognito field is no longer one the next process may offer
+     * if this one dies (A3-02, #383): its recovery marker is taken back. Nothing else about the recording
+     * changes; the keyboard going away still decides what is kept ([stashRecording]).
+     */
+    fun onKeyboardFieldStarted(context: Context) {
+        if (outputTarget != OutputTarget.IME || _state.value !is UiState.Recording) return
+        if (isSensitiveKeyboardField(context.applicationContext)) recorder?.withdrawRecoverable()
+    }
+
     /** Stops the recognition recording and transcribes it; the result flows to the recognition callback. */
     fun stopRecognition(context: Context) {
         if (_state.value is UiState.Recording) stopAndTranscribe(context)
@@ -1720,7 +1731,12 @@ object DictateController {
                 }
                 // Only an ordinary field's recording may be offered again after the process dies (A3-02); a
                 // password or incognito field's, or one whose field is still being asked about, is not (#383).
-                if (!recordingFieldSensitive && recordingFieldProbe?.isActive != true) recorder?.markRecoverable()
+                // Asked of the field open now as well: the keyboard may have moved on while the start waited.
+                if (!recordingFieldSensitive && recordingFieldProbe?.isActive != true &&
+                    !isSensitiveFieldWithoutAsking(appContext)
+                ) {
+                    recorder?.markRecoverable()
+                }
                 Log.i(
                     LATENCY_LOG_TAG,
                     "phase=captureStarted phaseMs=${SystemClock.elapsedRealtime() - startRequestedAt} " +
@@ -2007,7 +2023,12 @@ object DictateController {
         // offered as an interrupted recording rather than written over.
         queuedSecondPart?.let { parkSecondPart(context, it) }
         // No owner yet: the transcription started next claims it (see [transcribe]).
-        queuedSecondPart = QueuedPart(audioFile, (recordedSeconds - firstSeconds).coerceAtLeast(0L), forceLocal)
+        // The field is the one this dictation is for now, not whichever has the keys when the second part's
+        // turn comes (A3-04).
+        queuedSecondPart = QueuedPart(
+            audioFile, (recordedSeconds - firstSeconds).coerceAtLeast(0L), forceLocal,
+            DictatedField(currentDictatedField(context.applicationContext)),
+        )
         transcribe(context, first, firstSeconds, forceLocal = forceLocal, latencyTrace = latencyTrace)
     }
 
@@ -2015,7 +2036,13 @@ object DictateController {
      * The second part of a continued dictation that could not be joined to the first (#39), waiting for the
      * first part's transcription to end. Null unless a continuation fell back to two transcriptions.
      */
-    private class QueuedPart(val file: File, val seconds: Long, val forceLocal: Boolean) {
+    private class QueuedPart(
+        val file: File,
+        val seconds: Long,
+        val forceLocal: Boolean,
+        // The keyboard field the dictation is for, noted at the stop like its first part's (A3-04).
+        val field: DictatedField,
+    ) {
         /**
          * The transcription carrying the first part. Only it settles this part, so a later, unrelated
          * dictation can never pick it up. Handed on when the same dictation moves to another attempt (a
@@ -2044,7 +2071,7 @@ object DictateController {
         if (!next.file.exists() || next.file.length() == 0L) return
         // Transcribed only when nothing else has started meanwhile, so it is written right after its first part.
         if (firstSucceeded && (transcribeJob == null || transcribeJob === owner)) {
-            transcribe(context, next.file, next.seconds, forceLocal = next.forceLocal)
+            transcribe(context, next.file, next.seconds, forceLocal = next.forceLocal, carriedField = next.field)
         } else {
             parkSecondPart(context, next, recordFailed)
         }
@@ -2253,11 +2280,7 @@ object DictateController {
         livePromptArmed = false
         // The keyboard field this dictation is for (audit A3-04): its text is written there or nowhere, even
         // if the transcription ends after the user has moved on. The other targets check their own writes.
-        val dictatedField = when {
-            carriedField != null -> carriedField.key
-            outputTarget == OutputTarget.IME -> runCatching { sink(appContext).fieldKey() }.getOrNull()
-            else -> null
-        }
+        val dictatedField = if (carriedField != null) carriedField.key else currentDictatedField(appContext)
         val unwinding = unwindingTranscribeJob
         unwindingTranscribeJob = null
         val coroutineScheduledNanos = SystemClock.elapsedRealtimeNanos()
@@ -4649,13 +4672,19 @@ object DictateController {
         val orphans = RecordingFiles.collectOrphans(RecordingFiles.liveDir(appContext.noBackupFilesDir))
         if (orphans.isEmpty()) return null
         val dest = interruptedAudioFile(appContext)
-        var held = prefs.dictate.interruptedAudioPending.get() && dest.exists() && dest.length() > 0L
-        var seconds = if (held) prefs.dictate.interruptedAudioSeconds.get().coerceAtLeast(0L) else 0L
-        var adopted = false
+        // The slot's own file is the truth, not its persisted marker (review of A3-02): "Continue recording"
+        // clears the marker while its first part is still in the slot as the carry-over, and a stash, a
+        // parked second part or an offer set aside writes the marker only in the background. A slot file
+        // with audio in it is a recording, and an orphan is added onto its end; it is never deleted here.
+        val heldSeconds = RecordingFiles.heldSlotSeconds(dest)
+        var held = heldSeconds != null
+        var seconds = heldSeconds ?: 0L
+        val taken = ArrayList<RecordingFiles.Orphan>(orphans.size)
         for (orphan in orphans) {
-            val taken = if (held) {
+            val ok = if (held) {
                 AudioConcat.appendInPlace(dest, orphan.file)
             } else {
+                // Nothing with audio in the slot ([RecordingFiles.heldSlotSeconds]): at most an empty file.
                 runCatching {
                     dest.parentFile?.mkdirs()
                     dest.delete()
@@ -4665,14 +4694,13 @@ object DictateController {
                 }.isSuccess && dest.exists() && dest.length() > 0L
             }
             // Not taken (storage full, most likely): left where it is, still marked, for a later process.
-            if (!taken) continue
-            RecordingFiles.release(orphan)
+            if (!ok) continue
+            taken.add(orphan)
             Log.i(LATENCY_LOG_TAG, "phase=orphanRecovered seconds=${orphan.seconds}")
             seconds += orphan.seconds
             held = true
-            adopted = true
         }
-        if (!adopted) return null
+        if (taken.isEmpty()) return null
         interruptedWaiting = dest
         val keptSeconds = seconds
         // Live only if every part was (see [stashRecording]), and an orphan's mode is not known.
@@ -4681,6 +4709,9 @@ object DictateController {
             prefs.dictate.interruptedAudioSeconds.set(keptSeconds)
             prefs.dictate.interruptedAudioLive.set(keptLive)
             prefs.dictate.interruptedAudioPending.set(true)
+            // Only now, with the slot's marker persisted, are the orphans let go: a process that dies before
+            // this finds them again (a copy added twice at worst, never a recording lost).
+            taken.forEach { RecordingFiles.release(it) }
         }
         return AdoptedSlot(keptSeconds, keptLive)
     }
@@ -6096,6 +6127,13 @@ object DictateController {
 
     /** The keyboard field a dictation is for ([DictationField.key], null: none known), handed on as is. */
     private class DictatedField(val key: String?)
+
+    /**
+     * The keyboard field a dictation starting now is for (A3-04): the keyboard's field, or null for the other
+     * targets, which check their own writes.
+     */
+    private fun currentDictatedField(appContext: Context): String? =
+        if (outputTarget == OutputTarget.IME) runCatching { sink(appContext).fieldKey() }.getOrNull() else null
 
     /** Tells "the early decoder had no answer" apart from "the wait for it timed out". */
     private class EarlyAnswer(val result: LocalEarlyDecoder.Result?)

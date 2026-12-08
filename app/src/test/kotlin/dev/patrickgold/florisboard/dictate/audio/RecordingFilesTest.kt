@@ -223,10 +223,57 @@ class RecordingFilesTest {
         assertTrue(RecordingFiles.collectOrphans(dir).isEmpty())
         assertContentEquals(before, live.readBytes())
         assertTrue(RecordingFiles.recoverableMarker(live).exists())
-        // A swept folder keeps it too, and a dead process's marked recording, however old.
+        // A swept folder keeps it too, and a dead process's marked recording, however old: both are long
+        // past the sweep's age here, so only their markers keep them. An unmarked one that old goes.
+        live.setLastModified(1_000L)
         val old = orphan(orphanName(5), bytes = 32_000, lastModified = 1_000L)
-        RecordingFiles.sweep(dir, nowMillis = 10L * RecordingFiles.STALE_AFTER_MS)
+        val unmarked = orphan(orphanName(9), bytes = 32_000, recoverable = false, lastModified = 1_000L)
+        val now = 10L * RecordingFiles.STALE_AFTER_MS
+        assertTrue(now - live.lastModified() >= RecordingFiles.STALE_AFTER_MS)
+        assertEquals(1, RecordingFiles.sweep(dir, nowMillis = now))
+        assertTrue(live.exists())
         assertTrue(old.exists())
+        assertFalse(unmarked.exists())
+    }
+
+    // --- Review of A3-02: unmarked leftovers go at every start; the slot's file is the truth -------------
+
+    @Test
+    fun theStartupSweepDeletesUnmarkedLeftoversOnly() {
+        val sensitive = orphan(orphanName(10), bytes = 4 * 32_000, recoverable = false)
+        val segment = File(dir, "dictate_seg_88.wav").apply { writeBytes(ByteArray(100)) }
+        val marked = orphan(orphanName(11), bytes = 4 * 32_000)
+        // Being made in this process, and not marked yet: never touched.
+        val live = RecordingFiles.next(dir).apply { writeBytes(ByteArray(AudioWav.HEADER_SIZE + 64)) }
+
+        assertEquals(2, RecordingFiles.deleteUnmarked(dir))
+
+        assertFalse(sensitive.exists())
+        assertFalse(segment.exists())
+        assertTrue(marked.exists())
+        assertTrue(RecordingFiles.recoverableMarker(marked).exists())
+        assertTrue(live.exists())
+        // What is left is still offered.
+        assertEquals(listOf(marked.absolutePath), RecordingFiles.collectOrphans(dir).map { it.file.absolutePath })
+        assertEquals(0, RecordingFiles.deleteUnmarked(File(dir, "absent")))
+    }
+
+    @Test
+    fun aSlotFileWithAudioIsHeldWhateverTheMarkerSays() {
+        val slot = File(dir, "dictate_interrupted.wav")
+        // No file, an empty one, or a header alone: nothing held, the slot may be written over.
+        assertEquals(null, RecordingFiles.heldSlotSeconds(slot))
+        slot.writeBytes(ByteArray(0))
+        assertEquals(null, RecordingFiles.heldSlotSeconds(slot))
+        slot.writeBytes(AudioWav.header(16_000, 1, 16, 0))
+        assertEquals(null, RecordingFiles.heldSlotSeconds(slot))
+        // A continuation's first part (its marker already cleared) is held, with its length from the file.
+        slot.writeBytes(AudioWav.header(16_000, 1, 16, 3L * 32_000) + ByteArray(3 * 32_000))
+        assertEquals(3L, RecordingFiles.heldSlotSeconds(slot))
+        // Under a second of audio is still a recording.
+        slot.writeBytes(AudioWav.header(16_000, 1, 16, 2) + ByteArray(2))
+        assertEquals(0L, RecordingFiles.heldSlotSeconds(slot))
+        assertEquals(null, RecordingFiles.heldSlotSeconds(dir))
     }
 
     @Test

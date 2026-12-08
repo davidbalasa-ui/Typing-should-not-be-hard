@@ -22,6 +22,7 @@ class DictationFieldTest {
 
     private val textType = 0x00000001
     private val messageType = textType or 0x00000040
+    private val numberType = 0x00000002
 
     private val chat = DictationField.key("com.chat", 7, "compose", messageType)
 
@@ -43,11 +44,22 @@ class DictationFieldTest {
         assertFalse(DictationField.mayWrite(chat, DictationField.key("com.browser", 7, "compose", messageType)))
         assertFalse(DictationField.mayWrite(chat, DictationField.key("com.chat", 8, "compose", messageType)))
         assertFalse(DictationField.mayWrite(chat, DictationField.key("com.chat", 7, "search", messageType)))
-        assertFalse(DictationField.mayWrite(chat, DictationField.key("com.chat", 7, "compose", textType)))
+        assertFalse(DictationField.mayWrite(chat, DictationField.key("com.chat", 7, "compose", numberType)))
         // The keyboard's own translate bar opened over the same app field is not that field.
         val translate = DictationField.key("com.chat", 7, "compose", messageType, internalField = "TRANSLATE")
         assertNotEquals(chat, translate)
         assertFalse(DictationField.mayWrite(chat, translate))
+    }
+
+    @Test
+    fun aVariationOrFlagChangeOnTheSameFieldIsStillThatField() {
+        // A "show password" toggle: text password (0x81) becomes visible password (0x91), same class.
+        val hidden = DictationField.key("com.bank", 3, "pin", textType or 0x00000080)
+        val shown = DictationField.key("com.bank", 3, "pin", textType or 0x00000090)
+        assertTrue(DictationField.mayWrite(hidden, shown))
+        // An app adding a flag (multi-line, no suggestions) to the same field.
+        assertTrue(DictationField.mayWrite(chat, DictationField.key("com.chat", 7, "compose", textType)))
+        assertTrue(DictationField.mayWrite(chat, DictationField.key("com.chat", 7, "compose", messageType or 0x00080000)))
     }
 
     @Test

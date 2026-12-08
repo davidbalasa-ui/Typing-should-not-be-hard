@@ -162,6 +162,7 @@ class RecordingController(private val context: Context) {
         capturedSamples = 0
         peak = 0
         paused = false
+        recoverableWithdrawn = false
         recording = true
         activeSource = audioSource
         this.bufferSize = bufferSize
@@ -502,10 +503,24 @@ class RecordingController(private val context: Context) {
      * when not recording.
      */
     fun markRecoverable() {
-        if (!recording) return
+        if (!recording || recoverableWithdrawn) return
         val file = outputFile ?: return
         runCatching { RecordingFiles.recoverableMarker(file).createNewFile() }
     }
+
+    /**
+     * Takes [markRecoverable] back for the rest of this recording: the keyboard moved on to a password or
+     * incognito field while it ran (#383), so a process dying from here on leaves it to be deleted, not
+     * offered. A later [markRecoverable] for the same recording does nothing. No-op when not recording.
+     */
+    fun withdrawRecoverable() {
+        if (!recording) return
+        recoverableWithdrawn = true
+        outputFile?.let { forgetRecoverable(it) }
+    }
+
+    /** Set by [withdrawRecoverable] until the next [start]. */
+    @Volatile private var recoverableWithdrawn = false
 
     /** Removes [file]'s "may be recovered" marker: the recording is no longer one a dead process left. */
     private fun forgetRecoverable(file: File) {

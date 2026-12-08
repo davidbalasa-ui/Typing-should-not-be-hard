@@ -137,12 +137,16 @@ class ImeDictationSink(context: Context) : DictationSink {
     }
 
     override fun fieldKey(): String? {
-        val info = editorInstance.activeInfo
+        // The field the keyboard service is bound to, not the editor instance's active info: that one is
+        // reset whenever the keyboard window is merely hidden (a back gesture while "Transcribing…"), with
+        // the field still focused and its connection still good, and a dictation must not count that as
+        // leaving the field. Only no connection, or a different field, does.
+        val info = dev.patrickgold.florisboard.FlorisImeService.boundEditorInfo()
         return DictationField.key(
-            packageName = info.packageName,
-            fieldId = info.base.fieldId,
-            fieldName = info.base.fieldName,
-            inputType = info.base.inputType,
+            packageName = info?.packageName,
+            fieldId = info?.fieldId ?: 0,
+            fieldName = info?.fieldName,
+            inputType = info?.inputType ?: 0,
             internalField = field()?.name,
         )
     }
