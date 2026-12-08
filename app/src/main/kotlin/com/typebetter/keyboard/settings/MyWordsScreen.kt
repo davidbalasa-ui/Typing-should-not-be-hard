@@ -140,8 +140,15 @@ fun MyWordsScreen() = FlorisScreen {
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val ok = withContext(Dispatchers.IO) { PersonalWords.exportTo(context, uri) }
-            context.showLongToast(if (ok) R.string.typebetter__export_done else R.string.typebetter__export_failed)
+            val result = withContext(Dispatchers.IO) { PersonalWords.exportToFile(context, uri) }
+            context.showLongToast(
+                when (result) {
+                    PersonalWords.ExportResult.DONE -> R.string.typebetter__export_done
+                    // The file is there, with the corrections; the user is told My words are not in it.
+                    PersonalWords.ExportResult.DONE_WITHOUT_WORDS -> R.string.typebetter__export_done_without_words
+                    PersonalWords.ExportResult.FAILED -> R.string.typebetter__export_failed
+                },
+            )
         }
     }
     val importLauncher = rememberLauncherForActivityResult(

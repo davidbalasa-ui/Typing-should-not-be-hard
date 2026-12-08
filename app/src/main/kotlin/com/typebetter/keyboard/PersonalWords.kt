@@ -776,18 +776,55 @@ object PersonalWords {
     data class ImportSummary(val words: Int, val fixes: Int, val blocks: Int, val wordsNotAdded: Int = 0, val spots: Int = 0)
 
     /** Everything, in the export format: what Export writes and the app's own Backup includes. */
-    fun exportText(): String =
-        PersonalCodec.encodeBackup(PersonalBackup.of(_rules.value, myWords(), System.currentTimeMillis()))
+    fun exportText(): String = export().text
 
-    fun exportTo(context: Context, uri: Uri): Boolean = runCatching {
-        val text = exportText()
+    /**
+     * An export, and whether My words are really in it. [wordsRead] is false when the personal dictionary
+     * could not be read (switched off, not loaded yet, failing): [text] then holds the words of the last
+     * successful read or of the newest weekly copy, which may be none at all. A list that was read and is
+     * honestly empty has [wordsRead] true.
+     */
+    data class Export(val text: String, val wordsRead: Boolean, val words: Int)
+
+    /** [exportText] with the words' state, so the caller can say when My words could not be included. */
+    fun export(): Export {
+        val read = myWordsOrNull()
+        val words = read ?: exportFallbackWords()
+        val text = PersonalCodec.encodeBackup(PersonalBackup.of(_rules.value, words, System.currentTimeMillis()))
+        return Export(text, wordsRead = read != null, words = words.size)
+    }
+
+    /** With My words unreadable: the last list read, else what the newest weekly copy holds, else nothing. */
+    private fun exportFallbackWords(): List<String> {
+        cachedWords.takeIf { it.isNotEmpty() }?.let { return it }
+        val context = appContext ?: return emptyList()
+        return runCatching { weeklyFiles(context).firstNotNullOfOrNull { lastSavedWords(it) } }.getOrNull().orEmpty()
+    }
+
+    /** How an export to a file went. */
+    enum class ExportResult {
+        /** Written, My words included (or honestly empty). */
+        DONE,
+
+        /** Written, but My words could not be read and none could be put in: the file holds the other lists only. */
+        DONE_WITHOUT_WORDS,
+
+        /** Nothing usable was written. */
+        FAILED,
+    }
+
+    fun exportTo(context: Context, uri: Uri): Boolean = exportToFile(context, uri) != ExportResult.FAILED
+
+    /** Writes the export to [uri] and says whether My words made it in ([ExportResult]). */
+    fun exportToFile(context: Context, uri: Uri): ExportResult = runCatching {
+        val made = export()
         context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-            out.write(text.toByteArray(Charsets.UTF_8))
+            out.write(made.text.toByteArray(Charsets.UTF_8))
         } ?: error("no output stream")
-        true
+        if (made.wordsRead || made.words > 0) ExportResult.DONE else ExportResult.DONE_WITHOUT_WORDS
     }.getOrElse {
         flogError { "TypeBetter: export failed: $it" }
-        false
+        ExportResult.FAILED
     }
 
     /**

@@ -313,17 +313,25 @@ fun BackupScreen() = FlorisScreen {
             // the ones the keyboard learned. Kept as separate files rather than merged, because a restore
             // has to be able to tell them apart — a hand-added word is not up for pruning.
             val dm = DictionaryManager.default().also { it.loadUserDictionariesIfNecessary() }
-            val personal = runCatching { dm.florisUserDictionaryDao()?.queryAll() }.getOrNull().orEmpty()
+            // Null: the personal dictionary is switched off or could not be read. That is not "no words", and
+            // writing it down as an empty list made an Erase restore of this archive delete every word.
+            val personal = runCatching { dm.florisUserDictionaryDao()?.queryAll() }.getOrNull()
             val learned = runCatching { LearnedWordsStore.exportWords(context) }.getOrDefault(emptyList())
             val pairs = runCatching { LearnedWordsStore.exportBigrams(context) }.getOrDefault(emptyList())
             workspace.inputDir.subDir(Backup.DICTIONARY_DIR).let { dir ->
                 dir.mkdirs()
-                dir.subFile(Backup.PERSONAL_DICTIONARY_JSON_NAME).writeJson(personal)
+                // Left out when unreadable: a restore skips a part that is not in the archive and keeps the
+                // words the phone has.
+                personal?.let { dir.subFile(Backup.PERSONAL_DICTIONARY_JSON_NAME).writeJson(it) }
                 dir.subFile(Backup.LEARNED_WORDS_JSON_NAME).writeJson(learned)
                 dir.subFile(Backup.LEARNED_BIGRAMS_JSON_NAME).writeJson(pairs)
-                // TypeBetter: My fixes and Never change ride with the personal dictionary.
-                runCatching { dir.subFile(Backup.TYPEBETTER_JSON_NAME).writeText(com.typebetter.keyboard.PersonalWords.exportText()) }
+                // TypeBetter: My fixes and Never change ride with the personal dictionary. With the dictionary
+                // unreadable this file still carries the words last read (or the newest weekly copy's). A
+                // failure to write it fails the backup instead of leaving the lists out without a word.
+                dir.subFile(Backup.TYPEBETTER_JSON_NAME).writeText(com.typebetter.keyboard.PersonalWords.exportText())
             }
+            // Said, not silent: the archive is still made (settings, corrections, learned words).
+            if (personal == null) context.showLongToast(R.string.typebetter__backup_words_left_out)
         }
         val workspaceFilesDir = workspace.inputDir.subDir("files")
         if (backupFilesSelector.imeKeyboard) {
