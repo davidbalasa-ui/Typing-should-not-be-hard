@@ -1441,8 +1441,16 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
      * keystroke arriving meanwhile simply waits for that one table, as it would have built it. Called from
      * [preload], which runs off the main thread and no longer under the provider lookup lock (A8-04). Each
      * step on its own: one that fails is left for the keystroke to build, as before.
+     *
+     * Only for the language the keyboard is on, and only when it will suggest or correct (A8-05 review):
+     * [preload] also runs for the spell checker's language and for every language passed while cycling the
+     * globe key (preloads queue, so by the time one gets here the keyboard has usually moved on), and warming
+     * those would spend seconds and megabytes on tables no keystroke asks for. They are built on first use,
+     * as before.
      */
     private suspend fun warmIndexes(subtype: Subtype) {
+        if (!prefs.suggestion.enabled.get() && !prefs.suggestion.autoCorrect.get()) return
+        if (runCatching { subtypeManager.activeSubtype }.getOrNull() != subtype) return
         suspend fun step(what: String, build: suspend () -> Unit) {
             try {
                 build()
