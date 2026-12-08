@@ -104,7 +104,6 @@ object SettingsSearchIndex {
             keywordsRes = R.string.settings__search__keywords__clear_cache),
         SettingsSearchEntry(R.string.dictate__request_timeout_title, R.string.dictate__providers_title, Routes.Settings.DictateProviders, parentRes = R.string.dictate__title, anchor = "dictate__request_timeout_title",
             keywordsRes = R.string.settings__search__keywords__request_timeout),
-        SettingsSearchEntry(R.string.devtools__title, R.string.settings__other__title, Routes.Settings.Other, anchor = "devtools__title"),
         SettingsSearchEntry(R.string.backup_and_restore__title, R.string.settings__other__title, Routes.Settings.Other),
         SettingsSearchEntry(R.string.backup_and_restore__back_up__title, R.string.settings__other__title, Routes.Settings.Other, anchor = "backup_and_restore__back_up__title"),
         SettingsSearchEntry(R.string.backup_and_restore__restore__title, R.string.settings__other__title, Routes.Settings.Other, anchor = "backup_and_restore__restore__title"),
@@ -349,7 +348,6 @@ object SettingsSearchIndex {
         SettingsSearchEntry(R.string.prefs__media__gif_content_filter, R.string.settings__media__title, Routes.Settings.Media, anchor = "prefs__media__gif_content_filter"),
         SettingsSearchEntry(R.string.prefs__media__sticker_folder__title, R.string.settings__media__title, Routes.Settings.Media, anchor = "prefs__media__sticker_folder__title"),
         SettingsSearchEntry(R.string.prefs__media__sticker_add, R.string.settings__media__title, Routes.Settings.Media, anchor = "prefs__media__sticker_add"),
-        SettingsSearchEntry(R.string.prefs__media__sticker_import_source, R.string.settings__media__title, Routes.Settings.Media, anchor = "prefs__media__sticker_import_source"),
         SettingsSearchEntry(R.string.prefs__media__sticker_packs, R.string.settings__media__title, Routes.Settings.Media, anchor = "prefs__media__sticker_packs"),
         SettingsSearchEntry(R.string.prefs__media__sticker_rescan, R.string.settings__media__title, Routes.Settings.Media, anchor = "prefs__media__sticker_rescan"),
         SettingsSearchEntry(R.string.prefs__media__sticker_thumbnail_size, R.string.settings__media__title, Routes.Settings.Media, anchor = "prefs__media__sticker_thumbnail_size"),
@@ -390,8 +388,6 @@ object SettingsSearchIndex {
         SettingsSearchEntry(R.string.pref__correction__double_space_period__label, R.string.settings__typing__title, Routes.Settings.Typing, anchor = "pref__correction__double_space_period__label"),
         SettingsSearchEntry(R.string.pref__spelling__title, R.string.settings__typing__title, Routes.Settings.Typing),
         SettingsSearchEntry(R.string.pref__spelling__language_mode__label, R.string.settings__typing__title, Routes.Settings.Typing, anchor = "pref__spelling__language_mode__label"),
-        SettingsSearchEntry(R.string.pref__spelling__use_contacts__label, R.string.settings__typing__title, Routes.Settings.Typing, anchor = "pref__spelling__use_contacts__label"),
-        SettingsSearchEntry(R.string.pref__spelling__use_udm_entries__label, R.string.settings__typing__title, Routes.Settings.Typing, anchor = "pref__spelling__use_udm_entries__label"),
         SettingsSearchEntry(R.string.settings__dictionary__title, R.string.settings__typing__title, Routes.Settings.Typing, anchor = "settings__dictionary__title"),
         // Hand-added: Keys & buttons is a TypeBetter screen the generator does not know, and its rows are
         // a drawn keyboard, not jetpref rows. The keywords carry the names people use for these parts.
