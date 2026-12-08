@@ -10,7 +10,13 @@
 
 package dev.patrickgold.florisboard.dictate.provider
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -26,14 +32,28 @@ class DownloadJobSlotsTest {
     @Test
     fun aCancelledJobStaysRegisteredUntilItHasEnded() {
         val slots = DownloadJobSlots()
-        val old = Job()
-        slots.claim("model", old)
-        assertTrue(slots.isRunning("model"))
+        // A download stuck in a blocking read: cancelling it does not end it, only the read returning does.
+        val started = CountDownLatch(1)
+        val readReturns = CountDownLatch(1)
+        val scope = CoroutineScope(Dispatchers.Default)
+        val old = scope.launch {
+            started.countDown()
+            readReturns.await()
+        }
+        try {
+            assertTrue(started.await(10, TimeUnit.SECONDS))
+            slots.claim("model", old)
+            assertTrue(slots.isRunning("model"))
 
-        old.cancel() // cancelled, but not completed: a plain Job only completes when told to
-        assertFalse(slots.isRunning("model"), "a cancelled download must not block a restart")
-        assertSame(old, slots.unfinished("model"), "the restart has to be able to wait for it")
-        assertTrue(slots.owns("model", old))
+            old.cancel()
+            assertFalse(slots.isRunning("model"), "a cancelled download must not block a restart")
+            assertSame(old, slots.unfinished("model"), "the restart has to be able to wait for it")
+            assertTrue(slots.owns("model", old))
+        } finally {
+            readReturns.countDown()
+        }
+        runBlocking { old.join() }
+        assertNull(slots.unfinished("model"))
     }
 
     @Test
