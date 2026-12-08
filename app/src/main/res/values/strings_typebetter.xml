@@ -74,6 +74,12 @@
     <string name="typebetter__weekly_hint">A copy of all three lists is kept every week (the last 8), updated whenever they change. Restoring adds back what is missing and removes nothing.</string>
     <string name="typebetter__weekly_none">No weekly copy yet. The first is made once you have words or fixes.</string>
     <string name="typebetter__weekly_item">Week of {date}</string>
+    <string name="typebetter__recovered_card">Your corrections could not be read, so they were brought back from the weekly copy of {date}. Tap for details.</string>
+    <string name="typebetter__recovered_empty_card">Your corrections could not be read and no weekly copy could be used, so the lists started empty. Tap for details.</string>
+    <string name="typebetter__recovered_title">Your lists were brought back</string>
+    <string name="typebetter__recovered_message">The file holding My corrections, Never change and the spots left as typed was damaged, and so was its spare copy. TypeBetter put back the weekly copy of {date}: changes made after that day are missing. My words were not affected. The damaged files are kept on the phone.</string>
+    <string name="typebetter__recovered_empty_message">The file holding My corrections, Never change and the spots left as typed was damaged, and so was its spare copy, and no weekly copy could be read. Those lists start empty; My words were not affected. The damaged files are kept on the phone. If you have a backup file, restore it from My words, Restore from a file.</string>
+    <string name="typebetter__recovered_open">Open My words</string>
     <string name="typebetter__export">Back up to a file</string>
     <string name="typebetter__import">Restore from a file</string>
     <string name="typebetter__export_done">Saved</string>

@@ -11,6 +11,7 @@ import com.typebetter.personal.NeverChange
 import com.typebetter.personal.PersonalBackup
 import com.typebetter.personal.PersonalCodec
 import com.typebetter.personal.PersonalImport
+import com.typebetter.personal.PersonalRestore
 import com.typebetter.personal.PersonalRules
 import com.typebetter.personal.PromptVocabulary
 import com.typebetter.personal.Source
@@ -63,6 +64,7 @@ object PersonalWords {
     private const val WEEKLY_PREFIX = "typebetter-week-"
     private const val UNREADABLE = ".unreadable-"
     private const val UNREADABLE_KEPT = 3
+    private const val RECOVERY_NOTICE_FILE = "typebetter-recovered-from-copy.txt"
     private const val MAX_WORD_LENGTH = 48
 
     /** Far larger than any real backup (a few hundred kilobytes for thousands of entries). */
@@ -172,8 +174,10 @@ object PersonalWords {
         val file = File(dir(context), RULES_FILE)
         val backup = File(dir(context), "$RULES_FILE.bak")
         var unsafe = false
+        var damaged = false
         for (candidate in listOf(file, backup)) {
             if (!candidate.exists()) continue
+            damaged = true
             val text = runCatching { candidate.readText() }.getOrNull()
             text?.let { PersonalCodec.decodeRules(it) }?.let { return it }
             // Kept aside rather than overwritten, so a bad read never costs the saved lists.
@@ -187,7 +191,51 @@ object PersonalWords {
         }
         saveBlocked = unsafe
         pruneUnreadableCopies(context)
+        _recoveryNotice.value = readRecoveryNotice(context)
+        // Both copies were there and neither reads (the damaged ones are kept aside above): the newest weekly
+        // copy that reads takes their place, instead of starting from empty lists and the starter pack coming
+        // back over every starter fix the user had deleted. Said once on the settings home ([recoveryNotice]).
+        if (damaged) {
+            val copy = runCatching {
+                weeklyFiles(context).firstNotNullOfOrNull { f ->
+                    runCatching { PersonalCodec.decodeBackup(f.readText()) }.getOrNull()?.let { f to it }
+                }
+            }.getOrNull()
+            // Storage that could not even be read may recover by the next start: nothing is said then.
+            if (!unsafe) noteRecovery(context, copy?.first?.lastModified() ?: 0L)
+            if (copy != null) {
+                flogError { "TypeBetter: both rules files unreadable, restored from ${copy.first.name}" }
+                return PersonalRestore.rulesFrom(copy.second)
+            }
+        }
         return PersonalRules()
+    }
+
+    /**
+     * Set when the saved lists could not be read at start: the time of the weekly copy they were brought back
+     * from, or 0 when there was none that read (the lists started empty). Null when there is nothing to say.
+     * Kept in a small file until the user has seen it ([dismissRecoveryNotice]), so it is not missed when the
+     * settings are not opened in this run.
+     */
+    private val _recoveryNotice = MutableStateFlow<Long?>(null)
+    val recoveryNotice: StateFlow<Long?> = _recoveryNotice.asStateFlow()
+
+    // Outside the folder Android's backup takes, so a phone restored from that backup does not say it.
+    private fun noticeFile(context: Context) = File(context.noBackupFilesDir, RECOVERY_NOTICE_FILE)
+
+    private fun readRecoveryNotice(context: Context): Long? =
+        runCatching { noticeFile(context).takeIf { it.exists() }?.readText()?.trim()?.toLongOrNull() }.getOrNull()
+
+    private fun noteRecovery(context: Context, copySavedAt: Long) {
+        _recoveryNotice.value = copySavedAt
+        runCatching { noticeFile(context).writeText(copySavedAt.toString()) }
+    }
+
+    /** The user has read the notice ([recoveryNotice]); it is not shown again. */
+    fun dismissRecoveryNotice() {
+        _recoveryNotice.value = null
+        val context = appContext ?: return
+        scope.launch { runCatching { noticeFile(context).delete() } }
     }
 
     /** Keeps only the newest few damaged copies, so repeated failures cannot fill the storage. */
