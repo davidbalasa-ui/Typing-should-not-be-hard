@@ -798,6 +798,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val got = editorInstance.textBeforeCursorFromEditor(undone.tail.length) ?: return
         if (got != undone.tail) return
         PersonalWords.onUndoKept(undone.typed, undone.corrected, undone.wordBefore)
+<<<<<<< HEAD
         // A word no dictionary knows, taken back and kept, is the user's word from now on: with the two
         // sightings the undo itself counted, this one promotes it (WordLearningGate.KEPT_UNDO_WEIGHT). A word
         // the dictionary knows is not counted there at all.
@@ -808,6 +809,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             weight = WordLearningGate.KEPT_UNDO_WEIGHT,
             trustedByUser = true,
         )
+=======
+>>>>>>> origin/main
     }
 
     private fun chipFor(correction: AutoCorrection): StripOffer.Undo? {
