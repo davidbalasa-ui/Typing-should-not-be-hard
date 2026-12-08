@@ -353,6 +353,24 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             else -> null
         }
 
+        /**
+         * [dictWord] (a correction or completion, in the dictionary's spelling) written in the case [typed]
+         * was typed in.
+         *
+         * A word typed in capitals stays in capitals: with Caps Lock on, `RAED` used to come back as `Read`
+         * and `DONT` as `Don't`, in the middle of `PLEASE READ THIS`. Two letters at least, all of them
+         * capitals; one capital letter is how every sentence starts and says nothing about the rest.
+         * Otherwise a capital first letter is carried over, and a spelling the dictionary itself capitalises
+         * is never lowered.
+         */
+        internal fun casedLike(typed: CharSequence, dictWord: String): String = when {
+            typed.count { it.isLetter() } >= 2 && typed.none { it.isLetter() && !it.isUpperCase() } ->
+                dictWord.uppercase()
+            typed.firstOrNull()?.isUpperCase() == true && dictWord.firstOrNull()?.isLowerCase() == true ->
+                dictWord.replaceFirstChar { it.uppercaseChar() }
+            else -> dictWord
+        }
+
         /** What may follow `i'` for the word to be the pronoun: I'm, I'll, I've, I'd. */
         private val PRONOUN_I_CONTRACTION_ENDINGS = setOf("m", "ll", "ve", "d")
 
@@ -1598,12 +1616,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         if (word.isEmpty()) return nextWordPredictions(subtype, content, maxCandidateCount)
 
         val wantCapitalized = word.first().isUpperCase()
-        fun cased(dictWord: String): String =
-            if (wantCapitalized && dictWord.firstOrNull()?.isLowerCase() == true) {
-                dictWord.replaceFirstChar { it.uppercaseChar() }
-            } else {
-                dictWord
-            }
+        fun cased(dictWord: String): String = casedLike(word, dictWord)
 
         // Dedup by lowercase key, preserving order: German umlaut/ß restoration first (so it leads the
         // strip), then the user's personal dictionary, then the main dictionary ranked by frequency.
@@ -1847,7 +1860,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             forms.forEach { (key, entry) ->
                 val (freq, canonical) = entry
                 // English "I" contractions are stored lowercase in the dictionary; show them capitalised.
-                val display = if (canonical.startsWith("i'")) "I" + canonical.substring(1) else cased(canonical)
+                val display = cased(if (canonical.startsWith("i'")) "I" + canonical.substring(1) else canonical)
                 out.putIfAbsent(
                     display.lowercase(),
                     WordSuggestionCandidate(
@@ -2525,7 +2538,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                 )
                 if (reading != null) {
                     val canonical = index.canonical[reading.word] ?: reading.word
-                    val text = if (canonical.startsWith("i'")) "I" + canonical.substring(1) else cased(canonical)
+                    val text = cased(if (canonical.startsWith("i'")) "I" + canonical.substring(1) else canonical)
                     // A capitalised word nothing knows, mid-sentence, is most often a name: offered only.
                     // …and a word the keyboard has learned from the user is theirs, never swapped.
                     val eligible = reading.autoCommit && autoCorrectOn && !(wantCapitalized && prevWord != null) &&
