@@ -121,6 +121,9 @@ private const val TAIL_MATCH_LENGTH = 120
 /** How much text [KeyboardManager.lookBackAtWordBefore] reads: three words and their spaces, with room. */
 private const val LOOK_BACK_CHARS = 96
 
+/** How far back in a dictation (characters to its end) a fixed word may be and still get the ↶ chip. */
+private const val MAX_DICTATION_UNDO_TAIL = 400
+
 /**
  * Whether a keystroke belongs to an open in-keyboard search rather than to the app's text field.
  *
@@ -1559,6 +1562,11 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val front: String? = null,
         /** TypeBetter: [front] was the whole text in front of the correction (it stood at the start of the field). */
         val frontIsStart: Boolean = false,
+        /**
+         * TypeBetter: only the ↶ chip may take it back, not Backspace: a fix inside a dictation ([offerDictationUndo]),
+         * where the Backspace after it is meant for the end of the text, not for a word some way back.
+         */
+        val chipOnly: Boolean = false,
     )
 
     /**
@@ -1678,7 +1686,46 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
 
     private fun undoAutoCorrection(): Boolean {
         val correction = pendingAutoCorrection ?: return false
+        if (correction.chipOnly) {
+            // Backspace edits the text: the dictation's chip goes, and the key deletes as usual.
+            pendingAutoCorrection = null
+            PersonalWords.dropUndoChip()
+            return false
+        }
         return takeBackCorrection(correction, byChip = false)
+    }
+
+    /**
+     * TypeBetter (stage 2): a dictation just landed and a fix changed [heard] into [written] in it, [tail] being the
+     * text from that word to the end of the dictation, which the field must still end in. Shows the ↶ chip for it:
+     * a tap puts [heard] back (the rest of [tail] stays) and blocks the fix after [wordBefore], in dictation and
+     * typing alike. Too far back in a long dictation ([MAX_DICTATION_UNDO_TAIL]), or the field no longer ends in the
+     * dictation: no chip.
+     */
+    fun offerDictationUndo(tail: String, heard: String, written: String, wordBefore: String) {
+        if (tail.length > MAX_DICTATION_UNDO_TAIL || !tail.startsWith(written) || heard == written) return
+        if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return
+        if (editorInstance.activeContent.selection.isSelectionMode) return
+        val asked = tail.length + CONTEXT_PROOF + 1
+        val got = editorInstance.textBeforeCursorFromEditor(asked) ?: return
+        if (!got.endsWith(tail)) return
+        val front = got.dropLast(tail.length).takeLast(CONTEXT_PROOF)
+        pendingExpansion = null
+        pendingGlideWord = null
+        undoCursorAtKeep = null
+        usageTakenBackForFix = null
+        val correction = AutoCorrection(
+            inserted = tail,
+            replaced = heard + tail.substring(written.length),
+            typedWord = heard,
+            fixedWord = written,
+            wordBefore = wordBefore,
+            front = front,
+            frontIsStart = got.length < asked,
+            chipOnly = true,
+        )
+        pendingAutoCorrection = correction
+        showUndoChip(correction)
     }
 
     /**

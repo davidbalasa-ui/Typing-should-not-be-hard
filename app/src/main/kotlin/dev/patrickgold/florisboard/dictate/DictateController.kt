@@ -2763,13 +2763,18 @@ object DictateController {
         // Then My words where the model wrote a sound-alike ("Naya" for Niah): the on-device Whisper takes no
         // prompt, so this is the one way its transcript learns them. Off the main thread: the dictionary
         // lookups behind it may have to read the word list first.
+        // TypeBetter: what the fixes changed, for the ↶ chip after the dictation lands (empty: nothing changed).
+        var transcriptChanges: List<com.typebetter.personal.TranscriptChange> = emptyList()
         val outputText = if (isSensitiveDictationField(appContext)) {
             mapped
         } else {
             val dictationLanguage = prefs.dictate.activeInputLanguage.get()
             withContext(Dispatchers.Default) {
                 val frequencyOf = appContext.englishWordFrequency(dictationLanguage)
-                com.typebetter.keyboard.PersonalWords.fixTranscript(mapped, frequencyOf)
+                com.typebetter.keyboard.PersonalWords.fixTranscriptTracked(mapped, frequencyOf)
+            }.let { fixed ->
+                transcriptChanges = fixed.changes
+                fixed.text
             }.also {
                 // Only what the user said: a live prompt's answer or an AI rewording is not their wording.
                 if (isPureTranscript) appContext.noteDictatedWords(it, dictationLanguage)
@@ -2876,6 +2881,23 @@ object DictateController {
                 // everyone whose insert works; the always-copy setting (#214) stays what it is.
                 reportOverlayInsertFailure(appContext, committed, outputText)
                 return
+            }
+        }
+        // TypeBetter: the ↶ chip for the last word a fix changed, while the field still ends in this dictation as
+        // written. Not after auto-enter (the text has been sent or moved on), nor from the floating button, whose
+        // field the keyboard does not hold.
+        val lastChange = transcriptChanges.lastOrNull()
+        if (lastChange != null && outputTarget == OutputTarget.IME && inField.endsWith(outputText) &&
+            !prefs.dictate.autoEnter.get()
+        ) {
+            val at = inField.length - outputText.length + lastChange.start
+            runCatching {
+                appContext.keyboardManager().value.offerDictationUndo(
+                    tail = inField.substring(at),
+                    heard = lastChange.heard,
+                    written = lastChange.written,
+                    wordBefore = lastChange.wordBefore,
+                )
             }
         }
         // Re-insert safety net (issue #111) + lifetime stats (issue #142) + history log (issue #140).

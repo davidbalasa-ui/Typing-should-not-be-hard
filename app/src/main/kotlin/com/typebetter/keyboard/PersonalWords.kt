@@ -3,6 +3,8 @@ package com.typebetter.keyboard
 import android.content.Context
 import android.net.Uri
 import com.typebetter.personal.Fix
+import com.typebetter.personal.FixedTranscript
+import com.typebetter.personal.TranscriptChanges
 import com.typebetter.personal.HeardNameFixer
 import com.typebetter.personal.ManualFixes
 import com.typebetter.personal.NeverChange
@@ -507,17 +509,22 @@ object PersonalWords {
      * without one (no English keyboard, keyboard not up) it is left out, since it cannot tell a real word
      * from a misheard name.
      */
-    fun fixTranscript(text: String, frequencyOf: ((String) -> Int?)? = null): String {
+    fun fixTranscript(text: String, frequencyOf: ((String) -> Int?)? = null): String =
+        fixTranscriptTracked(text, frequencyOf).text
+
+    /** [fixTranscript], also saying which words were changed and where, for the ↶ chip after a dictation. */
+    fun fixTranscriptTracked(text: String, frequencyOf: ((String) -> Int?)? = null): FixedTranscript {
         val rules = _rules.value
         val fixer = cachedFixer?.takeIf { it.first === rules }?.second
             ?: TranscriptFixer(rules).also { cachedFixer = rules to it }
-        val fixed = runCatching { fixer.apply(text) }.getOrDefault(text)
+        val fixed = runCatching { fixer.applyTracked(text) }.getOrDefault(FixedTranscript(text))
         if (frequencyOf == null) return fixed
         return runCatching {
             val words = myWords()
             val names = cachedNameFixer?.takeIf { (r, w, _) -> r === rules && w === words }?.third
                 ?: HeardNameFixer(words, rules).also { cachedNameFixer = Triple(rules, words, it) }
-            names.apply(fixed, frequencyOf)
+            val named = names.applyTracked(fixed.text, frequencyOf)
+            FixedTranscript(named.text, TranscriptChanges.compose(fixed.changes, named.changes))
         }.getOrDefault(fixed)
     }
 

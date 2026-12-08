@@ -13,7 +13,7 @@ package com.typebetter.personal
  * capitalisation of what was heard, as [CaseStyle] describes. Text that was already replaced is not
  * matched again by a later fix.
  */
-class TranscriptFixer(rules: PersonalRules) {
+class TranscriptFixer(private val rules: PersonalRules) {
     private val fixes: List<Pair<Regex, Fix>> = rules.fixes
         .filter { it.mode == FixMode.AUTO && it.typed.isNotBlank() && it.meant.isNotBlank() }
         .sortedByDescending { keyOf(it.typed).length }
@@ -31,8 +31,14 @@ class TranscriptFixer(rules: PersonalRules) {
 
     val isEmpty: Boolean get() = fixes.isEmpty()
 
-    fun apply(input: String): String {
-        if (input.isEmpty() || fixes.isEmpty()) return input
+    fun apply(input: String): String = applyTracked(input).text
+
+    /**
+     * [apply], also saying which words changed ([TranscriptChange]), for the ↶ chip after a dictation. A fix taken
+     * back there after the same word in front ([PersonalRules.isBlockedAt]) is not made.
+     */
+    fun applyTracked(input: String): FixedTranscript {
+        if (input.isEmpty() || fixes.isEmpty()) return FixedTranscript(input)
         // The patterns are built from NFC keys, so the transcript is matched in NFC too.
         val text = java.text.Normalizer.normalize(input, java.text.Normalizer.Form.NFC)
         // Work on spans so a replaced word is never rewritten by a second rule.
@@ -44,18 +50,11 @@ class TranscriptFixer(rules: PersonalRules) {
                 if ((range.first..range.last).any { taken[it] }) continue
                 val replacement = CaseStyle.apply(match.value, fix.meant)
                 if (replacement == match.value) continue
+                if (rules.isBlockedAt(match.value, replacement, ContextBlocks.wordBefore(text.subSequence(0, range.first)))) continue
                 for (i in range) taken[i] = true
                 replacements += Triple(range.first, range.last + 1, replacement)
             }
         }
-        if (replacements.isEmpty()) return text
-        val out = StringBuilder(text.length)
-        var cursor = 0
-        for ((start, end, replacement) in replacements.sortedBy { it.first }) {
-            out.append(text, cursor, start).append(replacement)
-            cursor = end
-        }
-        out.append(text, cursor, text.length)
-        return out.toString()
+        return TranscriptChanges.replace(text, replacements) { at -> ContextBlocks.wordBefore(text.subSequence(0, at)) }
     }
 }
