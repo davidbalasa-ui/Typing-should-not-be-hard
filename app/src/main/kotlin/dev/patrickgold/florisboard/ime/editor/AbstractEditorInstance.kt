@@ -93,6 +93,8 @@ abstract class AbstractEditorInstance(context: Context) {
             _activeContentFlow.value = v
         }
     private val expectedContentQueue = ExpectedContentQueue()
+    /** Bumped by every [noteSilentReplaceBeforeCursor] that changes the cached content (main thread). */
+    private var silentReplaceGeneration = 0
     private val _lastCommitPosition = LastCommitPosition()
     val lastCommitPosition
         get() = LastCommitPosition(_lastCommitPosition)
@@ -199,6 +201,7 @@ abstract class AbstractEditorInstance(context: Context) {
         val textAfterSelection = ic.getTextAfterCursor(NumCharsAfterCursor, 0) ?: ""
         val selectedText = if (newSelection.isSelectionMode) ic.getSelectedText(0) ?: "" else ""
 
+        val generation = silentReplaceGeneration
         scope.launch {
             val content = generateContent(
                 editorInfo,
@@ -207,10 +210,15 @@ abstract class AbstractEditorInstance(context: Context) {
                 textAfterSelection,
                 selectedText,
             )
+            // The text above was read before a silent replace that ran while this block waited its turn, at
+            // the same cursor: it is the text before the replacement, and would put the old word back in the
+            // cache (and a composing region over the new one). The replace already left the cache right.
+            val readBeforeSilentReplace =
+                generation != silentReplaceGeneration && content.selection == activeContent.selection
             activeCursorCapsMode = content.cursorCapsMode()
-            activeContent = content
+            if (!readBeforeSilentReplace) activeContent = content
             keyboardManager.reevaluateInputShiftState()
-            if (content.composing != composing) {
+            if (!readBeforeSilentReplace && content.composing != composing) {
                 ic.setComposingRegion(content.composing)
             }
         }
@@ -471,6 +479,7 @@ abstract class AbstractEditorInstance(context: Context) {
             if (newContent.selection != content.selection) return@runBlocking
             expectedContentQueue.clear()
             activeContent = newContent.copy(localComposing = EditorRange.Unspecified)
+            silentReplaceGeneration++
         }
     }
 
