@@ -36,6 +36,7 @@ import dev.patrickgold.florisboard.ime.nlp.SuggestionCandidate
 import dev.patrickgold.florisboard.ime.nlp.SuggestionProvider
 import dev.patrickgold.florisboard.ime.nlp.WordOrigin
 import dev.patrickgold.florisboard.ime.nlp.WordSuggestionCandidate
+import dev.patrickgold.florisboard.lib.FlorisLocale
 import dev.patrickgold.florisboard.lib.devtools.flogDebug
 import dev.patrickgold.florisboard.lib.devtools.flogInfo
 import kotlinx.coroutines.CoroutineScope
@@ -340,12 +341,46 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
          * The language check is what makes the rule safe rather than merely useful. Polish writes `i`
          * for *and* and Italian uses it as a plural article; both are among the commonest words in
          * those languages, and both would be visibly wrecked by an unguarded rule.
+         *
+         * The pronoun's contractions belong to the same rule: `i'm`, `i'll`, `i've`, `i'd`, written with
+         * either apostrophe. The dictionary lists them in lower case, so a word typed with its apostrophe
+         * stayed lower case mid-sentence, and so did one a glide produced (it writes the dictionary's
+         * spelling). Both paths ask here.
          */
         internal fun standaloneCapitalizationIn(word: String, language: String): String? = when {
             !language.equals("en", ignoreCase = true) -> null
             word == "i" -> "I"
+            word.length > 2 && word[0] == 'i' && (word[1] == '\'' || word[1] == '\u2019') &&
+                word.substring(2) in PRONOUN_I_CONTRACTION_ENDINGS -> "I" + word.substring(1)
             else -> null
         }
+
+        /**
+         * [dictWord] (a correction or completion, in the dictionary's spelling) written in the case [typed]
+         * was typed in.
+         *
+         * A word typed in capitals stays in capitals: with Caps Lock on, `RAED` used to come back as `Read`
+         * and `DONT` as `Don't`, in the middle of `PLEASE READ THIS`. Two letters at least, all of them
+         * capitals; one capital letter is how every sentence starts and says nothing about the rest.
+         * Otherwise a capital first letter is carried over, and a spelling the dictionary itself capitalises
+         * is never lowered.
+         *
+         * Capitals follow [locale]'s rules: Turkish `i` is `İ`, so `GELN` comes back as `GELİN`, not `GELIN`.
+         */
+        internal fun casedLike(
+            typed: CharSequence,
+            dictWord: String,
+            locale: FlorisLocale = FlorisLocale.ROOT,
+        ): String = when {
+            typed.count { it.isLetter() } >= 2 && typed.none { it.isLetter() && !it.isUpperCase() } ->
+                dictWord.uppercase(locale.base)
+            typed.firstOrNull()?.isUpperCase() == true && dictWord.firstOrNull()?.isLowerCase() == true ->
+                dictWord.replaceFirstChar { it.uppercase(locale.base) }
+            else -> dictWord
+        }
+
+        /** What may follow `i'` for the word to be the pronoun: I'm, I'll, I've, I'd. */
+        private val PRONOUN_I_CONTRACTION_ENDINGS = setOf("m", "ll", "ve", "d")
 
         // Legacy ISO-639 codes that java.util.Locale still reports; map them to the modern code the
         // dictionary files use.
@@ -1589,12 +1624,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         if (word.isEmpty()) return nextWordPredictions(subtype, content, maxCandidateCount)
 
         val wantCapitalized = word.first().isUpperCase()
-        fun cased(dictWord: String): String =
-            if (wantCapitalized && dictWord.firstOrNull()?.isLowerCase() == true) {
-                dictWord.replaceFirstChar { it.uppercaseChar() }
-            } else {
-                dictWord
-            }
+        fun cased(dictWord: String): String = casedLike(word, dictWord, subtype.primaryLocale)
 
         // Dedup by lowercase key, preserving order: German umlaut/ß restoration first (so it leads the
         // strip), then the user's personal dictionary, then the main dictionary ranked by frequency.
@@ -1846,7 +1876,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             forms.forEach { (key, entry) ->
                 val (freq, canonical) = entry
                 // English "I" contractions are stored lowercase in the dictionary; show them capitalised.
-                val display = if (canonical.startsWith("i'")) "I" + canonical.substring(1) else cased(canonical)
+                val display = cased(if (canonical.startsWith("i'")) "I" + canonical.substring(1) else canonical)
                 out.putIfAbsent(
                     display.lowercase(),
                     WordSuggestionCandidate(
@@ -2545,7 +2575,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                 )
                 if (reading != null) {
                     val canonical = index.canonical[reading.word] ?: reading.word
-                    val text = if (canonical.startsWith("i'")) "I" + canonical.substring(1) else cased(canonical)
+                    val text = cased(if (canonical.startsWith("i'")) "I" + canonical.substring(1) else canonical)
                     // A capitalised word nothing knows, mid-sentence, is most often a name: offered only.
                     // …and a word the keyboard has learned from the user is theirs, never swapped.
                     val eligible = reading.autoCommit && autoCorrectOn && !(wantCapitalized && prevWord != null) &&

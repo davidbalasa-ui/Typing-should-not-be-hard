@@ -20,8 +20,10 @@ import android.content.Context
 import androidx.collection.LruCache
 import dev.patrickgold.florisboard.ime.core.Subtype
 import dev.patrickgold.florisboard.ime.text.keyboard.TextKey
+import dev.patrickgold.florisboard.lib.devtools.flogError
 import dev.patrickgold.florisboard.nlpManager
 import java.util.*
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.abs
@@ -179,8 +181,21 @@ class StatisticalGlideTypingClassifier internal constructor(
         // shape — both would keep handing out the vocabulary from before the user's edit.
         prunerCache.evictAll()
         lruSuggestionCache.evictAll()
+        val previousSubtype = wordDataSubtype
+        val previousWords = words
         wordDataSubtype = null
-        setWordData(subtype)
+        try {
+            setWordData(subtype)
+        } catch (e: Exception) {
+            // The vocabulary could not be read. Left as it was here, the word data would stay unset and
+            // [ready] false, and gliding would be dead until the layout is next set; the vocabulary from
+            // before the edit is better than none. The pruner field still holds the one built from it
+            // (it is only replaced once a new one has been built).
+            words = previousWords
+            wordDataSubtype = previousSubtype
+            if (e is CancellationException) throw e
+            flogError { "TypeBetter: glide vocabulary rebuild failed, kept the old one: ${e.stackTraceToString()}" }
+        }
     }
 
     /**

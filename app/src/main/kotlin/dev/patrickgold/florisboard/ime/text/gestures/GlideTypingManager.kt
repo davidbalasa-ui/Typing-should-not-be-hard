@@ -19,12 +19,14 @@ package dev.patrickgold.florisboard.ime.text.gestures
 import android.content.Context
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.ime.nlp.WordSuggestionCandidate
+import dev.patrickgold.florisboard.ime.nlp.backgroundFailureHandler
 import dev.patrickgold.florisboard.ime.text.keyboard.TextKey
 import dev.patrickgold.florisboard.keyboardManager
 import dev.patrickgold.florisboard.nlpManager
 import dev.patrickgold.florisboard.subtypeManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,7 +47,9 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
     private val nlpManager by context.nlpManager()
     private val subtypeManager by context.subtypeManager()
 
-    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val scope = CoroutineScope(
+        Dispatchers.Default + SupervisorJob() + backgroundFailureHandler("glide typing"),
+    )
     private var glideTypingClassifier = StatisticalGlideTypingClassifier(context)
     private var lastTime = System.currentTimeMillis()
 
@@ -117,25 +121,47 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
         }
 
         scope.launch(Dispatchers.Default) {
-            val suggestions = glideTypingClassifier.getSuggestions(MAX_SUGGESTION_COUNT, true)
+            var finished = false
+            try {
+                val suggestions = glideTypingClassifier.getSuggestions(MAX_SUGGESTION_COUNT, true)
 
-            withContext(Dispatchers.Main) {
-                val suggestionList = buildList {
-                    suggestions.subList(
-                        1.coerceAtMost(min(commit.compareTo(false), suggestions.size)),
-                        maxSuggestionsToShow.coerceAtMost(suggestions.size)
-                    ).map { keyboardManager.fixCase(it) }.forEach {
-                        add(WordSuggestionCandidate(it, confidence = 1.0))
+                withContext(Dispatchers.Main) {
+                    // Once for the whole strip: it reads the text before the cursor.
+                    val startsSentence = keyboardManager.glideStartsSentence()
+                    val suggestionList = buildList {
+                        suggestions.subList(
+                            1.coerceAtMost(min(commit.compareTo(false), suggestions.size)),
+                            maxSuggestionsToShow.coerceAtMost(suggestions.size)
+                        ).map { keyboardManager.glideCase(it, startsSentence) }.forEach {
+                            add(WordSuggestionCandidate(it, confidence = 1.0))
+                        }
+                    }
+
+                    // On completion, keep the alternatives in the suggestion strip: holdNext makes the
+                    // resetSuggestions that the commit below triggers a no-op, so they aren't wiped (issue #127).
+                    // Only when a word is about to be written: a glide that decoded to nothing commits nothing,
+                    // and the hold would swallow the suggestions for the next keystroke instead.
+                    val willCommit = commit && suggestions.isNotEmpty()
+                    nlpManager.suggestDirectly(suggestionList, holdNext = willCommit)
+                    if (willCommit) {
+                        keyboardManager.commitGesture(suggestions.first(), alternatives = suggestions.drop(1))
+                    }
+                    finished = true
+                    callback.invoke(true)
+                }
+            } finally {
+                // A decode or commit that threw (the scope's handler logs it) must still end this glide:
+                // without the callback its points would stay in the classifier and bend the next word, and
+                // a hold set for a commit that then never happened would swallow the next suggestions.
+                // On the main thread, where the hold and the classifier are otherwise touched, and even if
+                // this job was cancelled. Only a glide being committed can have set the hold: a preview
+                // must not take away the one a finished glide has just set.
+                if (!finished) {
+                    withContext(NonCancellable + Dispatchers.Main) {
+                        if (commit) nlpManager.releaseHeldSuggest()
+                        callback.invoke(false)
                     }
                 }
-
-                // On completion, keep the alternatives in the suggestion strip: holdNext makes the
-                // resetSuggestions that the commit below triggers a no-op, so they aren't wiped (issue #127).
-                nlpManager.suggestDirectly(suggestionList, holdNext = commit)
-                if (commit && suggestions.isNotEmpty()) {
-                    keyboardManager.commitGesture(suggestions.first(), alternatives = suggestions.drop(1))
-                }
-                callback.invoke(true)
             }
         }
     }
