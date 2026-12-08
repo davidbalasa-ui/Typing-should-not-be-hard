@@ -516,6 +516,15 @@ class NlpManager(context: Context) {
         }
     }
 
+    /**
+     * Lets go of the hold a glide set through [suggestDirectly] when its word was not written after all
+     * (the editor refused the commit): no commit will use the hold up, and left standing it would swallow
+     * the suggestions for the next keystroke.
+     */
+    fun releaseHeldSuggest() {
+        holdNextSuggest = false
+    }
+
     fun clearSuggestions() {
         stripIsDirect = false
         val reqTime = SystemClock.uptimeMillis()

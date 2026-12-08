@@ -1341,7 +1341,10 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val glideAt = editorInstance.activeContent.selection.start
         flushGlideFix()
         flushGlideUsage()
-        if (!editorInstance.commitGesture(text)) return
+        if (!editorInstance.commitGesture(text)) {
+            nlpManager.releaseHeldSuggest() // nothing was written, so nothing will use the hold up
+            return
+        }
         // Glided where a finished word was just backspaced away or into: the user's own fix ([learnHandFix]).
         // The editor may have put a space in front of the glided word, so it starts at the cursor or one on.
         val written = wordEndingAtCursor()

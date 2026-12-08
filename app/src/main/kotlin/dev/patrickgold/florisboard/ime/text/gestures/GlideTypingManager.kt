@@ -131,8 +131,11 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
 
                 // On completion, keep the alternatives in the suggestion strip: holdNext makes the
                 // resetSuggestions that the commit below triggers a no-op, so they aren't wiped (issue #127).
-                nlpManager.suggestDirectly(suggestionList, holdNext = commit)
-                if (commit && suggestions.isNotEmpty()) {
+                // Only when a word is about to be written: a glide that decoded to nothing commits nothing,
+                // and the hold would swallow the suggestions for the next keystroke instead.
+                val willCommit = commit && suggestions.isNotEmpty()
+                nlpManager.suggestDirectly(suggestionList, holdNext = willCommit)
+                if (willCommit) {
                     keyboardManager.commitGesture(suggestions.first(), alternatives = suggestions.drop(1))
                 }
                 callback.invoke(true)
