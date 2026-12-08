@@ -1427,7 +1427,37 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         } else {
             word
         }
-        return fixCase(spelled)
+        return if (glideStartsSentence()) {
+            spelled.titlecase(subtypeManager.activeSubtype.primaryLocale)
+        } else {
+            fixCase(spelled)
+        }
+    }
+
+    /**
+     * Whether a glide written now starts a sentence that the shift state cannot show yet: the text ends in
+     * `.`, `?` or `!` with no space typed, and the glide writes that space itself. [reevaluateInputShiftState]
+     * only sees a sentence start once the space stands, so `Hello.` and a glide used to give `Hello. world`.
+     * Decided by the rule the typed path uses, asked as if the space were there already, and on the same
+     * terms (auto-capitalisation on, a language with capitals). A shift the user or the field already set is
+     * left to [fixCase].
+     */
+    private fun glideStartsSentence(): Boolean {
+        if (activeState.inputShiftState != InputShiftState.UNSHIFTED) return false
+        if (!prefs.correction.autoCapitalization.get() ||
+            !subtypeManager.activeSubtype.primaryLocale.supportsCapitalization
+        ) {
+            return false
+        }
+        // One of the keyboard's own fields takes the glide ([appendToActiveSearch]), with a space in front
+        // unless the field is empty or ends in one already.
+        val typedInField = activeInternalField()?.let(::fieldText)?.let { it.text.substring(0, it.cursor) }
+        return if (typedInField != null) {
+            typedInField.isNotEmpty() && !typedInField.last().isWhitespace() &&
+                TranslateBarController.startsSentence("$typedInField ")
+        } else {
+            editorInstance.gestureStartsCapitalized()
+        }
     }
 
     /**

@@ -18,6 +18,7 @@ package dev.patrickgold.florisboard.ime.editor
 
 import android.content.ClipDescription
 import android.net.Uri
+import android.text.TextUtils
 import android.content.ContentUris
 import android.content.Context
 import android.view.KeyEvent
@@ -736,6 +737,23 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
         }.also {
             updateLastCommitPosition()
         }
+    }
+
+    /**
+     * Whether a word glided now would be capitalised if the space [commitGesture] is about to write in front
+     * of it were already standing: `Hello.` and a glide, which becomes `Hello. World`.
+     *
+     * The cursor's caps mode is worked out from the text as it stands, and Android reports a sentence start
+     * only once whitespace follows the full stop. A typed word gets that space from the space bar first; a
+     * glide brings its own, so its capital has to be asked for ahead of the commit. Same call, same field
+     * flags as the typed path's own rule (cursorCapsMode), so a field that does not capitalise sentences, or
+     * an abbreviation such as `e.g.`, is answered exactly as it is for typing. False when the glide will not
+     * write a space: the shift state already tells the whole story then.
+     */
+    fun gestureStartsCapitalized(): Boolean {
+        if (activeInfo.isRawInputEditor || !phantomSpace.determine("a", forceActive = true)) return false
+        val before = activeContent.textBeforeSelection
+        return TextUtils.getCapsMode("$before$SPACE", before.length + 1, activeInfo.inputAttributes.raw) != 0
     }
 
     /**
