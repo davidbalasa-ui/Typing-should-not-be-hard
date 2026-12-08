@@ -79,7 +79,10 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
     /** The decode of the last lifted glide, until its word is written. Main thread only. */
     private var pendingCommit: PendingCommit? = null
 
-    private class PendingCommit(val decode: Deferred<List<String>>)
+    private class PendingCommit(val decode: Deferred<List<String>>) {
+        /** [flushPendingCommit] has blocked on this decode once; later keys do not wait for it again. */
+        var waited = false
+    }
 
     override fun onGlideComplete(data: GlideTypingGesture.Detector.PointerData) {
         // The glide before this one is written first, so two quick glides land in the order they were made.
@@ -109,9 +112,13 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
      * [FLUSH_WAIT_MS]. Called on the main thread before a key is handled ([KeyboardManager.onInputKeyUp]) and
      * before the next glide is decoded, so a quick `.`, `?` or Backspace after a glide acts behind the glided
      * word, not in front of it (audit A2-06). A decode slower than that leaves the key to go first, as before.
+     * Main waits at most once per lifted glide: after a timed-out wait, later keys only write the word if its
+     * decode has finished by then, so a slow or hung decode cannot lag every following key.
      */
     fun flushPendingCommit() {
         val pending = pendingCommit ?: return
+        if (pending.waited && !pending.decode.isCompleted) return
+        pending.waited = true
         val suggestions = try {
             runBlocking { withTimeoutOrNull(FLUSH_WAIT_MS) { pending.decode.await() } } ?: return
         } catch (e: Exception) {
