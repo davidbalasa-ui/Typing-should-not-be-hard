@@ -1,6 +1,7 @@
 # Builds, tests and publishes the TypeBetter keyboard.
 #
-# - Every push and pull request: run the unit tests and build a release APK.
+# - Every push and pull request: run the unit tests and build a release APK. (A push to a work branch
+#   with an open pull request is built once, by the pull request; see the gate job.)
 # - Push to main: publish the APK as a GitHub release (Obtainium installs and updates from these), with
 #   the matching Play app bundle (TypeBetter.aab) beside it. If the repository variables
 #   PLAY_GCP_PROJECT_NUMBER and PLAY_SERVICE_ACCOUNT are set (keyless sign-in), or else the secret
@@ -35,16 +36,56 @@ permissions:
   contents: read
 
 jobs:
+  gate:
+    # A work branch with an open pull request gets two builds for every push: one for the push and one
+    # for the pull request. The pull request one tests the branch merged with main, so it is the one to
+    # keep; the push one is skipped here. main, manual runs, pull requests and branches with no pull
+    # request yet always build. If the question cannot be answered, build.
+    name: Skip the duplicate branch build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          build=true
+          if [ "$EVENT" = "push" ] && [ "$BRANCH" != "main" ]; then
+            pr=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" --jq '.[0].number // empty' 2>/dev/null || true)
+            if [ -n "$pr" ]; then
+              # GitHub starts no pull request build while the branch conflicts with main, so skip only
+              # once it says the branch merges cleanly (the answer takes a few seconds after a push).
+              for attempt in 1 2 3 4 5; do
+                mergeable=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '.mergeable' 2>/dev/null || true)
+                if [ "$mergeable" = "true" ] || [ "$mergeable" = "false" ]; then break; fi
+                sleep 4
+              done
+              if [ "$mergeable" = "true" ]; then
+                build=false
+                echo "::notice::$BRANCH has open pull request #$pr, whose build tests this push merged with main. Skipping the duplicate."
+              fi
+            fi
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
   translator:
     # The on-device translator (Bergamot) is a native library built from source; the app refuses to
     # build without it. Built once here and cached until its build script or tool versions change.
     name: Translator library
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: cache
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: app/src/main/jniLibs/arm64-v8a/libdictate_bergamot.so
           key: bergamot-${{ hashFiles('tools/bergamot/**', 'gradle/tools.versions.toml') }}
@@ -58,7 +99,7 @@ jobs:
       - name: Build the translator library
         if: steps.cache.outputs.cache-hit != 'true'
         run: tools/bergamot/build-android.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bergamot
           path: app/src/main/jniLibs/arm64-v8a/libdictate_bergamot.so
@@ -70,17 +111,30 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
       - name: Accept Android SDK licences
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Reuse the on-device speech libraries
+        # Their downloads (GitHub release, Maven Central) sometimes answer 429 and fail the build. The
+        # fetch script below skips downloading when every file is already here, so a cached copy means
+        # no network at all. The key changes whenever the script (versions, checksums, file list) does.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            app/libs/sherpa-onnx-*.jar
+            app/libs/onnxruntime-android-*.jar
+            app/src/main/jniLibs/*/libonnxruntime.so
+            app/src/main/jniLibs/*/libsherpa-onnx-jni.so
+            app/src/main/jniLibs/*/libonnxruntime4j_jni.so
+          key: speech-libs-${{ hashFiles('tools/fetch-sherpa-onnx.sh') }}
       - name: Fetch on-device speech libraries
         run: tools/fetch-sherpa-onnx.sh
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bergamot
           path: app/src/main/jniLibs/arm64-v8a
@@ -92,9 +146,15 @@ jobs:
         run: ./gradlew --no-daemon :lib:typebetter:test
       - name: App unit tests
         run: ./gradlew --no-daemon :app:testDebugUnitTest
+      - name: Library module tests
+        # The app is built from these modules (dictation core, theming, shared helpers) and each has its
+        # own tests, which the app's test task does not run.
+        run: >-
+          ./gradlew --no-daemon :lib:dictate-core:testDebugUnitTest :lib:snygg:testDebugUnitTest
+          :lib:android:testDebugUnitTest :lib:compose:testDebugUnitTest :lib:kotlin:test
       - name: Keep test reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-reports
           path: "**/build/reports/tests/**"
@@ -111,20 +171,33 @@ jobs:
     outputs:
       signed: ${{ steps.signing.outputs.signed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The build scripts below never get a token that can write to the repository.
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
       - name: Accept Android SDK licences
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Reuse the on-device speech libraries
+        # Their downloads (GitHub release, Maven Central) sometimes answer 429 and fail the build. The
+        # fetch script below skips downloading when every file is already here, so a cached copy means
+        # no network at all. The key changes whenever the script (versions, checksums, file list) does.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            app/libs/sherpa-onnx-*.jar
+            app/libs/onnxruntime-android-*.jar
+            app/src/main/jniLibs/*/libonnxruntime.so
+            app/src/main/jniLibs/*/libsherpa-onnx-jni.so
+            app/src/main/jniLibs/*/libonnxruntime4j_jni.so
+          key: speech-libs-${{ hashFiles('tools/fetch-sherpa-onnx.sh') }}
       - name: Fetch on-device speech libraries
         run: tools/fetch-sherpa-onnx.sh
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bergamot
           path: app/src/main/jniLibs/arm64-v8a
@@ -282,11 +355,55 @@ jobs:
           [ -n "$aab" ] || { echo "::error::No app bundle was built"; exit 1; }
           cp "$aab" "out/TypeBetter.aab"
           ls -l out
-      - uses: actions/upload-artifact@v4
+      - name: Check the signature and report sizes
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          # The APK must carry a valid signature, and a build that is about to be published must be signed
+          # by the TypeBetter release key, never by a debug or throwaway key (phones and Play would refuse
+          # it, or worse, a first install would lock onto the wrong key).
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          if ! "$apksigner" verify --print-certs out/TypeBetter.apk > certs.txt 2>&1; then
+            cat certs.txt
+            echo "::error::The APK's signature does not verify."
+            exit 1
+          fi
+          # Printed whole: the wording of these lines differs between apksigner versions.
+          grep -iE 'certificate (DN|SHA-256 digest)' certs.txt || cat certs.txt
+          # signing/release-cert.sha256 holds the fingerprint of the release certificate (public, not a
+          # secret; read from the published build 273). A repository that has not made its key yet has no
+          # such file and only prints the fingerprint above.
+          if [ "$SIGNED" = "true" ] && [ -s signing/release-cert.sha256 ]; then
+            want=$(tr -d '[:space:]' < signing/release-cert.sha256)
+            if ! grep -qiE "certificate SHA-256 digest: $want\$" certs.txt; then
+              echo "::error::This build is not signed with the TypeBetter release key (signing/release-cert.sha256). Nothing is published."
+              exit 1
+            fi
+            echo "Signed with the TypeBetter release key."
+          fi
+          apk_mb=$(( $(stat -c %s out/TypeBetter.apk) / 1000000 ))
+          aab_mb=$(( $(stat -c %s out/TypeBetter.aab) / 1000000 ))
+          {
+            echo "### Sizes"
+            echo "| File | MB |"
+            echo "| --- | --- |"
+            echo "| TypeBetter.aab (what Play gets; a phone downloads only its own processor's part) | $aab_mb |"
+            echo "| TypeBetter.apk (every processor type in one file) | $apk_mb |"
+            for abi in arm64-v8a armeabi-v7a x86_64; do
+              bytes=$(unzip -l out/TypeBetter.apk "lib/$abi/*" | tail -n 1 | awk '{print $1}')
+              echo "| native libraries, $abi | $(( ${bytes:-0} / 1000000 )) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Growth alarm, well above today's 84 MB bundle: a jump this big is a mistake (a model or a
+          # debug library packed in), not a feature.
+          if [ "$aab_mb" -gt 120 ]; then
+            echo "::warning::TypeBetter.aab is $aab_mb MB (it was 84 MB in December 2026). Check what was added."
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: TypeBetter-apk
           path: out/*.apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: TypeBetter-aab
           path: out/*.aab
@@ -298,14 +415,15 @@ jobs:
     # unreviewed can be installed over the real app.
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.apk.outputs.signed == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: TypeBetter-apk
           path: out
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: TypeBetter-aab
           path: out
@@ -343,14 +461,14 @@ jobs:
       # identity token, which Google trades for one hour of the typebetter-upload service account.
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: |
             tools/play-upload.sh
             tools/play-wif-token.sh
           sparse-checkout-cone-mode: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: TypeBetter-aab
           path: out
