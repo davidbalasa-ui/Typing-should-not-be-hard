@@ -110,8 +110,8 @@ internal fun shouldRecordClipInHistory(
 
 /**
  * The clipboard media files nothing points at any more (A6-04): in no history row ([referenced] holds the
- * ids the history and the current clip use) and written before [olderThan], so a copy being cloned right now
- * is never touched. [files] maps each file's id to when it was last written.
+ * ids the history, the current clip and the system clipboard use) and written before [olderThan], so a copy
+ * being cloned now, or an image another app may still read, is never touched. [files] maps each file's id to when it was last written.
  */
 internal fun orphanedClipFileIds(files: Map<Long, Long>, referenced: Set<Long>, olderThan: Long): List<Long> =
     files.filter { (id, modified) -> id !in referenced && modified < olderThan }.keys.sorted()
@@ -131,8 +131,14 @@ class ClipboardManager(
         // 1 minute
         private const val INTERVAL = 60 * 1000L
 
-        /** The start-up sweep leaves files younger than this alone: one may be a copy being cloned right now. */
-        private const val ORPHAN_SWEEP_MIN_AGE_MS = 60 * 1000L
+        /**
+         * The sweep leaves files younger than this alone: a copy being cloned right now, or an image pasted
+         * a while ago that the app it went to may still read through our uri.
+         */
+        private const val ORPHAN_SWEEP_MIN_AGE_MS = 24 * 60 * 60 * 1000L
+
+        /** The sweep runs at start-up, and again on a new clip when the last run is at least this old. */
+        private const val ORPHAN_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000L
 
         /**
          * Taken from ClipboardDescription.java from the AOSP
@@ -186,13 +192,9 @@ class ClipboardManager(
             primaryClipFlow.value = v
         }
 
-    /**
-     * The current primary clip when it is a media file cloned for it alone, in no history row (history off,
-     * private, or sensitive): nothing else would ever delete that file, so it is deleted once the clip is
-     * replaced (A6-04). Every image or video copied used to stay in app storage for good.
-     */
-    private var unrecordedPrimaryClone: ClipboardItem? = null
-    private val unrecordedPrimaryCloneLock = Any()
+    /** When [sweepOrphanedMediaFiles] last ran (A6-04), 0 before the first run. */
+    @Volatile
+    private var lastOrphanSweepMs = 0L
 
     init {
         systemClipboardManager.addPrimaryClipChangedListener(this)
@@ -226,34 +228,24 @@ class ClipboardManager(
         historyFlow.value = clipHistory
     }
 
-    /** [newItem] is the primary clip now; [unrecordedClone]: it is a clone in no history row (see above). */
-    private fun primaryClipReplaced(newItem: ClipboardItem?, unrecordedClone: Boolean) {
-        val old = synchronized(unrecordedPrimaryCloneLock) {
-            val previous = unrecordedPrimaryClone
-            // The same file is still the current clip (set again, or restamped): kept, and still tracked.
-            if (previous != null && previous.uri == newItem?.uri) return
-            unrecordedPrimaryClone = if (unrecordedClone) newItem else null
-            previous
-        } ?: return
-        ioScope.launch { old.close(appContext) }
-    }
-
-    /** True when this item holds a file this keyboard just cloned from [source] (not a uri it already had). */
-    private fun ClipboardItem.isCloneOf(source: Uri?): Boolean =
-        (type == ItemType.IMAGE || type == ItemType.VIDEO) &&
-            uri?.authority == ClipboardMediaProvider.AUTHORITY && source?.authority != ClipboardMediaProvider.AUTHORITY
-
     /**
-     * Deletes the clipboard media files that no history row and not the current clip point at (A6-04): left
-     * over by earlier versions, or by a clip replaced while the keyboard was not running. Once at start-up,
-     * off the main thread.
+     * Deletes the clipboard media files that no history row, not the current clip and not the system
+     * clipboard point at (A6-04), once they are over a day old. A copied image is cloned even with the
+     * history off, and nothing deletes that clone when the clip is replaced: an app the image was pasted
+     * into may read our uri later, so only this sweep removes it. Runs at start-up and at most every few
+     * hours on a new clip, always off the main thread.
      */
     private fun sweepOrphanedMediaFiles() {
         val dao = clipHistoryDao ?: return
+        lastOrphanSweepMs = System.currentTimeMillis()
         tryOrNull {
             val cutoff = System.currentTimeMillis() - ORPHAN_SWEEP_MIN_AGE_MS
             val referenced = HashSet<Long>()
-            val uris = dao.getAll().map { it.uri } + primaryClip?.uri + synchronized(unrecordedPrimaryCloneLock) { unrecordedPrimaryClone?.uri }
+            // The system clipboard may still hold our own uri (copyMediaToClipboard) after a restart left
+            // primaryClip empty: pasting it from there must keep working.
+            val systemClip = tryOrNull { systemClipboardManager.primaryClip }
+            val systemUris = (0 until (systemClip?.itemCount ?: 0)).map { i -> tryOrNull { systemClip?.getItemAt(i)?.uri } }
+            val uris = dao.getAll().map { it.uri } + primaryClip?.uri + systemUris
             for (uri in uris) {
                 val own = uri?.takeIf { it.authority == ClipboardMediaProvider.AUTHORITY } ?: continue
                 tryOrNull { ContentUris.parseId(own) }?.let { referenced += it }
@@ -268,13 +260,17 @@ class ClipboardManager(
         }
     }
 
+    /** Runs [sweepOrphanedMediaFiles] when the last run is old enough (see [ORPHAN_SWEEP_INTERVAL_MS]). */
+    private fun sweepOrphanedMediaFilesIfDue() {
+        if (System.currentTimeMillis() - lastOrphanSweepMs < ORPHAN_SWEEP_INTERVAL_MS) return
+        ioScope.launch { sweepOrphanedMediaFiles() }
+    }
+
     /**
      * Sets the current primary clip without updating the internal clipboard history.
-     * [unrecordedClone]: [item] is a media clone in no history row ([unrecordedPrimaryClone]).
      */
-    fun updatePrimaryClip(item: ClipboardItem?, unrecordedClone: Boolean = false) {
+    fun updatePrimaryClip(item: ClipboardItem?) {
         primaryClip = item
-        primaryClipReplaced(item, unrecordedClone)
         if (prefs.clipboard.useInternalClipboard.get()) {
             val syncBehavior = prefs.clipboard.syncToSystem.get()
             val clipData = item?.toClipData(appContext)
@@ -295,6 +291,9 @@ class ClipboardManager(
         val syncBehavior = prefs.clipboard.syncToFloris.get()
         if (!prefs.clipboard.useInternalClipboard.get() || syncBehavior != ClipboardSyncBehavior.NO_EVENTS) {
             val systemPrimaryClip = systemClipboardManager.primaryClip
+            // Read here, at the copy, not on the IO thread after the clone: a private session that ends in
+            // between must still keep this clip out of the history.
+            val isPrivateAtCopy = PrivateSession.isActive(appContext)
             ioScope.launch {
                 val event: SystemClipEvent
                 primaryClipLastFromCallbackGuard.withLock {
@@ -320,7 +319,6 @@ class ClipboardManager(
                 if (systemPrimaryClip == null) {
                     if (syncBehavior.shouldSyncClear) {
                         primaryClip = null
-                        primaryClipReplaced(null, unrecordedClone = false)
                     }
                     return@launch
                 }
@@ -328,7 +326,6 @@ class ClipboardManager(
                 if (systemPrimaryClip.getItemAt(0).let { it.text == null && it.uri == null }) {
                     if (syncBehavior.shouldSyncClear) {
                         primaryClip = null
-                        primaryClipReplaced(null, unrecordedClone = false)
                     }
                     return@launch
                 }
@@ -340,11 +337,11 @@ class ClipboardManager(
                 val isEqual = internalPrimaryClip?.isEqualTo(systemPrimaryClip) == true
                 if (!isEqual) {
                     // Cloned even with the history off: pasting an image or video through the keyboard reads
-                    // it from this clone. A clone no history row holds is deleted once the clip is replaced.
+                    // it from this clone. A clone no history row holds is left to the orphan sweep.
                     val item = ClipboardItem.fromClipData(appContext, systemPrimaryClip, cloneUri = true)
                     primaryClip = item
-                    val recorded = insertOrMoveBeginning(item)
-                    primaryClipReplaced(item, unrecordedClone = !recorded && item.isCloneOf(systemPrimaryClip.getItemAt(0).uri))
+                    insertOrMoveBeginning(item, isPrivateSession = isPrivateAtCopy)
+                    sweepOrphanedMediaFilesIfDue()
                 }
             }
         }
@@ -420,9 +417,9 @@ class ClipboardManager(
     /**
      * Change the current text on clipboard, update history (if enabled).
      */
-    private fun addNewClip(item: ClipboardItem, source: Uri? = null) {
-        val recorded = insertOrMoveBeginning(item)
-        updatePrimaryClip(item, unrecordedClone = !recorded && item.isCloneOf(source))
+    private fun addNewClip(item: ClipboardItem) {
+        insertOrMoveBeginning(item)
+        updatePrimaryClip(item)
     }
 
     /**
@@ -446,7 +443,7 @@ class ClipboardManager(
                 ClipData.Item(uri),
             )
             val item = ClipboardItem.fromClipData(appContext, clip, cloneUri = true)
-            addNewClip(item, source = uri)
+            addNewClip(item)
             true
         } catch (e: Exception) {
             flogError { "Failed to copy media to clipboard: ${e.message}" }
@@ -456,13 +453,17 @@ class ClipboardManager(
 
     /**
      * Adds a new item to the clipboard history (if enabled, and not private or sensitive, see
-     * [shouldRecordClipInHistory]). Returns whether it went into the history.
+     * [shouldRecordClipInHistory]). Returns whether it went into the history. [isPrivateSession] is read
+     * when the clip was copied, where the caller can.
      */
-    private fun insertOrMoveBeginning(newItem: ClipboardItem): Boolean {
+    private fun insertOrMoveBeginning(
+        newItem: ClipboardItem,
+        isPrivateSession: Boolean = PrivateSession.isActive(appContext),
+    ): Boolean {
         val record = shouldRecordClipInHistory(
             historyEnabled = prefs.clipboard.historyEnabled.get(),
             isSensitive = newItem.isSensitive,
-            isPrivateSession = PrivateSession.isActive(appContext),
+            isPrivateSession = isPrivateSession,
         )
         if (record) {
             val historyElement = currentHistory.all.firstOrNull { item ->
@@ -600,7 +601,7 @@ class ClipboardManager(
             if (onlyIfUnpinned) {
                 // A pinned item keeps its row, so it keeps its picture too (A6-12): the file used to be deleted
                 // regardless, leaving a pinned tile with nothing behind it. A clip that is in no history row
-                // is not deleted here either; its file goes when it stops being the current clip.
+                // is not deleted here either; the orphan sweep removes its file a day later.
                 val removed = clipHistoryDao?.deleteIfUnpinned(item.id) ?: 0
                 if (removed == 0) return@launch
             } else {
