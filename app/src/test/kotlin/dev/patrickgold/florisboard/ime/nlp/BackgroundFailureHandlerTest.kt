@@ -10,6 +10,7 @@
 
 package dev.patrickgold.florisboard.ime.nlp
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,13 +48,18 @@ class BackgroundFailureHandlerTest {
     fun `cancelling work still ends it the normal way`() = runBlocking {
         val scope = scope()
         var cleanedUp = false
+        // The work must be running before it is cancelled: a job cancelled before its first dispatch never
+        // runs its body at all, and there is then no clean-up to see.
+        val started = CompletableDeferred<Unit>()
         val job = scope.launch {
             try {
+                started.complete(Unit)
                 awaitCancellation()
             } finally {
                 cleanedUp = true
             }
         }
+        started.await()
         job.cancelAndJoin()
         assertTrue(job.isCancelled)
         assertTrue(cleanedUp, "cancellation reached the coroutine")
