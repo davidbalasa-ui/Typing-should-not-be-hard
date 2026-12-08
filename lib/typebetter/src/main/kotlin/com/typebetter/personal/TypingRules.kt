@@ -150,14 +150,21 @@ class TypingRules(
      * - A word the starter pack added ([starterKeys]): the pack says which of its entries are everyday words
      *   ([StarterPack.everydayWords], only offered); the rest are names it spelled on purpose (enforced).
      * - A word the user added: enforced, unless its lower-case form is an ordinary dictionary word
-     *   ([isCommonWord]) and nothing says it is a name: no capital inside it (GitHub, WeaveMaker) and not on the
-     *   English list of names and places ([ProperNouns]). So "Rory" and "GitHub" are put right, "Weave" is offered.
+     *   ([isCommonWord]) and nothing says it is a name: no capital inside a mixed-case spelling (GitHub,
+     *   WeaveMaker) and not on the English lists of names and places ([ProperNouns.isName], which counts the
+     *   names never capitalised on their own too, so a "Tim" the user added is put right). So "Rory", "Tim" and
+     *   "GitHub" are put right, "Weave" is offered. An all-capitals word is not mixed case: "IT", "US", "AM",
+     *   "WHO" are only offered where the lower-case form is a dictionary word, or "is it ok" would become
+     *   "is IT ok" (an acronym the dictionary does not know, "NASA", is still put right).
      */
     private fun mayEnforceCapital(myWord: String, isCommonWord: (String) -> Boolean): Boolean {
         val key = keyOf(myWord)
         if (key in starterKeys) return key !in StarterPack.everydayWords
-        return !isCommonWord(key) || CaseStyle.hasInnerCapital(myWord) || ProperNouns.capitalised(key) != null
+        return !isCommonWord(key) || isMixedCase(myWord) || ProperNouns.isName(key)
     }
+
+    /** A capital after the first letter and a lower-case letter somewhere (GitHub, WeaveMaker, NPCs); not "IT". */
+    private fun isMixedCase(word: String): Boolean = CaseStyle.hasInnerCapital(word) && word.any { it.isLowerCase() }
 
     /**
      * True when [word] is the part before an apostrophe or hyphen of a My word ("Ba" of "Ba'al"), and not a

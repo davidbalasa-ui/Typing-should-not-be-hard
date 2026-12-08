@@ -12,7 +12,10 @@ import kotlin.test.assertTrue
  */
 class MyWordCapitalTest {
     /** The English dictionary as the audit found it: names in lower case, the game terms absent. */
-    private val dictionary = setOf("rory", "claude", "github", "spotify", "weave", "blender", "dictate", "grog", "pc")
+    private val dictionary = setOf(
+        "rory", "claude", "github", "spotify", "weave", "blender", "dictate", "grog", "pc", "dm", "npc",
+        "it", "us", "am", "who", "pr", "hp", "cr", "ac", "eben", "tim", "amy",
+    )
 
     private fun TypingRules.autoFor(typed: String): String? =
         apply(typed, emptyList<String>(), { it }, { false }, isCommonWord = { it in dictionary })
@@ -51,6 +54,8 @@ class MyWordCapitalTest {
         assertEquals("GitHub", rules.autoFor("github"))
         assertEquals("Spotify", rules.autoFor("spotify"))
         assertEquals("PC", rules.autoFor("pc"))
+        assertEquals("DM", rules.autoFor("dm"))
+        assertEquals("NPC", rules.autoFor("npc"))
         // Names no dictionary knows, as before.
         assertEquals("Xylos", rules.autoFor("xylos"))
         assertEquals("Feywild", rules.autoFor("feywild"))
@@ -92,5 +97,37 @@ class MyWordCapitalTest {
     fun `a name taken back with Never change stays as typed`() {
         val rules = PersonalRules().withNeverChange(NeverChange("rory", "Rory"))
         assertNull(TypingRules(rules, listOf("Rory")).autoFor("rory"))
+    }
+
+    @Test
+    fun `the starter pack's acronyms and names one slip from a common word are only offered`() {
+        // pr is a slipped "or", hp a slipped "up", eben a slipped "even": forcing the capital on Space would turn
+        // "this or that" typed with one slip into "this PR that".
+        val rules = packRules()
+        for ((typed, pack) in listOf("pr" to "PR", "hp" to "HP", "cr" to "CR", "ac" to "AC", "eben" to "Eben")) {
+            assertNull(rules.autoFor(typed), "$typed must not be forced to $pack")
+            assertEquals(pack, rules.offers(typed).first(), "$pack is still offered")
+        }
+    }
+
+    @Test
+    fun `the user's own all-capitals word is only offered where the lower-case form is a dictionary word`() {
+        // "is it ok" must not become "is IT ok" because the user added IT.
+        val rules = TypingRules(PersonalRules(), listOf("IT", "US", "AM", "WHO", "NASA"))
+        for ((typed, word) in listOf("it" to "IT", "us" to "US", "am" to "AM", "who" to "WHO")) {
+            assertNull(rules.autoFor(typed), "$typed must stay as typed")
+            assertEquals(word, rules.offers(typed).first(), "$word is still offered")
+        }
+        // An acronym no dictionary knows is still put right.
+        assertEquals("NASA", rules.autoFor("nasa"))
+    }
+
+    @Test
+    fun `the user's own name is put right even when the English list never capitalises it on its own`() {
+        // Tim and Amy are names the list only recognises (tim is a slip of time, amy of any): the user adding
+        // them is what says they are meant.
+        val rules = TypingRules(PersonalRules(), listOf("Tim", "Amy"))
+        assertEquals("Tim", rules.autoFor("tim"))
+        assertEquals("Amy", rules.autoFor("amy"))
     }
 }

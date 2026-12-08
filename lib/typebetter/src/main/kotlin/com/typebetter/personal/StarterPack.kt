@@ -51,15 +51,18 @@ object StarterPack {
      * The entries of [words] that are everyday words written in lower case in ordinary text: game terms
      * (smithy, cinders, sigil, owlbear) and English words that are also a name here (blender, dictate,
      * playwright, grog). The pack spells them with a capital, so they are offered that way, but typed in lower
-     * case they stay as typed ([TypingRules]: audit A1-05, F18). Every other capitalised entry is a name the
-     * pack spelled on purpose (Rory, Claude, GitHub) and is put right even where the dictionary knows it in
-     * lower case. Keys in [keyOf] form.
+     * case they stay as typed ([TypingRules]: audit A1-05, F18). The same for entries whose lower-case form is a
+     * slip of one key away from a very common word, or a word of its own: `pr` (or), `hp` (up), `cr`, `ac`, `eben`
+     * (even): an "or" slipped into "pr" must not become "PR". Every other capitalised entry is a name the pack
+     * spelled on purpose (Rory, Claude, GitHub, PC, DM, NPC) and is put right even where the dictionary knows it
+     * in lower case. Keys in [keyOf] form.
      */
     val everydayWords: Set<String> = listOf(
         "MiddleMen", "Vesper", "Sepulchre", "Residuum", "Grog", "Dictate", "Playwright", "Blender",
         "Halfling", "Lightfoot", "Holdfast", "Creel", "Cookfire", "Cookhouse", "Garth", "Smithy", "Guardhouse",
         "Owlbear", "Griffon", "Stirge", "Treant", "Hatchling", "Cinders", "Sigil", "Regalia", "Counterspell",
         "Caltrop", "Pylon", "Affixes", "Mythic", "Ascendant",
+        "PR", "HP", "CR", "AC", "Eben",
     ).mapTo(HashSet()) { keyOf(it) }
 
     private fun auto(typed: String, meant: String) = Fix(typed, meant, FixMode.AUTO, Source.STARTER)
