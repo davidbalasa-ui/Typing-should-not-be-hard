@@ -17,7 +17,8 @@ very little unless the ↶ chip was tapped:
 A correction that is taken back **and the typed word then kept** is a kept undo
 (`PersonalRules.confirmUndo`). The ↶ chip is one at once. A Backspace undo becomes one when the user goes
 on with the restored word still standing right in front of the cursor (read from the editor): a letter,
-Space, a mark, a glide, a pick from the strip, or Send / leaving the field. A second Backspace means the
+Space, a mark, Enter or Send on the keyboard, a glide, or a pick from the strip. The app's own Send
+button or leaving the field does not count: the text is gone before the keyboard hears of it. A second Backspace means the
 word is being deleted and nothing more is learned; so does a tap elsewhere or an edit inside the word. A
 glided word has nothing behind it yet, so there a letter, apostrophe, hyphen or strip pick changes the
 word and does not count as keeping it.
@@ -63,8 +64,14 @@ ordinary correction writes nothing.
 Blind review (Fable, code-review high) on 9312249: 5 medium, 5 low, 2 nits. Fixed: undos that were not
 kept now also take the "left standing" count back; a forgotten learned correction drops its counts and a
 relearned one starts clean; a Backspace undo is confirmed only while the word still stands (editor read),
-also on Send and on a strip pick; a learned stop no longer makes a new phone look in use to import; no
+also on a strip pick; a learned stop no longer makes a new phone look in use to import; no
 rewrite of the rules file at the cap or for a stale pair; only the user's own and imported corrections are
 exempt; a learned correction that mostly stands is not forgotten; Never change by hand clears counts;
 wording. Left as is: a double tap on ↶ could land on "Won't fix again" (needs a device to see; the tap
 only takes the stop back, the spot blocks stay).
+
+Second review on 027730e: 1 medium, 3 low, 2 nits. Fixed: a learned stop remembers the starter or learned
+correction it switched off and taking it back restores it; the undo is counted at once, so a fast next key
+cannot be weighed against a stale count; no file write for a pair that is not counted; the field-change
+path only clears (the doc said Send counts, it cannot). Left: a letter straight after a glided fix is
+undone is read as changing the word (a miss at worst, never a false count).

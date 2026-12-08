@@ -110,6 +110,22 @@ class KeptUndoTest {
         assertTrue(stopped)
         assertNull(starter.fixFor("teh"))
         assertNotNull(imported.fixFor("teh"))
+        // Taking the stop back brings the starter correction back, as it was.
+        val back = starter.withoutLearnedStop("teh", "the")
+        assertEquals(Source.STARTER, back.fixFor("teh")?.source)
+        assertFalse(back.isBlocked("teh", "the"))
+        // …unless the word was given another meaning in between.
+        val moved = starter.withFix(Fix("teh", "tea")).withoutLearnedStop("teh", "the")
+        assertEquals("tea", moved.fixFor("teh")?.meant)
+    }
+
+    @Test
+    fun `a stop with its switched-off correction survives saving`() {
+        var rules = PersonalRules().withFix(Fix("teh", "the", source = Source.STARTER))
+        repeat(3) { rules = rules.confirmUndo("teh", "the", "w$it", it.toLong()).rules }
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val loaded = json.decodeFromString(PersonalRules.serializer(), json.encodeToString(PersonalRules.serializer(), rules))
+        assertEquals("the", loaded.withoutLearnedStop("teh", "the").fixFor("teh")?.meant)
     }
 
     @Test

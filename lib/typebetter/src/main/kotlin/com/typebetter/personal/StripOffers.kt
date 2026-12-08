@@ -50,13 +50,20 @@ object StripOffers {
         corrected: String,
         isMyWord: Boolean,
     ): Pair<PersonalRules, List<StripOffer>> {
+        val (updated, ask) = rules.recordRevert(typed.trim(), corrected.trim())
+        return updated to offersAfterUndo(typed, corrected, ask, isMyWord)
+    }
+
+    /**
+     * The offers of [afterUndo] alone, for a caller that counted the undo itself ([PersonalRules.recordRevert],
+     * whose answer is [ask]) before it could look up whether the word is one of My words.
+     */
+    fun offersAfterUndo(typed: String, corrected: String, ask: Boolean, isMyWord: Boolean): List<StripOffer> {
         val word = typed.trim()
-        val (updated, ask) = rules.recordRevert(word, corrected.trim())
-        val offers = buildList {
+        return buildList {
             if (ask) add(StripOffer.StopChanging(word, corrected.trim()))
             if (!isMyWord && looksAddable(word)) add(StripOffer.AddWord(word))
         }
-        return updated to offers
     }
 
     /**

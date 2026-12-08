@@ -552,23 +552,18 @@ object PersonalWords {
      */
     fun onCorrectionUndone(typed: String, corrected: String, remember: Boolean) {
         val ticket = newOfferTicket()
-        scope.launch {
-            val mine = isMyWord(typed)
-            if (!remember) {
-                setOffers(
-                    ticket,
-                    StripOffers.afterUndo(_rules.value, typed, corrected, mine).second
-                        .filterIsInstance<StripOffer.AddWord>(),
-                )
-                return@launch
-            }
-            var offers: List<StripOffer> = emptyList()
+        // Counted here and now, not in the coroutine below: the next key may already say the word was kept
+        // ([onUndoKept]), and that weighs the undo against the count this takes back (PersonalRules.recordRevert).
+        var ask = false
+        if (remember) {
             update { rules ->
-                val (updated, shown) = StripOffers.afterUndo(rules, typed, corrected, mine)
-                offers = shown
+                val (updated, asked) = rules.recordRevert(typed.trim(), corrected.trim())
+                ask = asked
                 updated
             }
-            setOffers(ticket, offers)
+        }
+        scope.launch {
+            setOffers(ticket, StripOffers.offersAfterUndo(typed, corrected, ask, isMyWord(typed)))
         }
     }
 
@@ -640,11 +635,14 @@ object PersonalWords {
 
     /**
      * The keyboard just turned [typed] into [corrected] by itself. Counted only for a correction the user has
-     * taken back before ([PersonalRules.noteCorrectionMade]); for any other nothing changes and nothing is saved.
+     * taken back and kept before ([PersonalRules.noteCorrectionMade]); for any other nothing changes or is saved.
      */
     fun onCorrectionMade(typed: String, corrected: String) {
-        if (pairKey(typed, corrected) !in _rules.value.keptUndoCounts) return
-        update { it.noteCorrectionMade(typed, corrected, System.currentTimeMillis()) }
+        val now = System.currentTimeMillis()
+        val rules = _rules.value
+        // The same object back means not counted (never undone, too long ago, at the cap): no write at all.
+        if (rules.noteCorrectionMade(typed, corrected, now) === rules) return
+        update { it.noteCorrectionMade(typed, corrected, now) }
     }
 
     /** Takes back a correction TypeBetter stopped making after it was undone three times ([StripOffer.Stopped]). */

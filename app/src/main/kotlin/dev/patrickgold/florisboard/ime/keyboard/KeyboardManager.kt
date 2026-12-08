@@ -933,8 +933,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         flushGlideUsage()
         editedWord = null
         lastAutoFixed = null
-        // Send or leaving the field right after a Backspace undo: kept, if the word still stands in the text.
-        confirmUndoKept(changesOpenWord = false)
+        // Not confirmed from here: the app's Send has already cleared the text by now, and a restart of the same
+        // field says nothing about the word. The keyboard's own Enter or Send key confirms in onInputKeyUp.
+        undoneAwaitingKeep = null
         lastGlided = null
         pendingGlideFix = null
         pendingGlideUsage = null

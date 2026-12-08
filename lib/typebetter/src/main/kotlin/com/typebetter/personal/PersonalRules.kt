@@ -41,6 +41,11 @@ data class NeverChange(
     val blocked: String,
     val source: Source = Source.USER,
     val addedAt: Long = 0L,
+    /**
+     * For a stop the keyboard made by itself ([PersonalRules.confirmUndo]): the starter-pack or learned
+     * correction it switched off, so taking the stop back ([PersonalRules.withoutLearnedStop]) brings it back.
+     */
+    val replacedFix: Fix? = null,
 ) {
     val key: String get() = pairKey(typed, blocked)
 }
@@ -234,7 +239,7 @@ data class PersonalRules(
         val ownFix = fix != null && (fix.source == Source.USER || fix.source == Source.IMPORTED)
         val learnedFix = fix?.takeIf { it.source == Source.LEARNED }
         if (count >= STOP_AFTER_KEPT_UNDOS && count > stood && !ownFix) {
-            val stop = NeverChange(typed.trim(), corrected.trim(), Source.LEARNED, now)
+            val stop = NeverChange(typed.trim(), corrected.trim(), Source.LEARNED, now, replacedFix = fix)
             return ConfirmedUndo(spotted.withNeverChange(stop), stopped = stop, forgot = fix)
         }
         if (learnedFix != null && count >= FORGET_LEARNED_AFTER && count > stood) {
@@ -253,11 +258,16 @@ data class PersonalRules(
 
     /**
      * Takes back a learned stop ([ConfirmedUndo.stopped]) and nothing else: a block the user set themselves
-     * stays. The counts were cleared when it was made, so it takes three more kept undos to come back.
+     * stays. A correction the stop had switched off ([NeverChange.replacedFix]) comes back, unless the typed
+     * word has been given another meaning since. The counts were cleared when the stop was made, so it takes
+     * three more kept undos to come back.
      */
     fun withoutLearnedStop(typed: String, blocked: String): PersonalRules {
         val key = pairKey(typed, blocked)
-        return copy(neverChange = neverChange.filterNot { it.key == key && it.source == Source.LEARNED })
+        val stop = neverChange.firstOrNull { it.key == key && it.source == Source.LEARNED } ?: return this
+        val without = copy(neverChange = neverChange - stop)
+        val fix = stop.replacedFix?.takeIf { fixFor(it.typed) == null && isUsableFix(it.typed, it.meant) } ?: return without
+        return without.withFix(fix)
     }
 
     private fun withoutKeptUndo(key: String): PersonalRules = copy(
