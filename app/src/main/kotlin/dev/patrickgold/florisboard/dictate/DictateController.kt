@@ -1340,6 +1340,18 @@ object DictateController {
     @Volatile
     private var recognitionFieldSensitive = false
 
+    /**
+     * Whether the recording now running was started in a password or incognito field (audit A3-08). Asked
+     * when the recording starts, because the place that needs it is the keyboard going away
+     * ([stashRecording]), by which time the field may already be gone. Such a recording is never kept on
+     * disk (#383).
+     */
+    @Volatile
+    private var recordingFieldSensitive = false
+
+    /** The floating button's question to the accessibility service behind [recordingFieldSensitive]. */
+    private var recordingFieldProbe: Job? = null
+
     /** Stops the recognition recording and transcribes it; the result flows to the recognition callback. */
     fun stopRecognition(context: Context) {
         if (_state.value is UiState.Recording) stopAndTranscribe(context)
@@ -1600,6 +1612,16 @@ object DictateController {
         // Measured from here to the recorder running and to its first frame (#447): whatever is said
         // before that frame is not in the recording at all.
         val startRequestedAt = SystemClock.elapsedRealtime()
+        // Where this recording is being made (A3-08), for [stashRecording]. The floating button has to ask
+        // another process, which must not hold up the microphone, so its answer arrives a moment later.
+        recordingFieldProbe?.cancel()
+        recordingFieldProbe = null
+        recordingFieldSensitive = isSensitiveFieldWithoutAsking(appContext)
+        if (outputTarget == OutputTarget.OVERLAY) {
+            recordingFieldProbe = scope.launch {
+                if (isSensitiveDictationField(appContext)) recordingFieldSensitive = true
+            }
+        }
         // Starting a fresh recording supersedes any kept audio (a failed retry or an interrupted
         // recording the user chose not to send), so drop it instead of leaving a stale offer behind.
         // A continuation keeps its carry-over (seeded above), so only drop it for a normal start.
@@ -4233,7 +4255,20 @@ object DictateController {
         unregisterScreenOffReceiver()
         val seconds = recordedSecondsOf(current)
         val wasLive = livePromptArmed
-        val audioFile = activeRecorder.stop()
+        // A password or incognito field keeps nothing (#383), and that includes this file (audit A3-08):
+        // it used to be stashed like any other, sat in app storage until the next keyboard open, was
+        // offered there in whatever app that was, and went into History if sent from an ordinary field.
+        // Asked of the field the recording started in as well as the one open now, which may already be
+        // gone. Deleted rather than stashed; a segment carried over from an earlier, ordinary recording is
+        // not this field's, and is kept below as if the new one had not been usable.
+        val sensitive = recordingFieldSensitive || isSensitiveFieldWithoutAsking(context.applicationContext)
+        val stopped = activeRecorder.stop()
+        val audioFile = if (sensitive) {
+            stopped?.takeIf { it.exists() }?.delete()
+            null
+        } else {
+            stopped
+        }
         cleanupAudioRouting()
         livePromptArmed = false
         _pendingPrompts.value = emptyList()
@@ -4546,14 +4581,28 @@ object DictateController {
      * Android's speech recognition says nothing about what the words are for, so that request is logged.
      */
     private suspend fun isSensitiveDictationField(context: Context): Boolean = when (outputTarget) {
-        OutputTarget.IME -> runCatching {
-            val state = context.keyboardManager().value.activeState
-            state.isIncognitoMode || state.keyVariation == KeyVariation.PASSWORD
-        }.getOrDefault(false)
+        OutputTarget.IME -> isSensitiveKeyboardField(context)
         // Off the main thread like every other accessibility round trip (see [writeToSink]).
         OutputTarget.OVERLAY -> withContext(Dispatchers.IO) {
             runCatching { DictateAccessibilityService.focusedFieldIsPassword() }.getOrDefault(false)
         }
+        OutputTarget.RECOGNITION_SERVICE -> recognitionFieldSensitive
+    }
+
+    /** The keyboard's own answer to [isSensitiveDictationField]: a password field, or incognito mode. */
+    private fun isSensitiveKeyboardField(context: Context): Boolean = runCatching {
+        val state = context.keyboardManager().value.activeState
+        state.isIncognitoMode || state.keyVariation == KeyVariation.PASSWORD
+    }.getOrDefault(false)
+
+    /**
+     * [isSensitiveDictationField] as far as it can be answered without waiting, for the places that cannot
+     * suspend (a recording starting, the keyboard window going away). The floating button's answer is a
+     * round trip to the accessibility service, so it is false here and asked separately.
+     */
+    private fun isSensitiveFieldWithoutAsking(context: Context): Boolean = when (outputTarget) {
+        OutputTarget.IME -> isSensitiveKeyboardField(context)
+        OutputTarget.OVERLAY -> false
         OutputTarget.RECOGNITION_SERVICE -> recognitionFieldSensitive
     }
 
