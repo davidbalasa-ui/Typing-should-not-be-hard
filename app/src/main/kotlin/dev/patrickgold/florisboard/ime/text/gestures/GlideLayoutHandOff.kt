@@ -18,14 +18,15 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * Building the index loads the whole vocabulary and files ~50,000 words, which used to hold the keyboard's
  * first frame. Now the main thread only [offer]s the layout; a worker [drain]s the offers, strictly in the
  * order they were made, and until it has caught up with the last one [isSettled] is false, so a swipe made in
- * the meantime falls back to the "not ready" path instead of being decoded against the layout before it.
+ * the meantime is never decoded against the layout before it: a finished swipe waits for the build, a preview
+ * is skipped.
  *
  * An offer equal (by [identity]) to the previous one is dropped, as the classifier itself drops a duplicate
  * layout, unless applying the previous one failed: then it is offered again so the build is retried.
  *
- * [offer] and [isSettled] are called on one thread (the main thread), [drain] on one worker at a time (under
- * the classifier's write lock). The queue publishes each request safely to the worker; the counters are
- * volatile.
+ * [offer] and [isSettled] are called on one thread (the main thread), [drain] on one worker at a time (the
+ * glide manager's serial writer, under the classifier's write lock). The queue publishes each request safely
+ * to the worker; the counters are volatile.
  */
 internal class GlideLayoutHandOff<T : Any>(private val identity: (T) -> Any) {
     private val pending = ConcurrentLinkedQueue<Pair<Int, T>>()
@@ -43,9 +44,16 @@ internal class GlideLayoutHandOff<T : Any>(private val identity: (T) -> Any) {
     private var lastFailed = false
 
     /** Queues [request]; false if it repeats the last one and so was dropped. */
-    fun offer(request: T): Boolean {
-        val id = identity(request)
+    fun offer(request: T): Boolean = offer(identity(request)) { request }
+
+    /**
+     * Queues the request that [build] makes, calling it only when [id] (which must be the [identity] of what
+     * it builds) does not repeat the last offer: the glide manager builds part of a layout on the main thread
+     * and must not do so on every recomposition. If [build] throws, nothing is queued.
+     */
+    fun offer(id: Any, build: () -> T): Boolean {
         if (!lastFailed && id == lastIdentity) return false
+        val request = build()
         lastIdentity = id
         val generation = requested + 1
         requested = generation

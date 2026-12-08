@@ -18,7 +18,7 @@ import kotlin.test.assertTrue
 
 /**
  * The hand-over of keyboard layouts to the glide index worker (A8-01): in order, never a duplicate, and glide
- * waits ("not ready") exactly while a layout is still on its way.
+ * waits exactly while a layout is still on its way.
  */
 class GlideLayoutHandOffTest {
 
@@ -93,6 +93,42 @@ class GlideLayoutHandOffTest {
         h.drain { }
         assertTrue(h.isSettled)
         assertFalse(h.offer(Request("qwerty", "en", 100f)), "once it worked, a repeat is dropped again")
+    }
+
+    @Test
+    fun `a request built on offer is built only when it is not a repeat`() {
+        val h = handOff()
+        var builds = 0
+        assertTrue(h.offer("qwerty" to "en") { builds++; Request("qwerty", "en", 100f) })
+        h.drain { }
+        assertFalse(h.offer("qwerty" to "en") { builds++; Request("qwerty", "en", 100f) })
+        assertEquals(1, builds, "a repeated layout must not be built again on the main thread")
+        assertTrue(h.isSettled)
+    }
+
+    @Test
+    fun `a request whose build throws on offer queues nothing`() {
+        val h = handOff()
+        assertFailsWith<IllegalStateException> { h.offer("qwerty" to "en") { error("popups unreadable") } }
+        assertTrue(h.isSettled, "nothing was queued, so glide does not wait")
+        var calls = 0
+        h.drain { calls++ }
+        assertEquals(0, calls)
+        assertTrue(h.offer("qwerty" to "en") { Request("qwerty", "en", 100f) }, "the same layout is offered again")
+    }
+
+    @Test
+    fun `a failed build is retried by the next equal offer, after later layouts`() {
+        // The glide manager launches one build per accepted offer on a serial writer: a build that throws
+        // leaves the next offer's build to apply what is still queued.
+        val h = handOff()
+        h.offer(Request("qwerty", "en", 100f))
+        assertFailsWith<OutOfMemoryError> { h.drain { throw OutOfMemoryError("pruner") } }
+        assertTrue(h.isSettled)
+        assertTrue(h.offer(Request("qwerty", "en", 100f)))
+        val applied = mutableListOf<String>()
+        h.drain { applied.add(it.keys) }
+        assertEquals(listOf("qwerty"), applied)
     }
 
     @Test
