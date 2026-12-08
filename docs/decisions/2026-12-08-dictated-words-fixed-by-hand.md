@@ -62,5 +62,5 @@ hyphenated words are remembered by their parts. Answered here under Limits: no p
 reinserted or preview-edited dictations are not remembered.
 
 Second review on e54492c: 4 low. Fixed: the relaxed rule for a real word changed into an unknown one, and
-keeping the capital, now apply only to a fix that is by ear alone. Stated above: the slip-distance
+keeping the capital, now apply only to a dictated word changed into one that sounds the same. Stated above: the slip-distance
 exception and three more limits.
