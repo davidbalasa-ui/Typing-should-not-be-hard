@@ -70,21 +70,21 @@ class HeardNameFixer(myWords: List<String>, private val rules: PersonalRules = P
             val possessive = POSSESSIVE.find(token)
             val heard = possessive?.groupValues?.get(1) ?: token
             if (heard.any { it in APOSTROPHE_CHARS }) continue
-            val spot = ContextBlocks.wordBefore(text.subSequence(0, match.range.first))
-            val replacement = replacementFor(heard, isSentenceStart(text, match.range.first), frequencyOf, spot) ?: continue
+            val replacement = replacementFor(heard, isSentenceStart(text, match.range.first), frequencyOf) ?: continue
             // Only the name itself: an "'s" after it stays as it was.
             spans += Triple(match.range.first, match.range.first + heard.length, replacement)
         }
-        return TranscriptChanges.replace(text, spans) { at -> ContextBlocks.wordBefore(text.subSequence(0, at)) }
+        // A spot taken back with the ↶ chip is checked as the text is built ([TranscriptChanges.replace]).
+        return TranscriptChanges.replace(text, spans) { h, w, spot -> rules.isBlockedAt(h, w, spot) }
     }
 
-    private fun replacementFor(heard: String, sentenceStart: Boolean, frequencyOf: (String) -> Int?, spot: String?): String? {
+    private fun replacementFor(heard: String, sentenceStart: Boolean, frequencyOf: (String) -> Int?): String? {
         if (heard.length < MIN_HEARD_LENGTH) return null
         if (keyOf(heard) in myKeys) return null
         val key = SoundKey.of(heard) ?: return null
         val target = byKey[key] ?: return null
         if (kotlin.math.abs(target.length - heard.length) > MAX_LENGTH_DIFFERENCE) return null
-        if (rules.isBlockedAt(heard, target, spot)) return null
+        if (rules.isBlocked(heard, target)) return null
         val freq = frequencyOf(heard.lowercase())
         if (freq != null) {
             val writtenAsName = heard.first().isUpperCase() && !heard.all { !it.isLetter() || it.isUpperCase() }

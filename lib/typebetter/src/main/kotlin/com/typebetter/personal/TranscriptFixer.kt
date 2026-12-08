@@ -50,11 +50,12 @@ class TranscriptFixer(private val rules: PersonalRules) {
                 if ((range.first..range.last).any { taken[it] }) continue
                 val replacement = CaseStyle.apply(match.value, fix.meant)
                 if (replacement == match.value) continue
-                if (rules.isBlockedAt(match.value, replacement, ContextBlocks.wordBefore(text.subSequence(0, range.first)))) continue
+                // Never change everywhere; a spot taken back with the ↶ chip is checked as the text is built.
+                if (rules.isBlocked(match.value, replacement)) continue
                 for (i in range) taken[i] = true
                 replacements += Triple(range.first, range.last + 1, replacement)
             }
         }
-        return TranscriptChanges.replace(text, replacements) { at -> ContextBlocks.wordBefore(text.subSequence(0, at)) }
+        return TranscriptChanges.replace(text, replacements) { heard, written, spot -> rules.isBlockedAt(heard, written, spot) }
     }
 }

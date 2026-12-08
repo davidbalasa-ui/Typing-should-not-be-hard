@@ -383,6 +383,16 @@ object DictateController {
     private class HeldFullStop(val written: String, val mark: Char)
 
     /**
+     * TypeBetter: the ↶ chip put a heard word back at the end of the last dictation ([before] became [after]). A held
+     * full stop ([heldFullStop]) is matched against the field's text, so it learns the change too.
+     */
+    fun onDictationTextRestored(before: String, after: String) {
+        val held = heldFullStop ?: return
+        if (before.isEmpty() || !held.written.endsWith(before)) return
+        heldFullStop = HeldFullStop(held.written.dropLast(before.length) + after, held.mark)
+    }
+
+    /**
      * Everything the stream has produced so far, whether or not any of it was put into the field (#345).
      *
      * [realtimeShown] cannot answer that on its own: it means *what is in the field right now*, and the
@@ -2886,7 +2896,13 @@ object DictateController {
         // TypeBetter: the ↶ chip for the last word a fix changed, while the field still ends in this dictation as
         // written. Not after auto-enter (the text has been sent or moved on), nor from the floating button, whose
         // field the keyboard does not hold.
-        val lastChange = transcriptChanges.lastOrNull()
+        // A change of case only (chatgpt → ChatGPT) cannot be blocked in one spot and gets no chip: the last other one.
+        val lastChange = transcriptChanges.lastOrNull {
+            com.typebetter.personal.keyOf(it.heard) != com.typebetter.personal.keyOf(it.written)
+        }
+        if (outputTarget == OutputTarget.IME && inField.isNotEmpty()) {
+            runCatching { appContext.keyboardManager().value.forgetUndoForNewText() }
+        }
         if (lastChange != null && outputTarget == OutputTarget.IME && inField.endsWith(outputText) &&
             !prefs.dictate.autoEnter.get()
         ) {

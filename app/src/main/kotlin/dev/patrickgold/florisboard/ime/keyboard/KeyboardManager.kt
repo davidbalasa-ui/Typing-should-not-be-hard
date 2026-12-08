@@ -759,7 +759,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     private fun showUndoChip(correction: AutoCorrection) {
         if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return
         val offer = chipFor(correction) ?: return
-        PersonalWords.showUndoChip(offer)
+        PersonalWords.showUndoChip(offer, atWord = CorrectionUndo.wordAtEnd(correction.inserted))
     }
 
     private fun chipFor(correction: AutoCorrection): StripOffer.Undo? {
@@ -1702,8 +1702,20 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * typing alike. Too far back in a long dictation ([MAX_DICTATION_UNDO_TAIL]), or the field no longer ends in the
      * dictation: no chip.
      */
+    /**
+     * TypeBetter: text was written without a key (a dictation landed): whatever correction could be taken back
+     * before is behind it now, and its ↶ chip goes. [offerDictationUndo] then shows the new one, if any.
+     */
+    fun forgetUndoForNewText() {
+        if (pendingAutoCorrection != null) PersonalWords.dropUndoChip()
+        pendingAutoCorrection = null
+        lastWordCorrection = null
+    }
+
     fun offerDictationUndo(tail: String, heard: String, written: String, wordBefore: String) {
+        forgetUndoForNewText()
         if (tail.length > MAX_DICTATION_UNDO_TAIL || !tail.startsWith(written) || heard == written) return
+        if (activeInternalField() != null) return
         if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return
         if (editorInstance.activeContent.selection.isSelectionMode) return
         val asked = tail.length + CONTEXT_PROOF + 1
@@ -1756,7 +1768,11 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         usageTakenBackForFix?.takeIf { it == correction.typedWord }?.let { nlpManager.noteWordUsage(it, wordsAlreadyCounted = 1) }
         usageTakenBackForFix = null
         if (correction.glidedFix) keepAsGlided = restored
-        if (!correction.fromGlide) countStat(LearningStats.Event.UNDONE)
+        // A dictation fix is not counted as an autocorrect, so taking one back is not counted as an undo of one.
+        if (!correction.fromGlide && !correction.chipOnly) countStat(LearningStats.Event.UNDONE)
+        if (correction.chipOnly) {
+            dev.patrickgold.florisboard.dictate.DictateController.onDictationTextRestored(correction.inserted, correction.replaced)
+        }
         // A glide shortened to the decoder's other choice (`needed` → `need`) is not a rejected
         // correction: no rule was applied, and the restored word was never typed, so nothing is learned.
         // The word now stands as if typed: the next letter continues it, and the next backspace deletes a
@@ -1776,7 +1792,10 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             val corrected = correction.fixedWord ?: correction.inserted.trim()
             val spot = correction.wordBefore
             if (byChip && spot != null) {
-                PersonalWords.onChipUndo(restored, corrected, spot, remember = prefs.wordLearningIsOn)
+                PersonalWords.onChipUndo(
+                    restored, corrected, spot, remember = prefs.wordLearningIsOn,
+                    atWord = if (boundary.isEmpty()) CorrectionUndo.wordAtEnd(correction.replaced) else "",
+                )
             } else {
                 PersonalWords.onCorrectionUndone(restored, corrected, remember = prefs.wordLearningIsOn)
             }

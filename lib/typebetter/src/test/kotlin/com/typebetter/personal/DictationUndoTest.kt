@@ -15,7 +15,8 @@ class DictationUndoTest {
         val fixed = TranscriptFixer(rules).applyTracked("into teh fey wild now")
         assertEquals("into the Feywild now", fixed.text)
         assertEquals(
-            listOf(TranscriptChange(5, "teh", "the", "into"), TranscriptChange(9, "fey wild", "Feywild", "teh", inputStart = 9)),
+            // The spot is the word in front as written: "the", not the "teh" that was heard.
+            listOf(TranscriptChange(5, "teh", "the", "into"), TranscriptChange(9, "fey wild", "Feywild", "the", inputStart = 9)),
             fixed.changes,
         )
         for (c in fixed.changes) assertEquals(c.written, fixed.text.substring(c.start, c.end))
@@ -53,5 +54,18 @@ class DictationUndoTest {
     @Test
     fun `no change, no record`() {
         assertTrue(TranscriptFixer(PersonalRules().withFix(Fix("teh", "the"))).applyTracked("all fine").changes.isEmpty())
+    }
+
+    @Test
+    fun `a spot taken back after a fixed word is found in the next dictation`() {
+        val rules = PersonalRules().withFix(Fix("fey wild", "Feywild")).withFix(Fix("teh", "the"))
+            .withContextBlock("fey wild", "Feywild", "the")
+        assertEquals("into the fey wild now", TranscriptFixer(rules).apply("into teh fey wild now"))
+    }
+
+    @Test
+    fun `spots are read again from the finished text`() {
+        val changes = TranscriptChanges.withSpotsFrom("Niah the", listOf(TranscriptChange(5, "teh", "the", "Naya")))
+        assertEquals("Niah", changes.single().wordBefore)
     }
 }

@@ -35,13 +35,22 @@ object TranscriptChanges {
     }
 
     /**
+     * The spot of every change read again from the finished [text] ([ContextBlocks.wordBefore] of what stands in
+     * front of it), so a block saved from the ↶ chip names the word the user sees there, even where a fix changed
+     * that word too.
+     */
+    fun withSpotsFrom(text: String, changes: List<TranscriptChange>): List<TranscriptChange> =
+        changes.map { it.copy(wordBefore = ContextBlocks.wordBefore(text.subSequence(0, it.start))) }
+
+    /**
      * Builds the output of replacing each `(start, end, replacement)` span of [text] (sorted, not overlapping)
-     * and the changes it made. [spotOf] gives the spot for a change at an input offset.
+     * and the changes it made. The spot of each is the word in front as already written ([ContextBlocks.wordBefore]
+     * of the output so far), and a change [blocked] there is not made.
      */
     internal fun replace(
         text: String,
         spans: List<Triple<Int, Int, String>>,
-        spotOf: (Int) -> String,
+        blocked: (heard: String, written: String, spot: String) -> Boolean,
     ): FixedTranscript {
         if (spans.isEmpty()) return FixedTranscript(text)
         val out = StringBuilder(text.length)
@@ -49,8 +58,14 @@ object TranscriptChanges {
         var cursor = 0
         for ((start, end, replacement) in spans.sortedBy { it.first }) {
             out.append(text, cursor, start)
-            changes += TranscriptChange(out.length, text.substring(start, end), replacement, spotOf(start), inputStart = start)
-            out.append(replacement)
+            val heard = text.substring(start, end)
+            val spot = ContextBlocks.wordBefore(out)
+            if (blocked(heard, replacement, spot)) {
+                out.append(heard)
+            } else {
+                changes += TranscriptChange(out.length, heard, replacement, spot, inputStart = start)
+                out.append(replacement)
+            }
             cursor = end
         }
         out.append(text, cursor, text.length)

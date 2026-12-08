@@ -108,9 +108,12 @@ object PersonalWords {
 
     private fun currentOfferTicket(): Long = synchronized(offerLock) { offerTicket }
 
-    private fun setOffers(ticket: Long, offers: List<StripOffer>) {
+    private fun setOffers(ticket: Long, offers: List<StripOffer>, atWord: String? = null) {
         synchronized(offerLock) {
-            if (ticket == offerTicket) _offers.value = offers
+            if (ticket == offerTicket) {
+                _offers.value = offers
+                anchored = atWord?.let { offers to it }
+            }
         }
     }
     val offers: StateFlow<List<StripOffer>> = _offers.asStateFlow()
@@ -524,7 +527,10 @@ object PersonalWords {
             val names = cachedNameFixer?.takeIf { (r, w, _) -> r === rules && w === words }?.third
                 ?: HeardNameFixer(words, rules).also { cachedNameFixer = Triple(rules, words, it) }
             val named = names.applyTracked(fixed.text, frequencyOf)
-            FixedTranscript(named.text, TranscriptChanges.compose(fixed.changes, named.changes))
+            FixedTranscript(
+                named.text,
+                TranscriptChanges.withSpotsFrom(named.text, TranscriptChanges.compose(fixed.changes, named.changes)),
+            )
         }.getOrDefault(fixed)
     }
 
@@ -569,9 +575,20 @@ object PersonalWords {
      * The keyboard just corrected a word by itself: the strip shows the ↶ chip ([StripOffer.Undo]) in place of
      * any older offer, until the keyboard drops it ([dropUndoChip]) or the next word is started.
      */
-    fun showUndoChip(offer: StripOffer.Undo) {
-        setOffers(newOfferTicket(), listOf(offer))
+    fun showUndoChip(offer: StripOffer.Undo, atWord: String) {
+        setOffers(newOfferTicket(), listOf(offer), atWord)
     }
+
+    /**
+     * Offers the keyboard itself ends (the ↶ chip and what a tap on it brings) and the word the cursor stood at
+     * when they were shown: the strip keeps them while that word is the one being composed, which after a
+     * dictation is its last word, not the word the offer is about.
+     */
+    @Volatile
+    private var anchored: Pair<List<StripOffer>, String>? = null
+
+    /** The word [offers] were anchored at ([anchored]), or null when they are ordinary offers. */
+    fun anchorOf(offers: List<StripOffer>): String? = anchored?.takeIf { it.first === offers }?.second
 
     /** Hides the ↶ chip if it is showing; any other offer stays. The correction can no longer be taken back. */
     fun dropUndoChip() {
@@ -586,7 +603,7 @@ object PersonalWords {
      * like a Backspace undo, and the correction is not made again after that word ([StripOffers.afterChipUndo]).
      * With [remember] off (word learning off) nothing is saved; only the "+ word" offer shows.
      */
-    fun onChipUndo(typed: String, corrected: String, wordBefore: String, remember: Boolean) {
+    fun onChipUndo(typed: String, corrected: String, wordBefore: String, remember: Boolean, atWord: String = "") {
         val ticket = newOfferTicket()
         scope.launch {
             val mine = isMyWord(typed)
@@ -595,6 +612,7 @@ object PersonalWords {
                     ticket,
                     StripOffers.afterUndo(_rules.value, typed, corrected, mine).second
                         .filterIsInstance<StripOffer.AddWord>(),
+                    atWord,
                 )
                 return@launch
             }
@@ -606,7 +624,7 @@ object PersonalWords {
                 offers = shown
                 updated
             }
-            setOffers(ticket, offers)
+            setOffers(ticket, offers, atWord)
         }
     }
 
@@ -682,7 +700,8 @@ object PersonalWords {
      */
     fun dropStaleOffers(shown: List<StripOffer>) {
         synchronized(offerLock) {
-            if (_offers.value === shown) _offers.value = emptyList()
+            // Anchored offers are the keyboard's to end (at the next key); the strip only hides them meanwhile.
+            if (_offers.value === shown && anchored?.first !== shown) _offers.value = emptyList()
         }
     }
 

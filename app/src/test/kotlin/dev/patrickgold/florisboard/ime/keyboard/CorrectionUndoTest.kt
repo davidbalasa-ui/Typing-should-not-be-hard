@@ -140,3 +140,14 @@ class UndoChipStandsBehindTest {
         assertFalse(CorrectionUndo.standsBehind(front, "can", ask("${front}can  ", front, "can"), frontIsStart = false))
     }
 }
+
+class UndoChipWordAtEndTest {
+    @Test
+    fun `the word the cursor stands at after the text`() {
+        assertEquals("sister", CorrectionUndo.wordAtEnd("Niah's sister"))
+        assertEquals("Niah's", CorrectionUndo.wordAtEnd("I met Niah's"))
+        assertEquals("", CorrectionUndo.wordAtEnd("I met Niah."))
+        assertEquals("", CorrectionUndo.wordAtEnd("the "))
+        assertEquals("", CorrectionUndo.wordAtEnd(""))
+    }
+}
