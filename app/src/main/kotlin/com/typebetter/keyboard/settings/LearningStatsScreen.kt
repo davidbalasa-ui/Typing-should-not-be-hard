@@ -27,7 +27,9 @@ import androidx.compose.ui.unit.sp
 import com.typebetter.keyboard.LearningStatsStore
 import com.typebetter.keyboard.PersonalWords
 import com.typebetter.keyboard.WordUsageStore
+import com.typebetter.personal.CorrectionRule
 import com.typebetter.personal.LearningStats
+import com.typebetter.personal.RuleCaution
 import com.typebetter.personal.LearningStats.Event
 import com.typebetter.personal.ManualFixes
 import com.typebetter.personal.Source
@@ -211,6 +213,62 @@ fun LearningStatsScreen() = FlorisScreen {
             }
         }
 
+        // ── Which rules fixed words (stage 3 of the ↶ chip) ──
+        val recent = remember(weeks) { LearningStats.pool(weeks.takeLast(RuleCaution.WEEKS)) }
+        val fromCounts = remember(weeks) { RuleCaution.carefulFromStats(weeks) }
+        val careful = remember(weeks, rules.ruleModes) { RuleCaution.careful(weeks, rules.ruleModes) }
+        val shownRules = CorrectionRule.entries.filter { rule ->
+            recent.ruleAuto(rule) > 0 || rule.id in rules.ruleModes || rule in careful
+        }
+        TbSectionLabel(stringRes(R.string.typebetter__learned_rules))
+        TbIntro(
+            text = stringRes(
+                if (shownRules.isEmpty()) R.string.typebetter__learned_rules_none else R.string.typebetter__learned_rules_intro,
+                "weeks" to RuleCaution.WEEKS.toString(),
+            ),
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+        for (rule in shownRules) {
+            val auto = recent.ruleAuto(rule)
+            val undone = recent.ruleUndone(rule)
+            val counts = stringRes(
+                R.string.typebetter__learned_rule_counts,
+                "auto" to auto.toString(),
+                "undone" to undone.toString(),
+            ) + (if (auto >= RuleCaution.MIN_FIXES) " (${percent(100.0 * undone / auto)})" else "")
+            val state = when {
+                !rule.mayTurnCareful -> stringRes(R.string.typebetter__learned_rule_yours)
+                rule.id in rules.ruleModes -> stringRes(
+                    if (rule in careful) R.string.typebetter__learned_rule_careful_you else R.string.typebetter__learned_rule_auto_you,
+                )
+                rule in careful -> stringRes(R.string.typebetter__learned_rule_careful_counts)
+                else -> null
+            }
+            val title = stringRes(ruleName(rule))
+            val summary = listOfNotNull(counts, state).joinToString("\n")
+            if (!rule.mayTurnCareful) {
+                TbRow(title = title, summary = summary)
+            } else {
+                TbSwitchRow(
+                    title = title,
+                    summary = summary,
+                    checked = rule !in careful,
+                    onCheckedChange = { fixesByItself ->
+                        // Back to what the counts say: the counts decide again. Otherwise the user's choice holds.
+                        val countsSay = rule !in fromCounts
+                        PersonalWords.setRuleMode(
+                            rule,
+                            when {
+                                fixesByItself == countsSay -> null
+                                fixesByItself -> RuleCaution.MODE_AUTO
+                                else -> RuleCaution.MODE_CAREFUL
+                            },
+                        )
+                    },
+                )
+            }
+        }
+
         // ── Your everyday words ──
         TbSectionLabel(stringRes(R.string.typebetter__learned_everyday))
         if (everyday.isEmpty()) {
@@ -247,3 +305,18 @@ private fun StatLine(label: String, value: String) {
 }
 
 private fun percent(value: Double): String = "${value.roundToInt()} %"
+
+/** The plain name of a [CorrectionRule], as the stats screen shows it. */
+private fun ruleName(rule: CorrectionRule): Int = when (rule) {
+    CorrectionRule.KEY_SLIP -> R.string.typebetter__rule_key
+    CorrectionRule.CONTEXT_SLIP -> R.string.typebetter__rule_context
+    CorrectionRule.CLEAR_LEAD -> R.string.typebetter__rule_lead
+    CorrectionRule.OWN_WORD_SLIP -> R.string.typebetter__rule_own
+    CorrectionRule.MISSING_SPACE -> R.string.typebetter__rule_space
+    CorrectionRule.APOSTROPHE -> R.string.typebetter__rule_apostrophe
+    CorrectionRule.REAL_WORD -> R.string.typebetter__rule_realword
+    CorrectionRule.SOUND_ALIKE -> R.string.typebetter__rule_sound
+    CorrectionRule.ACCENTS -> R.string.typebetter__rule_accents
+    CorrectionRule.NEXT_WORD -> R.string.typebetter__rule_nextword
+    CorrectionRule.MINE -> R.string.typebetter__rule_mine
+}

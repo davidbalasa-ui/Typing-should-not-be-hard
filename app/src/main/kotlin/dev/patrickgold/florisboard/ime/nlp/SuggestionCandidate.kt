@@ -136,6 +136,11 @@ data class WordSuggestionCandidate(
     override val isEligibleForUserRemoval: Boolean = true,
     override val sourceProvider: SuggestionProvider? = null,
     override val isLearned: Boolean = false,
+    /**
+     * Which rule ([com.typebetter.personal.CorrectionRule.id]) proposed this as an automatic fix, so taking it back
+     * is counted against that rule and a rule taken back too often turns careful. Null for plain suggestions.
+     */
+    val rule: String? = null,
 ) : SuggestionCandidate {
     override val icon: ImageVector? = null
 }

@@ -1,7 +1,9 @@
 package com.typebetter.keyboard
 
 import android.content.Context
+import com.typebetter.personal.CorrectionRule
 import com.typebetter.personal.LearningStats
+import com.typebetter.personal.RuleCaution
 import dev.patrickgold.florisboard.lib.devtools.flogError
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +70,32 @@ object LearningStatsStore {
         stats.add(event, today(), n)
         _changes.value++
         scheduleSave()
+    }
+
+    /** Counts an automatic fix by [rule], or one taken back ([undone]); the totals are counted with [add]. */
+    fun addRule(rule: CorrectionRule, undone: Boolean) {
+        stats.addRule(rule, undone, today())
+        _changes.value++
+        scheduleSave()
+    }
+
+    private class CarefulCache(val version: Int, val week: Long, val modes: Map<String, String>, val rules: Set<CorrectionRule>)
+
+    @Volatile
+    private var carefulCache: CarefulCache? = null
+
+    /**
+     * The rules that only offer their fixes now ([RuleCaution]): taken back too often lately, or set so by the user
+     * ([modes], [com.typebetter.personal.PersonalRules.ruleModes]). Asked on every word, so worked out again only
+     * when a count, the week or [modes] changed. Nothing is careful before the counts are read.
+     */
+    fun carefulRules(modes: Map<String, String>): Set<CorrectionRule> {
+        val version = _changes.value
+        val week = LearningStats.weekStartOf(today())
+        carefulCache?.let { if (it.version == version && it.week == week && it.modes == modes) return it.rules }
+        val rules = if (loaded) RuleCaution.careful(stats.weeks(today()), modes) else RuleCaution.careful(emptyList(), modes)
+        carefulCache = CarefulCache(version, week, modes, rules)
+        return rules
     }
 
     @Synchronized

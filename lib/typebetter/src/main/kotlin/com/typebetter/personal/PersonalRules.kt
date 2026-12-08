@@ -88,6 +88,11 @@ data class PersonalRules(
     val manualFixSeen: Map<String, Long> = emptyMap(),
     /** Corrections taken back with the ↶ chip, blocked only after the word they were taken back after. */
     val contextBlocks: List<ContextBlock> = emptyList(),
+    /**
+     * The user's own choice per rule ([CorrectionRule.id] → [RuleCaution.MODE_AUTO] or [RuleCaution.MODE_CAREFUL]),
+     * over what the counts say ([RuleCaution]). A rule not here follows the counts.
+     */
+    val ruleModes: Map<String, String> = emptyMap(),
 ) {
     fun fixFor(typed: String): Fix? {
         val key = keyOf(typed)
@@ -124,6 +129,16 @@ data class PersonalRules(
         val entry = ContextBlock(typed.trim(), blocked.trim(), keyOf(wordBefore), now, afterShown = wordBefore.trim())
         val rest = contextBlocks.filterNot { it.key == entry.key && it.after == entry.after }
         return copy(contextBlocks = (rest + entry).takeLast(MAX_CONTEXT_BLOCKS))
+    }
+
+    /**
+     * Sets the user's own choice for [rule] ([RuleCaution.MODE_AUTO] or [RuleCaution.MODE_CAREFUL]), or with null
+     * lets the counts decide again. A choice the rule cannot take (My corrections are never careful) is ignored.
+     */
+    fun withRuleMode(rule: CorrectionRule, mode: String?): PersonalRules = when {
+        mode == null -> copy(ruleModes = ruleModes - rule.id)
+        !isUsableRuleMode(rule, mode) -> this
+        else -> copy(ruleModes = ruleModes + (rule.id to mode))
     }
 
     fun withoutContextBlock(block: ContextBlock): PersonalRules =
@@ -231,6 +246,13 @@ data class PersonalRules(
         const val ASK_AFTER_REVERTS = 2
         private const val MAX_REVERT_ENTRIES = 500
         const val MAX_CONTEXT_BLOCKS = 500
+
+        /** Whether [mode] is a choice [rule] can take: Auto for any rule, Careful for one that may turn careful. */
+        fun isUsableRuleMode(rule: CorrectionRule, mode: String): Boolean = when (mode) {
+            RuleCaution.MODE_AUTO -> true
+            RuleCaution.MODE_CAREFUL -> rule.mayTurnCareful
+            else -> false
+        }
         private const val SPOT_SEPARATOR = "\u0000"
     }
 }

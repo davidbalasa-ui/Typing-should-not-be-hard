@@ -16,6 +16,7 @@
 
 package dev.patrickgold.florisboard.ime.nlp.latin
 
+import com.typebetter.personal.CorrectionRule
 import com.typebetter.personal.WordUsage
 import android.content.Context
 import dev.patrickgold.florisboard.appContext
@@ -1639,6 +1640,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                             isEligibleForAutoCommit =
                                 i == 0 && autoCorrectOn && !typedIsWord && f >= AUTOCORRECT_MIN_FREQ,
                             sourceProvider = this,
+                            rule = CorrectionRule.ACCENTS.id,
                         ),
                     )
                 }
@@ -1714,6 +1716,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                         confidence = freq / 255.0,
                         isEligibleForAutoCommit = mayReplace && autoCorrectOn && freq >= AUTOCORRECT_MIN_FREQ,
                         sourceProvider = this,
+                        rule = CorrectionRule.ACCENTS.id,
                     ),
                 )
             }
@@ -1748,6 +1751,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                             // overriding what was actually typed.
                             isEligibleForAutoCommit = i == 0 && autoCorrectOn && freq >= restoreFloor,
                             sourceProvider = this,
+                            rule = CorrectionRule.ACCENTS.id,
                         ),
                     )
                 }
@@ -1843,6 +1847,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                     WordSuggestionCandidate(
                         text = display, confidence = freq / 255.0,
                         isEligibleForAutoCommit = key == autoCommitKey, sourceProvider = this,
+                        rule = CorrectionRule.APOSTROPHE.id,
                     ),
                 )
             }
@@ -1893,6 +1898,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                         candidate.isEligibleForAutoCommit && !(key == lower && candidate.text.toString() == canonical)
                     },
                     sourceProvider = this,
+                    rule = CorrectionRule.ACCENTS.id,
                 )
             }
         }
@@ -2376,6 +2382,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                     isEligibleForAutoCommit = (allowAutoCommit && i == 0) || isOwnSlip,
                     sourceProvider = this,
                     isLearned = true,
+                    rule = (if (isOwnSlip) CorrectionRule.OWN_WORD_SLIP else CorrectionRule.KEY_SLIP).id,
                 )
                 if (isOwnSlip) {
                     // `kasmyr` already offered Kasmyra as a completion, not eligible; this one replaces it in
@@ -2399,6 +2406,12 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                         isEligibleForAutoCommit = (allowAutoCommit || contextBacked || clearLead) && correction == lead &&
                             personalFixes.isEmpty() && freq >= AUTOCORRECT_MIN_FREQ,
                         sourceProvider = this,
+                        // The plain key slip when the taps alone allowed it; else what let it through.
+                        rule = when {
+                            allowAutoCommit -> CorrectionRule.KEY_SLIP
+                            contextBacked -> CorrectionRule.CONTEXT_SLIP
+                            else -> CorrectionRule.CLEAR_LEAD
+                        }.id,
                     ),
                 )
             }
@@ -2449,6 +2462,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                         confidence = 1.0,
                         isEligibleForAutoCommit = splitAuto,
                         sourceProvider = this,
+                        rule = CorrectionRule.MISSING_SPACE.id,
                     ),
                 )
             }
@@ -2484,6 +2498,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                             confidence = (index.freq[match] ?: 0) / 255.0,
                             isEligibleForAutoCommit = i == 0 && mayAuto,
                             sourceProvider = this,
+                            rule = CorrectionRule.SOUND_ALIKE.id,
                         )
                         insertAt(out, at++, text.lowercase(), candidate)
                     }
@@ -2537,6 +2552,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                                 confidence = (index.freq[reading.word] ?: 0) / 255.0,
                                 isEligibleForAutoCommit = eligible,
                                 sourceProvider = this,
+                                rule = (if ('\'' in canonical) CorrectionRule.APOSTROPHE else CorrectionRule.SOUND_ALIKE).id,
                             ),
                         )
                     }
@@ -2593,6 +2609,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                             // stops at sentence punctuation), so most likely a name: offered, never swapped.
                             isEligibleForAutoCommit = fix.autoCommit && autoCorrectOn && !slotTaken && !wantCapitalized,
                             sourceProvider = this,
+                            rule = CorrectionRule.REAL_WORD.id,
                         ),
                     )
                 }

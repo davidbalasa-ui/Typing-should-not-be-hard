@@ -631,6 +631,9 @@ object PersonalWords {
     /** Takes back a "Left as you typed it" entry: the correction is made after that word again. */
     fun removeContextBlock(block: com.typebetter.personal.ContextBlock) = update { it.withoutContextBlock(block) }
 
+    /** The user's Auto/Careful choice for [rule], or null to let the counts decide ([com.typebetter.personal.RuleCaution]). */
+    fun setRuleMode(rule: com.typebetter.personal.CorrectionRule, mode: String?) = update { it.withRuleMode(rule, mode) }
+
     /**
      * A word was finished without a correction. [isKnown] asks the keyboard's dictionary; it is called
      * off the main thread, like the personal dictionary lookup.
