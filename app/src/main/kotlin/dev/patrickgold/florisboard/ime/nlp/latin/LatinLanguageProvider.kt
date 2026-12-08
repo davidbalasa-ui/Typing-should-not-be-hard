@@ -17,6 +17,7 @@
 package dev.patrickgold.florisboard.ime.nlp.latin
 
 import com.typebetter.personal.CorrectionRule
+import com.typebetter.personal.ProperNouns
 import com.typebetter.personal.WordUsage
 import android.content.Context
 import dev.patrickgold.florisboard.appContext
@@ -346,13 +347,19 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
          * either apostrophe. The dictionary lists them in lower case, so a word typed with its apostrophe
          * stayed lower case mid-sentence, and so did one a glide produced (it writes the dictionary's
          * spelling). Both paths ask here.
+         *
+         * English proper nouns too (audit A1-03): days, months, common first names, countries, nationalities,
+         * big cities ([ProperNouns]). `en.json` stores every one of them in lower case, so the noun path in
+         * [suggest] never saw a capital to apply, and `see you on monday in london` stayed as typed. The list
+         * leaves out every name that is also an everyday word (`may`, `mark`, `turkey`, `polish`), so these
+         * too are capitalised wherever they stand. Only a word typed all in lower case is matched.
          */
         internal fun standaloneCapitalizationIn(word: String, language: String): String? = when {
             !language.equals("en", ignoreCase = true) -> null
             word == "i" -> "I"
             word.length > 2 && word[0] == 'i' && (word[1] == '\'' || word[1] == '\u2019') &&
                 word.substring(2) in PRONOUN_I_CONTRACTION_ENDINGS -> "I" + word.substring(1)
-            else -> null
+            else -> ProperNouns.capitalised(word)
         }
 
         /**

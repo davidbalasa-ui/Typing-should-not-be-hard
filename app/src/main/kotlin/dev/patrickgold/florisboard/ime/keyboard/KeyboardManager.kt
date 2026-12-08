@@ -1509,7 +1509,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * English `i'm`, `i'll`, `i've`, `i'd` are in the dictionary in lower case, and a glide never passes
      * through Space, where a typed word gets its capital I: the same rule is asked here
      * ([LatinLanguageProvider.standaloneCapitalizationIn]), on the terms the typed path asks it on (not with
-     * auto-capitalisation off, not in a correction box or a password field). Then the shift state ([fixCase]).
+     * auto-capitalisation off, not in a correction box or a password field). The same rule capitalises English
+     * days, months, names and places (`monday` → Monday), unless the user keeps the word as typed
+     * ([keepsTypedCase]). Then the shift state ([fixCase]).
      *
      * [startsSentence] is [glideStartsSentence]'s answer; a caller casing several words of one glide asks
      * it once and hands it in, because it reads the text before the cursor each time.
@@ -1519,6 +1521,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             activeState.keyVariation != KeyVariation.PASSWORD
         ) {
             LatinLanguageProvider.standaloneCapitalizationIn(word, subtypeManager.activeSubtype.primaryLocale.language)
+                ?.takeUnless { keepsTypedCase(word, it) }
                 ?: word
         } else {
             word
@@ -2331,8 +2334,17 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val word = content.composingText
         if (word.isEmpty()) return null
         val capitalized = nlpManager.standaloneCapitalization(word) ?: return null
+        if (keepsTypedCase(word, capitalized)) return null
         return word to capitalized
     }
+
+    /**
+     * TypeBetter: the user has said [word] stays as typed rather than becoming [capitalized] (`london` → London):
+     * a Never change entry for the pair, or [word] in My words in exactly this spelling, which the "+ word" offer
+     * after taking the capital back with Backspace adds. Read from the cached lists only: safe on the main thread.
+     */
+    private fun keepsTypedCase(word: String, capitalized: String): Boolean =
+        PersonalWords.rules.value.isBlocked(word, capitalized) || PersonalWords.myWordsCached().any { it == word }
 
     /**
      * Writes the capital form over the word it belongs to, and arms the same one-keystroke undo every
