@@ -121,7 +121,7 @@ class FlorisApplication : Application() {
         super.onTrimMemory(level)
         // Under memory pressure, free the on-device STT model from RAM (it can be ~100 MB up to ~700 MB).
         // Safe mid-transcription (deferred until it finishes); the next on-device dictation rebuilds it.
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        if (dev.patrickgold.florisboard.dictate.provider.shouldUnloadSpeechModelOnTrim(level)) {
             dev.patrickgold.florisboard.dictate.provider.LocalTranscriptionProvider.unloadCachedModel()
         }
     }
