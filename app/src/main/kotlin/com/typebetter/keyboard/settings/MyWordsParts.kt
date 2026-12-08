@@ -127,9 +127,13 @@ internal fun QuickAddForm(modifier: Modifier = Modifier) {
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                 ) { Text(stringRes(R.string.typebetter__fix_mode_suggest)) }
             }
+            // Nothing to save although a word is typed: it has a space or is too long for My words. Save is
+            // greyed out then, and this line says why (audit A4-19).
+            val wordProblem = plan == null && word.isNotBlank()
             Text(
                 text = stringRes(
                     when {
+                        wordProblem -> R.string.typebetter__word_invalid
                         !hasTypos -> R.string.typebetter__quick_add_explain_word
                         auto -> R.string.typebetter__quick_add_explain_auto
                         else -> R.string.typebetter__quick_add_explain_suggest
@@ -137,7 +141,7 @@ internal fun QuickAddForm(modifier: Modifier = Modifier) {
                 ),
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (wordProblem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (plan != null && plan.taken.isNotEmpty()) {
                 Text(

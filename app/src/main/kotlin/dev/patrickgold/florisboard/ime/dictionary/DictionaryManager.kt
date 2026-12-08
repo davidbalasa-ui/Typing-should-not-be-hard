@@ -21,6 +21,7 @@ import android.database.ContentObserver
 import android.provider.UserDictionary
 import androidx.room.InvalidationTracker
 import androidx.room.Room
+import androidx.room.RoomDatabase
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.ime.nlp.SuggestionCandidate
 import dev.patrickgold.florisboard.ime.nlp.WordSuggestionCandidate
@@ -237,9 +238,18 @@ class DictionaryManager private constructor(context: Context) {
                 context,
                 FlorisUserDictionaryDatabase::class.java,
                 FlorisUserDictionaryDatabase.DB_FILE_NAME
-            ).allowMainThreadQueries().build().also {
-                it.invalidationTracker.addObserver(florisDictionaryObserver)
-            }
+            )
+                // A rollback journal, not Room's default write-ahead log. Android's backup and phone-to-phone
+                // transfer copy only the database file itself (res/xml/data_extraction_rules.xml); with a
+                // write-ahead log the newest words sit in a second file ("-wal") until a checkpoint, so a
+                // new phone could receive My words stale or empty. With a rollback journal the file is
+                // complete after every save. The database is small and seldom written, so the cost is nil.
+                // An installed database switches over when it is next opened: SQLite first writes the log's
+                // contents into the file, so nothing is lost.
+                .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
+                .allowMainThreadQueries().build().also {
+                    it.invalidationTracker.addObserver(florisDictionaryObserver)
+                }
             vocabularyVersion.incrementAndGet()
         }
         if (systemUserDictionaryDatabase == null && prefs.dictionary.enableSystemUserDictionary.get()) {
