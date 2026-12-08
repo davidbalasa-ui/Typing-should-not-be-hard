@@ -117,13 +117,8 @@ object WordUsageStore {
                 val folder = File(context.filesDir, DIR).apply { mkdirs() }
                 val file = File(folder, FILE)
                 val temp = File(folder, "$FILE.tmp")
-                // On the disk before the rename, so a power cut never leaves the real name on a half-written file.
-                StoreFiles.writeTextSynced(temp, usage.toText())
-                if (primaryGood && file.exists()) file.copyTo(File(folder, "$FILE.bak"), overwrite = true)
-                if (!temp.renameTo(file)) {
-                    temp.copyTo(file, overwrite = true)
-                    temp.delete()
-                }
+                // An empty list (the last count was forgotten) also removes the .bak, so it stays forgotten.
+                StoreFiles.saveWordUsage(usage.toText(), file, temp, File(folder, "$FILE.bak"), primaryGood)
                 primaryGood = true
             }.onFailure { flogError { "TypeBetter: could not save word usage: $it" } }
         }

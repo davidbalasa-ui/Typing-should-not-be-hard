@@ -144,6 +144,9 @@ fun MyWordsScreen() = FlorisScreen {
             context.showLongToast(
                 when (result) {
                     PersonalWords.ExportResult.DONE -> R.string.typebetter__export_done
+                    // Words from the last read or a weekly copy: said, since some may be missing.
+                    PersonalWords.ExportResult.DONE_WORDS_MAYBE_INCOMPLETE ->
+                        R.string.typebetter__export_done_words_maybe_incomplete
                     // The file is there, with the corrections; the user is told My words are not in it.
                     PersonalWords.ExportResult.DONE_WITHOUT_WORDS -> R.string.typebetter__export_done_without_words
                     PersonalWords.ExportResult.FAILED -> R.string.typebetter__export_failed

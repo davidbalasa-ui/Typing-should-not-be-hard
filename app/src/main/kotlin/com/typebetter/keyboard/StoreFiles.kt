@@ -42,4 +42,28 @@ internal object StoreFiles {
         }
         return null
     }
+
+    /**
+     * Saves the word counts [text] as [file], through [temp], keeping the version it replaces as [bak].
+     *
+     * [primaryGood]: [file] is known to hold counts (it loaded, or this run wrote it). Only then is it copied
+     * over [bak]; an empty or damaged file must not replace the good copy the counts were read from.
+     *
+     * An empty [text] is the list after its last count was forgotten. [loadWordUsage] cannot tell an empty
+     * file from a damaged one and tries [bak] next, so the forgotten counts used to come back at the next
+     * start. Empty on purpose therefore means no [bak] either: with both gone, nothing loads.
+     */
+    fun saveWordUsage(text: String, file: File, temp: File, bak: File, primaryGood: Boolean) {
+        // On the disk before the rename, so a power cut never leaves the real name on a half-written file.
+        writeTextSynced(temp, text)
+        if (text.isEmpty()) {
+            bak.delete()
+        } else if (primaryGood && file.exists() && file.length() > 0L) {
+            file.copyTo(bak, overwrite = true)
+        }
+        if (!temp.renameTo(file)) {
+            temp.copyTo(file, overwrite = true)
+            temp.delete()
+        }
+    }
 }
