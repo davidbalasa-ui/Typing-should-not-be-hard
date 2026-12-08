@@ -50,3 +50,15 @@ internal fun pointSpacingSquared(keyWidth: Float): Int {
     val spacing = (keyWidth / 4).toInt().coerceAtLeast(0)
     return spacing * spacing
 }
+
+/**
+ * Whether a swipe goes through the key of [char] when it spells a word. An apostrophe or hyphen is skipped, as
+ * the finger skips it: with such a key on the letters keyboard (the custom bottom row), routing `don't`
+ * through it bent the path of every contraction, and `dont` or `dot` won (audit A2-08).
+ */
+internal fun isSwipedThrough(char: Char): Boolean = char !in SKIPPED_IN_SWIPE
+
+private val SKIPPED_IN_SWIPE = setOf(
+    '\'', '’', 'ʼ', // apostrophe, right single quote, modifier letter apostrophe
+    '-', '‐', '‑', // hyphen-minus, hyphen, non-breaking hyphen
+)

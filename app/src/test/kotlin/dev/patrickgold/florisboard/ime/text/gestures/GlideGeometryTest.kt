@@ -164,4 +164,27 @@ class GlideGeometryTest {
             assertEquals(word, glide.swipe(board.trace(word, step = 12f)).firstOrNull(), "portrait again $word")
         }
     }
+
+    @Test
+    fun `apostrophes and hyphens are skipped by a swipe, letters are not`() {
+        for (c in listOf('\'', '’', '-')) assertFalse(isSwipedThrough(c), "$c")
+        for (c in listOf('a', 'z', 'é', 'й')) assertTrue(isSwipedThrough(c), "$c")
+    }
+
+    @Test
+    fun `an apostrophe key on the letters keyboard does not bend the path of a contraction`() {
+        val board = Board(apostropheKey = true)
+        board.layOut(1080f)
+        val keyMap = GlideKeyMap(board.keys, Locale.ENGLISH)
+        assertTrue(keyMap.keysFor('\'').isEmpty(), "the apostrophe key is not a stop on any path")
+        assertEquals(listOf(board.letters.getValue('d')), keyMap.keysFor('d'))
+
+        val glide = StatisticalGlideTypingClassifier(FixedVocabulary(mapOf(
+            "don't" to 240, "dont" to 180, "dot" to 200, "donut" to 150, "can't" to 235, "cant" to 170, "i'm" to 250,
+        )))
+        glide.setLayout(board.keys, SUBTYPE)
+        for (word in listOf("don't", "can't")) {
+            assertEquals(word, glide.swipe(board.trace(word, step = 12f)).firstOrNull(), "swiping $word")
+        }
+    }
 }
