@@ -452,6 +452,7 @@ class NlpManager(context: Context) {
                     typed = content.composingText.toString(),
                     stock = stock,
                     autoCorrect = prefs.suggestion.autoCorrect.get(),
+                    wordBefore = TypeBetterSuggestions.wordBeforeComposing(content.textBeforeSelection, content.composingText),
                 ) { word ->
                     provider.getFrequencyForWord(subtype, word) > 0.0
                 }
@@ -550,7 +551,9 @@ class NlpManager(context: Context) {
         // `can`); only past the budget does the word stand. My corrections need no dictionary, so they are
         // asked directly either way: "Naya" must become "Niah" every time.
         autoCommitComputedNow(typed)?.let { return it }
-        return com.typebetter.keyboard.TypeBetterSuggestions.personalFixNow(typed, prefs.suggestion.autoCorrect.get())
+        val content = editorInstance.activeContent
+        val wordBefore = com.typebetter.keyboard.TypeBetterSuggestions.wordBeforeComposing(content.textBeforeSelection, typed)
+        return com.typebetter.keyboard.TypeBetterSuggestions.personalFixNow(typed, prefs.suggestion.autoCorrect.get(), wordBefore)
     }
 
     /**

@@ -84,9 +84,9 @@ object PersonalCodec {
             null
         }
         if (backup != null) return backup
-        if (!text.contains("\"fixes\"") && !text.contains("\"neverChange\"")) return null
+        if (!text.contains("\"fixes\"") && !text.contains("\"neverChange\"") && !text.contains("\"contextBlocks\"")) return null
         val rules = decodeRules(text) ?: return null
-        if (rules.fixes.isEmpty() && rules.neverChange.isEmpty()) return null
+        if (rules.fixes.isEmpty() && rules.neverChange.isEmpty() && rules.contextBlocks.isEmpty()) return null
         return PersonalBackup.of(rules, emptyList(), 0L)
     }
 
@@ -132,6 +132,8 @@ data class PersonalBackup(
      */
     val starterPackVersion: Int? = null,
     val starterWords: List<String>? = null,
+    /** Corrections taken back with the ↶ chip, each after one word ([ContextBlock]). Empty in older files. */
+    val contextBlocks: List<ContextBlock> = emptyList(),
 ) {
     companion object {
         const val FORMAT = "typebetter-personal-words"
@@ -143,6 +145,7 @@ data class PersonalBackup(
             neverChange = rules.neverChange,
             starterPackVersion = rules.starterPackVersion,
             starterWords = rules.starterWords,
+            contextBlocks = rules.contextBlocks,
         )
     }
 
@@ -162,6 +165,9 @@ data class PersonalBackup(
             words = words + earlier.words.filter { wordKeys.add(keyOf(it)) },
             fixes = fixes + earlier.fixes.filter { it.source != Source.STARTER && fixKeys.add(it.key) },
             neverChange = neverChange + earlier.neverChange.filter { blockKeys.add(it.key) },
+            contextBlocks = contextBlocks + earlier.contextBlocks.filter { e ->
+                contextBlocks.none { it.key == e.key && it.after == e.after }
+            },
         )
     }
 }
@@ -182,6 +188,8 @@ data class ImportResult(
      * caller deletes them; they are already gone from [PersonalRules.starterWords].
      */
     val removedStarterWords: List<String> = emptyList(),
+    /** Spots where a correction was taken back with the ↶ chip ([ContextBlock]) that the import added. */
+    val addedSpots: Int = 0,
 )
 
 object PersonalImport {
@@ -234,6 +242,25 @@ object PersonalImport {
             rules = rules.withNeverChange(block)
             blocks++
         }
+        // Spots where a correction was taken back: added, never replacing one the user already has. At the cap
+        // the oldest go, by when they were made, so a file of old entries cannot push out the user's newer ones.
+        val spotsBefore = rules.contextBlocks.size
+        var spots = rules.contextBlocks
+        for (spot in backup.contextBlocks) {
+            if (spot.typed.isBlank() || spot.blocked.isBlank() || keyOf(spot.typed) == keyOf(spot.blocked)) continue
+            if (spots.any { it.key == spot.key && it.after == keyOf(spot.after) }) continue
+            spots = spots + spot.copy(typed = spot.typed.trim(), blocked = spot.blocked.trim(), after = keyOf(spot.after))
+        }
+        val kept = if (spots.size > PersonalRules.MAX_CONTEXT_BLOCKS) {
+            spots.withIndex()
+                .sortedWith(compareBy<IndexedValue<ContextBlock>> { it.value.addedAt }.thenBy { it.index })
+                .takeLast(PersonalRules.MAX_CONTEXT_BLOCKS).map { it.value }
+        } else {
+            spots
+        }
+        // Counted after the cap, so the preview never promises entries that were not kept.
+        val addedSpots = kept.size - kept.count { it in rules.contextBlocks }
+        if (addedSpots > 0 || kept.size != spotsBefore) rules = rules.copy(contextBlocks = kept)
         // The pack's words that came back with this import stay the pack's, so switching it off finds them.
         // Only words that really are the pack's: a backup cannot make a word of the user's own removable
         // by "switch the pack off".
@@ -245,6 +272,6 @@ object PersonalImport {
                 starterPackVersion = maxOf(rules.starterPackVersion, backup.starterPackVersion ?: 0),
             )
         }
-        return ImportResult(rules, newWords, fixes, blocks, removed, removedWords)
+        return ImportResult(rules, newWords, fixes, blocks, removed, removedWords, addedSpots = addedSpots.coerceAtLeast(0))
     }
 }

@@ -1,6 +1,7 @@
 package com.typebetter.keyboard
 
 import android.content.Context
+import com.typebetter.personal.ContextBlocks
 import com.typebetter.personal.StripOffer
 import com.typebetter.personal.word
 import com.typebetter.personal.keyOf
@@ -24,6 +25,8 @@ object TypeBetterSuggestions {
         stock: List<SuggestionCandidate>,
         /** The keyboard's "Auto-correct" setting; off means no TypeBetter rule swaps a word on Space. */
         autoCorrect: Boolean,
+        /** The word in front of [typed] ([wordBeforeComposing]), for corrections taken back there with the ↶ chip. */
+        wordBefore: String? = null,
         isDictionaryWord: suspend (String) -> Boolean,
     ): List<SuggestionCandidate> {
         if (typed.isBlank()) return stock
@@ -44,6 +47,7 @@ object TypeBetterSuggestions {
                 autoCommitOf = { it.isEligibleForAutoCommit },
                 isCommonWord = { it == key && typedIsCommon },
                 autoCorrect = autoCorrect,
+                wordBefore = wordBefore,
             )
             entries.map { entry ->
                 val original = entry.stock
@@ -83,11 +87,11 @@ object TypeBetterSuggestions {
      * [com.typebetter.personal.TypingRules.autoFixFor]). Cheap and synchronous: safe on the typing path.
      * Never throws.
      */
-    fun personalFixNow(typed: String, autoCorrect: Boolean): WordSuggestionCandidate? {
+    fun personalFixNow(typed: String, autoCorrect: Boolean, wordBefore: String? = null): WordSuggestionCandidate? {
         if (typed.isBlank()) return null
         val meant = try {
             // Rules only: a fix never depends on My words, and building them can read the database.
-            com.typebetter.personal.TypingRules(PersonalWords.rules.value, emptyList()).autoFixFor(typed, autoCorrect)
+            com.typebetter.personal.TypingRules(PersonalWords.rules.value, emptyList()).autoFixFor(typed, autoCorrect, wordBefore)
         } catch (e: Exception) {
             flogError { "TypeBetter: rules failed for a word, keeping it as typed: $e" }
             null
@@ -99,6 +103,20 @@ object TypeBetterSuggestions {
             isEligibleForUserRemoval = false,
             sourceProvider = null,
         )
+    }
+
+    /**
+     * The word in front of the word being typed ([composing], which [textBefore] ends in), read the way the ↶ chip
+     * records it ([ContextBlocks.wordBefore]). Used where a correction is made and where one is taken back, so
+     * the two agree.
+     */
+    fun wordBeforeComposing(textBefore: CharSequence, composing: CharSequence): String {
+        val front = if (composing.isNotEmpty() && textBefore.endsWith(composing)) {
+            textBefore.subSequence(0, textBefore.length - composing.length)
+        } else {
+            textBefore
+        }
+        return ContextBlocks.wordBefore(front)
     }
 
     /** Word slots the classic strip shows; the offers go at its end so they stay visible there. */
@@ -119,7 +137,10 @@ object TypeBetterSuggestions {
         val offers = PersonalWords.offers.value
         if (offers.isEmpty()) return candidates
         val composing = composingText.trim()
-        val stillOnWord = composing.isEmpty() || offers.all { keyOf(it.word) == keyOf(composing) }
+        // The ↶ chip is also still on its word while a strip worked out for the word as typed lands late.
+        val stillOnWord = composing.isEmpty() || offers.all {
+            keyOf(it.word) == keyOf(composing) || (it is StripOffer.Undo && keyOf(it.typed) == keyOf(composing))
+        }
         if (!stillOnWord || isPrivateField) {
             PersonalWords.dropStaleOffers(offers)
             return candidates

@@ -56,6 +56,11 @@ class TypingRules(
          * words are still offered first on the strip, but only a tap applies them.
          */
         autoCorrect: Boolean = true,
+        /**
+         * The word in front of [typed] ([ContextBlocks.wordBefore]), so a correction taken back with the ↶ chip
+         * after that word is not made there again ([PersonalRules.isBlockedAt]). Null: not known.
+         */
+        wordBefore: String? = null,
         /** True for an ordinary dictionary word (given in lower case). Only used to stay cautious. */
         isCommonWord: (String) -> Boolean = { false },
     ): List<Entry<C>> {
@@ -75,7 +80,7 @@ class TypingRules(
             stockMayAutoCommit = false
             val meant = CaseStyle.apply(word, fix.meant)
             if (meant != word) {
-                val auto = autoCorrect && fix.mode == FixMode.AUTO && !rules.isBlocked(word, meant)
+                val auto = autoCorrect && fix.mode == FixMode.AUTO && !rules.isBlockedAt(word, meant, wordBefore)
                 front += Entry(meant, auto, Origin.FIX, stockFor(meant))
             }
         } else if (myWord == null && isMyWordFragment(word)) {
@@ -88,13 +93,13 @@ class TypingRules(
             if (target != word) {
                 // Only a deliberate spelling is enforced: "rory" → "Rory", but "weave" stays "weave" even
                 // though the list has the faction name "Weave".
-                val auto = autoCorrect && target.any { it.isUpperCase() } && !isCommonWord(keyOf(word)) && !rules.isBlocked(word, target)
+                val auto = autoCorrect && target.any { it.isUpperCase() } && !isCommonWord(keyOf(word)) && !rules.isBlockedAt(word, target, wordBefore)
                 front += Entry(target, auto, Origin.MY_WORD, stockFor(target))
             }
         }
 
         val rest = stockEntries.map { entry ->
-            val allowed = stockMayAutoCommit && !rules.isBlocked(word, entry.text)
+            val allowed = stockMayAutoCommit && !rules.isBlockedAt(word, entry.text, wordBefore)
             if (entry.autoCommit && !allowed) entry.copy(autoCommit = false) else entry
         }
         val stockAuto = rest.firstOrNull { it.autoCommit }
@@ -126,8 +131,8 @@ class TypingRules(
      * are not there: Space pressed before the strip caught up with the last letter, and a glided word,
      * which never goes through the strip at all. A fix needs no dictionary, so it is never late.
      */
-    fun autoFixFor(typed: String, autoCorrect: Boolean = true): String? =
-        apply(typed, emptyList<String>(), { it }, { false }, autoCorrect)
+    fun autoFixFor(typed: String, autoCorrect: Boolean = true, wordBefore: String? = null): String? =
+        apply(typed, emptyList<String>(), { it }, { false }, autoCorrect, wordBefore = wordBefore)
             .firstOrNull { it.origin == Origin.FIX && it.autoCommit }
             ?.text
 

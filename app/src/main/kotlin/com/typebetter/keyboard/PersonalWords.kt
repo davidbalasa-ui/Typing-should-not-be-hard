@@ -250,7 +250,7 @@ object PersonalWords {
             // added this week, can still be restored from it. Restoring only adds, so that costs nothing.
             val earlier = if (target.exists()) runCatching { PersonalCodec.decodeBackup(target.readText()) }.getOrNull() else null
             val backup = PersonalBackup.of(_rules.value, words, System.currentTimeMillis()).keepingEarlier(earlier)
-            if (backup.words.isEmpty() && backup.fixes.isEmpty() && backup.neverChange.isEmpty()) return
+            if (backup.words.isEmpty() && backup.fixes.isEmpty() && backup.neverChange.isEmpty() && backup.contextBlocks.isEmpty()) return
             val temp = File(folder, "${target.name}.tmp")
             temp.writeText(PersonalCodec.encodeBackup(backup))
             if (!temp.renameTo(target)) {
@@ -559,6 +559,54 @@ object PersonalWords {
     }
 
     /**
+     * The keyboard just corrected a word by itself: the strip shows the ↶ chip ([StripOffer.Undo]) in place of
+     * any older offer, until the keyboard drops it ([dropUndoChip]) or the next word is started.
+     */
+    fun showUndoChip(offer: StripOffer.Undo) {
+        setOffers(newOfferTicket(), listOf(offer))
+    }
+
+    /** Hides the ↶ chip if it is showing; any other offer stays. The correction can no longer be taken back. */
+    fun dropUndoChip() {
+        synchronized(offerLock) {
+            val shown = _offers.value
+            if (shown.any { it is StripOffer.Undo }) _offers.value = shown.filterNot { it is StripOffer.Undo }
+        }
+    }
+
+    /**
+     * The ↶ chip just put [typed] back where autocorrect had written [corrected], after [wordBefore]: counted
+     * like a Backspace undo, and the correction is not made again after that word ([StripOffers.afterChipUndo]).
+     * With [remember] off (word learning off) nothing is saved; only the "+ word" offer shows.
+     */
+    fun onChipUndo(typed: String, corrected: String, wordBefore: String, remember: Boolean) {
+        val ticket = newOfferTicket()
+        scope.launch {
+            val mine = isMyWord(typed)
+            if (!remember) {
+                setOffers(
+                    ticket,
+                    StripOffers.afterUndo(_rules.value, typed, corrected, mine).second
+                        .filterIsInstance<StripOffer.AddWord>(),
+                )
+                return@launch
+            }
+            var offers: List<StripOffer> = emptyList()
+            update { rules ->
+                val (updated, shown) = StripOffers.afterChipUndo(
+                    rules, typed, corrected, wordBefore, mine, System.currentTimeMillis(),
+                )
+                offers = shown
+                updated
+            }
+            setOffers(ticket, offers)
+        }
+    }
+
+    /** Takes back a "Left as you typed it" entry: the correction is made after that word again. */
+    fun removeContextBlock(block: com.typebetter.personal.ContextBlock) = update { it.withoutContextBlock(block) }
+
+    /**
      * A word was finished without a correction. [isKnown] asks the keyboard's dictionary; it is called
      * off the main thread, like the personal dictionary lookup.
      */
@@ -650,6 +698,9 @@ object PersonalWords {
             is StripOffer.Learned -> update { rules ->
                 rules.fixFor(offer.typed)?.takeIf { it.source == Source.LEARNED }?.let { rules.withoutFix(offer.typed) } ?: rules
             }
+            // Changes the text, so the strip hands it to the keyboard (KeyboardManager.undoCorrectionFromChip);
+            // reaching here only ends the chip.
+            is StripOffer.Undo -> Unit
         }
     }
 
@@ -705,7 +756,7 @@ object PersonalWords {
     // Export and import
 
     /** What an import did. [wordsNotAdded]: words it holds that could not be added (dictionary off or failing). */
-    data class ImportSummary(val words: Int, val fixes: Int, val blocks: Int, val wordsNotAdded: Int = 0)
+    data class ImportSummary(val words: Int, val fixes: Int, val blocks: Int, val wordsNotAdded: Int = 0, val spots: Int = 0)
 
     /** Everything, in the export format: what Export writes and the app's own Backup includes. */
     fun exportText(): String =
@@ -732,6 +783,8 @@ object PersonalWords {
         val fixes: Int,
         val blocks: Int,
         val autoFixes: List<Fix>,
+        /** "Left as you typed it" entries ([com.typebetter.personal.ContextBlock]) the file would add. */
+        val spots: Int = 0,
         /** Starter fixes the backup's owner had deleted, taken out again (only on a phone not yet in use). */
         val removedStarter: List<Fix>,
     )
@@ -764,6 +817,7 @@ object PersonalWords {
                 words = result.newWords.count { isValidWord(it) },
                 fixes = result.addedFixes,
                 blocks = result.addedBlocks,
+                spots = result.addedSpots,
                 autoFixes = newFixes.filter { it.mode == com.typebetter.personal.FixMode.AUTO },
                 removedStarter = result.removedStarterFixes,
             )
@@ -792,7 +846,10 @@ object PersonalWords {
             if (merged.removedStarterWords.isNotEmpty()) removeWords(merged.removedStarterWords)
             val added = addWords(merged.newWords)
             val wanted = merged.newWords.count { isValidWord(it) }
-            ImportSummary(added.size, merged.addedFixes, merged.addedBlocks, wordsNotAdded = (wanted - added.size).coerceAtLeast(0))
+            ImportSummary(
+                added.size, merged.addedFixes, merged.addedBlocks,
+                wordsNotAdded = (wanted - added.size).coerceAtLeast(0), spots = merged.addedSpots,
+            )
         }.getOrElse {
             flogError { "TypeBetter: import failed: $it" }
             null
