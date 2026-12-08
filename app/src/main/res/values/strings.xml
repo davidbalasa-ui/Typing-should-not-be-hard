@@ -1416,6 +1416,8 @@
     <string name="clip__paste_item">Paste</string>
     <string name="clip__back_to_text_input">Back to text input</string>
     <string name="clip__cant_paste">This app doesn\'t allow pasting this content.</string>
+    <string name="clipboard__cut_failed" comment="Toast when Cut was pressed but no selected text could be read from the text field; nothing was removed">Couldn\'t cut: no selected text could be read</string>
+    <string name="clipboard__copy_failed" comment="Toast when Copy was pressed but no selected text could be read from the text field; the clipboard is unchanged">Couldn\'t copy: no selected text could be read</string>
     <string name="clipboard__cleared_primary_clip">Cleared primary clip</string>
     <string name="clipboard__cleared_history">Cleared history</string>
     <string name="clipboard__cleared_full_history">Cleared full history</string>

@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -82,6 +83,7 @@ import dev.patrickgold.florisboard.ime.theme.FlorisImeUi
 import dev.patrickgold.florisboard.keyboardManager
 import dev.patrickgold.jetpref.datastore.model.collectAsState as collectPrefAsState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.florisboard.lib.android.AndroidKeyguardManager
 import org.florisboard.lib.android.showShortToast
@@ -131,11 +133,16 @@ fun GifPanel(
     var initialLoading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
+    // The last next-page request failed. Nothing asks again on its own (that would hammer a dead
+    // connection on every scroll); the "Try again" item at the end of the grid clears it.
+    var loadMoreFailed by remember { mutableStateOf(false) }
     // Bumped by "Try again" on the error state, to run the first-page request once more.
     var reloadToken by remember { mutableIntStateOf(0) }
     // The GIF being downloaded and inserted right now. A full GIF is megabytes; without a ring on
-    // the cell a tap on mobile data reads as a tap that did nothing. Taps are ignored while set.
+    // the cell a tap on mobile data reads as a tap that did nothing.
     var insertingId by remember { mutableStateOf<String?>(null) }
+    // The coroutine downloading and inserting [insertingId], so a tap on another GIF can cancel it.
+    var insertJob by remember { mutableStateOf<Job?>(null) }
     // What was sent recently is not for whoever picks up a locked phone, the same rule the emoji
     // and clipboard panels follow.
     val androidKeyguardManager = remember { context.systemService(AndroidKeyguardManager::class) }
@@ -154,6 +161,7 @@ fun GifPanel(
     LaunchedEffect(hasKey, submittedQuery, reloadToken) {
         if (!hasKey) return@LaunchedEffect
         initialLoading = true; loadError = false; gifs = emptyList(); page = 1; hasNext = false
+        loadMoreFailed = false
         GifManager.ensureCustomerId()
         // Remember the term so it shows up as a recent-search chip next time.
         submittedQuery?.takeIf { it.isNotBlank() }?.let {
@@ -177,9 +185,11 @@ fun GifPanel(
     LaunchedEffect(gridState, submittedQuery, hasKey) {
         // A request abandoned by the previous run of this effect no longer clears the flag itself.
         loadingMore = false
-        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
-            .collect { lastVisible ->
-                if (hasKey && hasNext && !loadingMore && gifs.isNotEmpty() && lastVisible >= gifs.size - 6) {
+        // The failed flag is read here too, so clearing it ("Try again") asks again even though the
+        // user has not scrolled.
+        snapshotFlow { (gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) to loadMoreFailed }
+            .collect { (lastVisible, failed) ->
+                if (hasKey && hasNext && !failed && !loadingMore && gifs.isNotEmpty() && lastVisible >= gifs.size - 6) {
                     loadingMore = true
                     try {
                         val next = loadPage(page + 1)
@@ -190,7 +200,8 @@ fun GifPanel(
                         throw e
                     } catch (e: Exception) {
                         // One failed request is not the end of the list: hasNext stays as it was,
-                        // and the next scroll near the end asks for the same page again.
+                        // and the "Try again" item asks for the same page again.
+                        loadMoreFailed = true
                     }
                     loadingMore = false
                 }
@@ -198,14 +209,22 @@ fun GifPanel(
     }
 
     fun insert(item: GifItem) {
-        // One insert at a time: a second tap while a GIF is on its way would send it twice.
-        if (insertingId != null) return
+        // A second tap on the GIF already on its way would send it twice.
+        if (insertingId == item.id) return
+        // A tap on another one means the user changed their mind: that download is dropped (it
+        // stops at once, GifManager.download) and the new GIF goes instead of queueing behind it.
+        insertJob?.cancel()
         insertingId = item.id
-        scope.launch {
+        insertJob = scope.launch {
+            val self = coroutineContext[Job]
             val result = try {
                 GifManager.insertGif(context, item)
             } finally {
-                insertingId = null
+                // Only the latest insert owns the ring; a cancelled one must not clear its successor's.
+                if (insertJob === self) {
+                    insertingId = null
+                    insertJob = null
+                }
             }
             when (result) {
                 EditorInstance.MediaCommitResult.COMMITTED ->
@@ -402,6 +421,26 @@ fun GifPanel(
                                                 insert(item)
                                             },
                                         )
+                                    }
+                                    if (loadMoreFailed && hasNext) {
+                                        item(key = "load-more-retry", span = StaggeredGridItemSpan.FullLine) {
+                                            Box(
+                                                modifier = Modifier.fillMaxWidth().padding(8.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                SnyggText(
+                                                    elementName = FlorisImeUi.SmartbarCandidateWordText.elementName,
+                                                    text = stringRes(R.string.gif__retry),
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(50))
+                                                        .clickable {
+                                                            inputFeedbackController.keyPress(TextKeyData.UNSPECIFIED)
+                                                            loadMoreFailed = false
+                                                        }
+                                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

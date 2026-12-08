@@ -25,6 +25,7 @@ import androidx.core.content.FileProvider
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import dev.patrickgold.florisboard.FlorisImeService
+import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.appContext
 import dev.patrickgold.florisboard.clipboardManager
@@ -974,11 +975,14 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
     fun performClipboardCut(): Boolean {
         autoSpace.setInactive()
         phantomSpace.setInactive()
-        val text = activeContent.selectedText.ifBlank { currentInputConnection()?.getSelectedText(0) }
-        if (!text.isNullOrEmpty()) {
+        // A selection of nothing but spaces or line breaks is still a selection (ClipboardSelection).
+        val text = ClipboardSelection.textToClip(activeContent.selectedText) {
+            currentInputConnection()?.getSelectedText(0)
+        }
+        if (text != null) {
             clipboardManager.addNewPlaintext(outgoingClipText(text))
         } else {
-            appContext.showShortToastSync("Failed to retrieve selected text requested to cut: Eiter selection state is invalid or an error occurred within the input connection.")
+            appContext.showShortToastSync(R.string.clipboard__cut_failed)
             // Nothing reached the clipboard, so nothing is deleted: a cut that cannot copy must not
             // turn into a delete.
             return false
@@ -997,11 +1001,15 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
     fun performClipboardCopy(): Boolean {
         autoSpace.setInactive()
         phantomSpace.setInactive()
-        val text = activeContent.selectedText.ifBlank { currentInputConnection()?.getSelectedText(0) }
+        // Null when nothing could be read, and then the clip the user already has stays: an empty
+        // string must not take its place.
+        val text = ClipboardSelection.textToClip(activeContent.selectedText) {
+            currentInputConnection()?.getSelectedText(0)
+        }
         if (text != null) {
             clipboardManager.addNewPlaintext(outgoingClipText(text))
         } else {
-            appContext.showShortToastSync("Failed to retrieve selected text requested to copy: Eiter selection state is invalid or an error occurred within the input connection.")
+            appContext.showShortToastSync(R.string.clipboard__copy_failed)
         }
         val activeSelection = activeContent.selection
         return setSelection(activeSelection.end, activeSelection.end)
