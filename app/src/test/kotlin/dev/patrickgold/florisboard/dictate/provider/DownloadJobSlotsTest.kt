@@ -18,6 +18,7 @@ import kotlinx.coroutines.runBlocking
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -103,6 +104,42 @@ class DownloadJobSlotsTest {
         assertFalse(slots.owns("b", a))
         slots.release("b", a)
         assertSame(a, slots.current("a"))
+    }
+
+    @Test
+    fun aRestartWaitsForTheWholeChain() {
+        val slots = DownloadJobSlots()
+        // The first download, still running (or cancelled and unwinding: not completed either way).
+        val first = Job()
+        slots.claim("model", first)
+        // A restart that waits for it, cancelled before its body ever ran: it ends at once without
+        // having waited for anything.
+        val second = Job()
+        slots.claim("model", second, after = slots.unfinishedChain("model"))
+        second.cancel()
+        assertNull(slots.unfinished("model"), "the latest job alone says there is nothing to wait for")
+
+        // A third start still finds the first one, which is still using the staging folder.
+        val chain = slots.unfinishedChain("model")
+        assertEquals(listOf(first), chain)
+        val third = Job()
+        slots.claim("model", third, after = chain)
+        assertEquals(listOf(first, third), slots.unfinishedChain("model"))
+
+        first.complete()
+        assertEquals(listOf(third), slots.unfinishedChain("model"))
+        third.complete()
+        assertTrue(slots.unfinishedChain("model").isEmpty())
+    }
+
+    @Test
+    fun aReleasedChainLeavesNothingToWaitFor() {
+        val slots = DownloadJobSlots()
+        val job = Job()
+        slots.claim("model", job, after = listOf(Job().also { it.complete() }))
+        assertEquals(listOf(job), slots.unfinishedChain("model"))
+        slots.release("model", job)
+        assertTrue(slots.unfinishedChain("model").isEmpty())
     }
 
     @Test

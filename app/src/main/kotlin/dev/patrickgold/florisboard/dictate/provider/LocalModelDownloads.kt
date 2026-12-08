@@ -75,8 +75,10 @@ object LocalModelDownloads {
         if (jobs.isRunning(spec.id)) return
         // A download of this model that was cancelled a moment ago may still be unwinding: it only notices
         // at its next network read, which can wait out the whole read timeout. It shares the staging
-        // folder with this one, so this one waits for it instead of starting beside it (A3-05).
-        val previous = jobs.unfinished(spec.id)
+        // folder with this one, so this one waits for it instead of starting beside it (A3-05). All of
+        // them: a restart cancelled before it ran never waited for the one before it, which is still
+        // unwinding, so the wait follows the whole chain rather than the latest job alone.
+        val previous = jobs.unfinishedChain(spec.id)
         _state.update { it + (spec.id to State(spec.id, 0)) }
         ModelDownloadService.start(appContext)
         // Lazy, so the job is registered before any of it runs: its checks below ask whether it is still
@@ -84,7 +86,7 @@ object LocalModelDownloads {
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val self = coroutineContext[Job]
             try {
-                previous?.join()
+                previous.forEach { it.join() }
                 LocalModelManager.download(appContext, spec) { done, total ->
                     val pct = if (total > 0) (done * 100 / total).toInt().coerceIn(0, 100) else 0
                     val cur = _state.value[spec.id]
@@ -116,11 +118,11 @@ object LocalModelDownloads {
             } finally {
                 // Cancelled while still waiting for the one before: stay registered until that one has
                 // ended too, so the next restart goes on waiting for it.
-                if (previous != null && !previous.isCompleted) withContext(NonCancellable) { previous.join() }
+                if (previous.any { !it.isCompleted }) withContext(NonCancellable) { previous.forEach { it.join() } }
                 jobs.release(spec.id, self)
             }
         }
-        jobs.claim(spec.id, job)
+        jobs.claim(spec.id, job, after = previous)
         job.start()
     }
 
