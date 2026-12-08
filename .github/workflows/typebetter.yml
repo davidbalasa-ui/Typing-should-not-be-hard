@@ -1,6 +1,7 @@
 # Builds, tests and publishes the TypeBetter keyboard.
 #
-# - Every push and pull request: run the unit tests and build a release APK.
+# - Every push and pull request: run the unit tests and build a release APK. (A push to a work branch
+#   with an open pull request is built once, by the pull request; see the gate job.)
 # - Push to main: publish the APK as a GitHub release (Obtainium installs and updates from these), with
 #   the matching Play app bundle (TypeBetter.aab) beside it. If the repository variables
 #   PLAY_GCP_PROJECT_NUMBER and PLAY_SERVICE_ACCOUNT are set (keyless sign-in), or else the secret
@@ -56,10 +57,19 @@ jobs:
         run: |
           build=true
           if [ "$EVENT" = "push" ] && [ "$BRANCH" != "main" ]; then
-            open=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" --jq length 2>/dev/null || echo 0)
-            if [ "${open:-0}" -gt 0 ] 2>/dev/null; then
-              build=false
-              echo "::notice::$BRANCH has an open pull request, so its pull request build tests this push. Skipping the duplicate."
+            pr=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" --jq '.[0].number // empty' 2>/dev/null || true)
+            if [ -n "$pr" ]; then
+              # GitHub starts no pull request build while the branch conflicts with main, so skip only
+              # once it says the branch merges cleanly (the answer takes a few seconds after a push).
+              for attempt in 1 2 3 4 5; do
+                mergeable=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '.mergeable' 2>/dev/null || true)
+                if [ "$mergeable" = "true" ] || [ "$mergeable" = "false" ]; then break; fi
+                sleep 4
+              done
+              if [ "$mergeable" = "true" ]; then
+                build=false
+                echo "::notice::$BRANCH has open pull request #$pr, whose build tests this push merged with main. Skipping the duplicate."
+              fi
             fi
           fi
           echo "build=$build" >> "$GITHUB_OUTPUT"

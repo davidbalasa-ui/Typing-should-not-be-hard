@@ -27,4 +27,5 @@ What to do:
 
 `release-cert.sha256` is the fingerprint of the key's public certificate (safe to publish). Every build that
 is about to be published is checked against it, so a build signed with any other key stops before it
-reaches GitHub releases or Google Play.
+reaches GitHub releases or Google Play. If the key is ever replaced on purpose, put the new fingerprint in that file
+in the same change, or every main build stops at that check.
