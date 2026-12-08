@@ -378,7 +378,10 @@ fun RestoreScreen() = FlorisScreen {
                 when {
                     // Not a silent skip any more: the user is told this part did not come back.
                     summary == null -> context.getString(R.string.typebetter__restore_lists_failed)
-                    summary.wordsNotAdded > 0 -> context.getString(R.string.typebetter__restore_words_missing)
+                    // Only for a read or insert that failed. With the personal dictionary switched off by the
+                    // user, its words are left out on purpose, like the dictionary file above (no dao, skipped).
+                    summary.wordsNotAdded > 0 && prefs.dictionary.enableFlorisUserDictionary.get() ->
+                        context.getString(R.string.typebetter__restore_words_missing)
                     else -> null
                 }
             }
@@ -499,9 +502,10 @@ fun RestoreScreen() = FlorisScreen {
                                 context.showLongToast(R.string.backup_and_restore__restore__success)
                             } else {
                                 // The rest is restored; this says which part of My words and corrections is not.
+                                // Not the "Failed to restore" message: the restore went through.
                                 context.showLongToast(
-                                    R.string.backup_and_restore__restore__failure,
-                                    "error_message" to personalListsNote,
+                                    R.string.typebetter__restore_partial,
+                                    "note" to personalListsNote,
                                 )
                             }
                             navController.navigateUp()

@@ -72,6 +72,55 @@ class StoreFilesTest {
     }
 
     @Test
+    fun `a list emptied on purpose stays empty after a restart`() {
+        val file = File(dir, "word-usage.tsv")
+        val temp = File(dir, "word-usage.tsv.tmp")
+        val bak = File(dir, "word-usage.tsv.bak")
+        val usage = WordUsage { 1_000L }
+        // Counted and saved twice, so both the file and its .bak hold the count.
+        usage.note("en", "got")
+        StoreFiles.saveWordUsage(usage.toText(), file, temp, bak, primaryGood = false)
+        usage.note("en", "got")
+        StoreFiles.saveWordUsage(usage.toText(), file, temp, bak, primaryGood = true)
+        assertEquals(1.0, WordUsage { 1_000L }.also { it.load(bak.readText()) }.scoreOf("en", "got"))
+        assertEquals(2.0, WordUsage { 1_000L }.also { it.load(file.readText()) }.scoreOf("en", "got"))
+
+        // The last counted word is forgotten, and that is saved.
+        usage.forget("en", "got", weight = 2.0)
+        assertEquals("", usage.toText())
+        StoreFiles.saveWordUsage(usage.toText(), file, temp, bak, primaryGood = true)
+
+        // The next start: nothing comes back from the .bak.
+        val restarted = WordUsage { 1_000L }
+        assertNull(StoreFiles.loadWordUsage(restarted, listOf(file, bak)))
+        assertEquals(0.0, restarted.scoreOf("en", "got"))
+        assertEquals("", restarted.toText())
+        assertEquals(false, temp.exists())
+    }
+
+    @Test
+    fun `a save keeps the version it replaces as the backup, but never an empty or unproven one`() {
+        val file = File(dir, "word-usage.tsv")
+        val temp = File(dir, "word-usage.tsv.tmp")
+        val bak = File(dir, "word-usage.tsv.bak").apply { writeText(usageText("old")) }
+        // The saved file was damaged and the counts came from the .bak: the damaged file must not replace it.
+        file.writeBytes(ByteArray(64))
+        StoreFiles.saveWordUsage(usageText("old", "new"), file, temp, bak, primaryGood = false)
+        assertEquals(usageText("old"), bak.readText())
+        assertEquals(usageText("old", "new"), file.readText())
+        // A good file is kept as the .bak by the save that replaces it.
+        StoreFiles.saveWordUsage(usageText("newer"), file, temp, bak, primaryGood = true)
+        assertEquals(usageText("old", "new"), bak.readText())
+        // After an emptied list, the first new count does not turn the empty file into the .bak.
+        StoreFiles.saveWordUsage("", file, temp, bak, primaryGood = true)
+        StoreFiles.saveWordUsage(usageText("again"), file, temp, bak, primaryGood = true)
+        assertEquals(false, bak.exists())
+        val restarted = WordUsage { 1_000L }
+        assertEquals(file, StoreFiles.loadWordUsage(restarted, listOf(file, bak)))
+        assertEquals(3.0, restarted.scoreOf("en", "again"))
+    }
+
+    @Test
     fun `counts made before the file loaded are kept on top of it`() {
         val file = File(dir, "word-usage.tsv").apply { writeText("") }
         val bak = File(dir, "word-usage.tsv.bak").apply { writeText(usageText("got")) }

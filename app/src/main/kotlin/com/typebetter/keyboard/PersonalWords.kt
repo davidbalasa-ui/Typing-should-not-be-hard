@@ -457,7 +457,9 @@ object PersonalWords {
      * the old spelling, which typing the typo then still produced.
      */
     private fun carryRulesOver(old: String, new: String) {
-        if (_rules.value.withWordRenamed(old, new) === _rules.value) return
+        // Before the saved rules have loaded, the lists here are still empty and the rename looks like it
+        // changes nothing: it is queued all the same ([update]) and replayed on the rules once they are in.
+        if (ready && _rules.value.withWordRenamed(old, new) === _rules.value) return
         update { it.withWordRenamed(old, new) }
     }
 
@@ -806,6 +808,12 @@ object PersonalWords {
         /** Written, My words included (or honestly empty). */
         DONE,
 
+        /**
+         * Written, but My words could not be read: the file holds the words of the last successful read or of
+         * the newest weekly copy, which may not be all of them.
+         */
+        DONE_WORDS_MAYBE_INCOMPLETE,
+
         /** Written, but My words could not be read and none could be put in: the file holds the other lists only. */
         DONE_WITHOUT_WORDS,
 
@@ -821,7 +829,11 @@ object PersonalWords {
         context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
             out.write(made.text.toByteArray(Charsets.UTF_8))
         } ?: error("no output stream")
-        if (made.wordsRead || made.words > 0) ExportResult.DONE else ExportResult.DONE_WITHOUT_WORDS
+        when {
+            made.wordsRead -> ExportResult.DONE
+            made.words > 0 -> ExportResult.DONE_WORDS_MAYBE_INCOMPLETE
+            else -> ExportResult.DONE_WITHOUT_WORDS
+        }
     }.getOrElse {
         flogError { "TypeBetter: export failed: $it" }
         ExportResult.FAILED
