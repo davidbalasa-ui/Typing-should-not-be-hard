@@ -14,6 +14,7 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import kotlin.test.AfterTest
+import kotlin.test.assertContentEquals
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -131,5 +132,120 @@ class RecordingFilesTest {
     fun aSweepOfAMissingFolderDoesNothing() {
         assertEquals(0, RecordingFiles.sweep(File(dir, "absent")))
         assertNotEquals(RecordingFiles.next(dir), RecordingFiles.next(dir))
+    }
+
+    // --- A3-02: a recording the process died in the middle of ---------------------------------------
+
+    /** What a dead process leaves: the placeholder header, [bytes] of PCM, and no stop to patch it. */
+    private fun orphan(name: String, bytes: Int, recoverable: Boolean = true, lastModified: Long? = null): File {
+        val file = File(dir, name)
+        file.writeBytes(ByteArray(AudioWav.HEADER_SIZE) + ByteArray(bytes) { (it % 97 + 1).toByte() })
+        lastModified?.let { file.setLastModified(it) }
+        if (recoverable) RecordingFiles.recoverableMarker(file).writeBytes(ByteArray(0))
+        return file
+    }
+
+    private fun orphanName(n: Int) = "${RecordingFiles.PREFIX}1000_${900_000 + n}${RecordingFiles.SUFFIX}"
+
+    private fun le32(bytes: ByteArray, at: Int): Long =
+        (bytes[at].toLong() and 0xff) or ((bytes[at + 1].toLong() and 0xff) shl 8) or
+            ((bytes[at + 2].toLong() and 0xff) shl 16) or ((bytes[at + 3].toLong() and 0xff) shl 24)
+
+    @Test
+    fun theDataLengthOfAnUnfinishedRecordingIsWhatFollowsTheHeaderInWholeSamples() {
+        assertEquals(0L, RecordingFiles.orphanDataBytes(0L))
+        assertEquals(0L, RecordingFiles.orphanDataBytes(AudioWav.HEADER_SIZE.toLong() - 1))
+        assertEquals(0L, RecordingFiles.orphanDataBytes(AudioWav.HEADER_SIZE.toLong()))
+        assertEquals(64_000L, RecordingFiles.orphanDataBytes(AudioWav.HEADER_SIZE + 64_000L))
+        // A frame cut off half-way by the crash ends on a half sample, which is not audio.
+        assertEquals(64_000L, RecordingFiles.orphanDataBytes(AudioWav.HEADER_SIZE + 64_001L))
+        // Never more than a WAV header can say, and still whole samples.
+        val huge = RecordingFiles.orphanDataBytes(Long.MAX_VALUE / 2)
+        assertEquals(RecordingFiles.MAX_WAV_DATA_BYTES, huge)
+        assertEquals(0L, huge % 2)
+        assertTrue(36L + huge <= 0xFFFF_FFFFL)
+    }
+
+    @Test
+    fun anUnfinishedRecordingIsOfferedWithItsHeaderRepaired() {
+        val file = orphan(orphanName(1), bytes = 5 * 32_000 + 1)
+
+        val found = RecordingFiles.collectOrphans(dir)
+
+        assertEquals(1, found.size)
+        assertEquals(file.absolutePath, found[0].file.absolutePath)
+        assertEquals(5L * 32_000, found[0].dataBytes)
+        assertEquals(5L, found[0].seconds)
+        val bytes = file.readBytes()
+        assertEquals(AudioWav.HEADER_SIZE + 5L * 32_000, bytes.size.toLong())
+        assertContentEquals(AudioWav.header(16_000, 1, 16, 5L * 32_000), bytes.copyOfRange(0, AudioWav.HEADER_SIZE))
+        assertEquals(5L * 32_000, le32(bytes, 40))
+        assertEquals(36L + 5L * 32_000, le32(bytes, 4))
+        // The repaired file is one the in-place join accepts, which is how it joins a waiting recording.
+        val waiting = File(dir, "waiting.wav").apply {
+            writeBytes(AudioWav.header(16_000, 1, 16, 4) + byteArrayOf(1, 0, 2, 0))
+        }
+        assertTrue(AudioConcat.appendInPlace(waiting, file))
+        assertEquals(AudioWav.HEADER_SIZE + 4L + 5L * 32_000, waiting.length())
+
+        RecordingFiles.release(found[0])
+        assertFalse(file.exists())
+        assertFalse(RecordingFiles.recoverableMarker(file).exists())
+    }
+
+    @Test
+    fun aSensitiveOrUnknownFieldsRecordingIsDeletedNotOffered() {
+        val unmarked = orphan(orphanName(2), bytes = 10 * 32_000, recoverable = false)
+
+        assertTrue(RecordingFiles.collectOrphans(dir).isEmpty())
+        assertFalse(unmarked.exists())
+    }
+
+    @Test
+    fun anEmptyOrTooShortRecordingIsDeletedWithItsMarker() {
+        val empty = orphan(orphanName(3), bytes = 0)
+        val tap = orphan(orphanName(4), bytes = (RecordingFiles.MIN_ORPHAN_BYTES - 2).toInt())
+
+        assertTrue(RecordingFiles.collectOrphans(dir).isEmpty())
+        assertFalse(empty.exists())
+        assertFalse(tap.exists())
+        assertFalse(RecordingFiles.recoverableMarker(empty).exists())
+        assertFalse(RecordingFiles.recoverableMarker(tap).exists())
+    }
+
+    @Test
+    fun aRecordingStillBeingMadeInThisProcessIsLeftAlone() {
+        val live = RecordingFiles.next(dir)
+        live.writeBytes(ByteArray(AudioWav.HEADER_SIZE + 10 * 32_000))
+        RecordingFiles.recoverableMarker(live).writeBytes(ByteArray(0))
+        val before = live.readBytes()
+
+        assertTrue(RecordingFiles.collectOrphans(dir).isEmpty())
+        assertContentEquals(before, live.readBytes())
+        assertTrue(RecordingFiles.recoverableMarker(live).exists())
+        // A swept folder keeps it too, and a dead process's marked recording, however old.
+        val old = orphan(orphanName(5), bytes = 32_000, lastModified = 1_000L)
+        RecordingFiles.sweep(dir, nowMillis = 10L * RecordingFiles.STALE_AFTER_MS)
+        assertTrue(old.exists())
+    }
+
+    @Test
+    fun strayMarkersAndLeftoverSegmentsGoOrphansComeOldestFirst() {
+        val stray = RecordingFiles.recoverableMarker(File(dir, orphanName(6)))
+        stray.writeBytes(ByteArray(0))
+        val segment = File(dir, "dictate_seg_77.wav").apply { writeBytes(ByteArray(100)) }
+        val newer = orphan(orphanName(7), bytes = 2 * 32_000, lastModified = 2_000_000L)
+        val older = orphan(orphanName(8), bytes = 3 * 32_000, lastModified = 1_000_000L)
+
+        val found = RecordingFiles.collectOrphans(dir)
+
+        assertEquals(listOf(older.absolutePath, newer.absolutePath), found.map { it.file.absolutePath })
+        assertFalse(stray.exists())
+        assertFalse(segment.exists())
+    }
+
+    @Test
+    fun noLiveFolderMeansNothingToOffer() {
+        assertTrue(RecordingFiles.collectOrphans(File(dir, "absent")).isEmpty())
     }
 }

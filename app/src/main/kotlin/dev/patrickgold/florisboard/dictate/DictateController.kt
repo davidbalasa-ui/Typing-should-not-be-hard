@@ -1638,9 +1638,18 @@ object DictateController {
         recordingFieldSensitive = isSensitiveFieldWithoutAsking(appContext)
         if (outputTarget == OutputTarget.OVERLAY) {
             recordingFieldProbe = scope.launch {
-                if (isSensitiveDictationField(appContext)) recordingFieldSensitive = true
+                if (isSensitiveDictationField(appContext)) {
+                    recordingFieldSensitive = true
+                } else if (!recordingFieldSensitive) {
+                    // Known to be an ordinary field now: the recording may outlive this process (A3-02). A
+                    // recorder that does not exist yet is marked by the start itself, below.
+                    recorder?.markRecoverable()
+                }
             }
         }
+        // A recording a previous process died in the middle of is taken in before this one starts (A3-02),
+        // so it joins the interrupted-recording slot and is never mistaken for this one's.
+        adoptOrphanedRecordings(appContext)
         // Starting a fresh recording supersedes a failed retry's kept audio, so that is dropped instead
         // of leaving a stale offer behind. An interrupted recording is not: it was never sent and has no
         // history row, so this would be the only copy going, on a tap that says nothing about it (audit
@@ -1708,6 +1717,9 @@ object DictateController {
                     }, startRequestedAt = startRequestedAt,
                         keepFiles = setOfNotNull(retained?.file, inFlightAudio, carryOverAudio, queuedSecondPart?.file))
                 }
+                // Only an ordinary field's recording may be offered again after the process dies (A3-02); a
+                // password or incognito field's, or one whose field is still being asked about, is not (#383).
+                if (!recordingFieldSensitive && recordingFieldProbe?.isActive != true) recorder?.markRecoverable()
                 Log.i(
                     LATENCY_LOG_TAG,
                     "phase=captureStarted phaseMs=${SystemClock.elapsedRealtime() - startRequestedAt} " +
@@ -4529,18 +4541,85 @@ object DictateController {
      */
     fun maybeOfferInterruptedRecording(context: Context): Boolean {
         if (_state.value !is UiState.Idle) return false
-        if (!prefs.dictate.interruptedAudioPending.get()) return false
+        // A recording the last process died in the middle of (A3-02) is offered here like any other.
+        // Its marker is written in the background, so what the slot now holds is taken from the answer.
+        val adopted = adoptOrphanedRecordings(context.applicationContext)
+        if (adopted == null && !prefs.dictate.interruptedAudioPending.get()) return false
         val file = interruptedAudioFile(context)
         if (!file.exists() || file.length() == 0L) {
             scope.launch { clearInterruptedAudioPref() }
             return false
         }
-        val seconds = prefs.dictate.interruptedAudioSeconds.get()
-        retained = RetainedAudio(file, RetainReason.INTERRUPTED, prefs.dictate.interruptedAudioLive.get(), seconds)
+        val seconds = adopted?.seconds ?: prefs.dictate.interruptedAudioSeconds.get()
+        val live = adopted?.live ?: prefs.dictate.interruptedAudioLive.get()
+        retained = RetainedAudio(file, RetainReason.INTERRUPTED, live, seconds)
         // Held by the chip again, which protects it from here on.
         interruptedWaiting = null
         _state.value = UiState.Interrupted(seconds)
         return true
+    }
+
+    /** Whether this process has looked for a recording a previous one died in the middle of (A3-02). */
+    private var orphansAdopted = false
+
+    /** What the interrupted slot holds after [adoptOrphanedRecordings] put something in it. */
+    private class AdoptedSlot(val seconds: Long, val live: Boolean)
+
+    /**
+     * Takes in the recordings a previous process was still making when it died (audit A3-02): a crash, an
+     * out-of-memory kill, an update being installed. They used to be in the cache folder, which every start
+     * empties; now they survive in the live folder ([RecordingFiles.collectOrphans] repairs their headers and
+     * deletes a password or incognito field's, an empty one and a mere tap) and go to the interrupted slot,
+     * so the user gets the usual "recording interrupted" chip. One that is already waiting there gets the
+     * new one added onto its end, as [stashRecording] does. Runs once per process, before its first
+     * recording; returns what the slot now holds, or null when nothing was taken in.
+     *
+     * An orphan is never sent as a spoken instruction: what mode it was made in died with the process.
+     */
+    private fun adoptOrphanedRecordings(appContext: Context): AdoptedSlot? {
+        if (orphansAdopted) return null
+        // The chip, a continuation or a request may hold the slot: not now, the next call does it.
+        if (retained?.reason == RetainReason.INTERRUPTED || carryOverAudio != null ||
+            _state.value is UiState.Transcribing || _state.value is UiState.Rewording
+        ) return null
+        orphansAdopted = true
+        val orphans = RecordingFiles.collectOrphans(RecordingFiles.liveDir(appContext.noBackupFilesDir))
+        if (orphans.isEmpty()) return null
+        val dest = interruptedAudioFile(appContext)
+        var held = prefs.dictate.interruptedAudioPending.get() && dest.exists() && dest.length() > 0L
+        var seconds = if (held) prefs.dictate.interruptedAudioSeconds.get().coerceAtLeast(0L) else 0L
+        var adopted = false
+        for (orphan in orphans) {
+            val taken = if (held) {
+                AudioConcat.appendInPlace(dest, orphan.file)
+            } else {
+                runCatching {
+                    dest.parentFile?.mkdirs()
+                    dest.delete()
+                    if (!orphan.file.renameTo(dest)) {
+                        orphan.file.copyTo(dest, overwrite = true)
+                    }
+                }.isSuccess && dest.exists() && dest.length() > 0L
+            }
+            // Not taken (storage full, most likely): left where it is, still marked, for a later process.
+            if (!taken) continue
+            RecordingFiles.release(orphan)
+            Log.i(LATENCY_LOG_TAG, "phase=orphanRecovered seconds=${orphan.seconds}")
+            seconds += orphan.seconds
+            held = true
+            adopted = true
+        }
+        if (!adopted) return null
+        interruptedWaiting = dest
+        val keptSeconds = seconds
+        // Live only if every part was (see [stashRecording]), and an orphan's mode is not known.
+        val keptLive = false
+        scope.launch {
+            prefs.dictate.interruptedAudioSeconds.set(keptSeconds)
+            prefs.dictate.interruptedAudioLive.set(keptLive)
+            prefs.dictate.interruptedAudioPending.set(true)
+        }
+        return AdoptedSlot(keptSeconds, keptLive)
     }
 
     /** Clears the persisted interrupted-audio marker (best-effort; the file itself is handled separately). */
