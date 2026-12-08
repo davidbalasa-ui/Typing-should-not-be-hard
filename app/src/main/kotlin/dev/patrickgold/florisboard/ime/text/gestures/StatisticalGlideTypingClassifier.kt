@@ -82,6 +82,13 @@ class StatisticalGlideTypingClassifier internal constructor(
     private var currentSubtype: Subtype? = null
     val ready: Boolean
         get() = currentSubtype == layoutSubtype && wordDataSubtype == layoutSubtype && wordDataSubtype != null
+
+    /**
+     * The language of the layout the index was last built for. A build for a new language that failed leaves
+     * this, and [ready], on the previous one; the glide manager compares it with the language it handed over.
+     */
+    val builtSubtype: Subtype?
+        get() = layoutSubtype
     private val prunerCache = LruCache<Subtype, Pruner>(PRUNER_CACHE_SIZE)
 
     /**

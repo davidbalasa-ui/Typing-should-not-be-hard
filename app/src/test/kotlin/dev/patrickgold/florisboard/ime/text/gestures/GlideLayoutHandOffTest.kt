@@ -24,7 +24,10 @@ class GlideLayoutHandOffTest {
 
     private data class Request(val keys: String, val subtype: String, val width: Float)
 
-    private fun handOff() = GlideLayoutHandOff<Request> { it.keys to it.subtype }
+    /** The hand-off's clock, in milliseconds. */
+    private var now = 1_000L
+
+    private fun handOff() = GlideLayoutHandOff<Request>(clockMs = { now }) { it.keys to it.subtype }
 
     @Test
     fun `settled before any layout is offered`() {
@@ -89,6 +92,7 @@ class GlideLayoutHandOffTest {
         h.offer(Request("qwerty", "en", 100f))
         assertFailsWith<IllegalStateException> { h.drain { error("vocabulary could not be read") } }
         assertTrue(h.isSettled, "glide must not wait forever on a failed build")
+        now += GlideLayoutHandOff.RETRY_AFTER_MS
         assertTrue(h.offer(Request("qwerty", "en", 100f)), "the failed build is retried")
         h.drain { }
         assertTrue(h.isSettled)
@@ -125,10 +129,35 @@ class GlideLayoutHandOffTest {
         h.offer(Request("qwerty", "en", 100f))
         assertFailsWith<OutOfMemoryError> { h.drain { throw OutOfMemoryError("pruner") } }
         assertTrue(h.isSettled)
+        now += GlideLayoutHandOff.RETRY_AFTER_MS
         assertTrue(h.offer(Request("qwerty", "en", 100f)))
         val applied = mutableListOf<String>()
         h.drain { applied.add(it.keys) }
         assertEquals(listOf("qwerty"), applied)
+    }
+
+    @Test
+    fun `a failed layout is not built again on every recomposition, only after a pause`() {
+        val h = handOff()
+        h.offer(Request("qwerty", "en", 100f))
+        assertFailsWith<IllegalStateException> { h.drain { error("vocabulary could not be read") } }
+        now += 100
+        assertFalse(h.offer(Request("qwerty", "en", 100f)), "the next frame must not rebuild it")
+        now += GlideLayoutHandOff.RETRY_AFTER_MS - 101
+        assertFalse(h.offer(Request("qwerty", "en", 100f)), "nor any frame within the pause")
+        assertTrue(h.isSettled, "a dropped retry leaves nothing to wait for")
+        now += 1
+        assertTrue(h.offer(Request("qwerty", "en", 100f)), "once the pause is over it is retried")
+    }
+
+    @Test
+    fun `another layout is taken at once while a failed one is held back`() {
+        val h = handOff()
+        h.offer(Request("qwerty", "en", 100f))
+        assertFailsWith<IllegalStateException> { h.drain { error("boom") } }
+        assertTrue(h.offer(Request("qwertz", "de", 100f)), "switching language must not wait for the pause")
+        h.drain { }
+        assertFalse(h.offer(Request("qwerty", "en", 100f)), "switching back within the pause does not rebuild")
     }
 
     @Test

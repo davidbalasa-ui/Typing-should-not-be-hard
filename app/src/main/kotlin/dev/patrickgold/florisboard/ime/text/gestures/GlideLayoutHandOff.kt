@@ -22,13 +22,25 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * is skipped.
  *
  * An offer equal (by [identity]) to the previous one is dropped, as the classifier itself drops a duplicate
- * layout, unless applying the previous one failed: then it is offered again so the build is retried.
+ * layout, unless applying the previous one failed: then it is offered again so the build is retried — but not
+ * the very layout that failed within [retryAfterMs] of its failure (A8-01 review): the keyboard hands its
+ * layout over on every recomposition, and a build that keeps failing must not be redone at that pace.
+ * [clockMs] is a monotonic clock in milliseconds.
  *
  * [offer] and [isSettled] are called on one thread (the main thread), [drain] on one worker at a time (the
  * glide manager's serial writer, under the classifier's write lock). The queue publishes each request safely
  * to the worker; the counters are volatile.
  */
-internal class GlideLayoutHandOff<T : Any>(private val identity: (T) -> Any) {
+internal class GlideLayoutHandOff<T : Any>(
+    private val retryAfterMs: Long = RETRY_AFTER_MS,
+    private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val identity: (T) -> Any,
+) {
+    companion object {
+        /** How long the same layout is not built again after its build failed. */
+        const val RETRY_AFTER_MS = 5_000L
+    }
+
     private val pending = ConcurrentLinkedQueue<Pair<Int, T>>()
 
     // Offering thread only.
@@ -43,6 +55,10 @@ internal class GlideLayoutHandOff<T : Any>(private val identity: (T) -> Any) {
     @Volatile
     private var lastFailed = false
 
+    /** The identity of the last request whose build failed, and when ([clockMs]); written by the worker. */
+    @Volatile
+    private var failure: Pair<Any, Long>? = null
+
     /** Queues [request]; false if it repeats the last one and so was dropped. */
     fun offer(request: T): Boolean = offer(identity(request)) { request }
 
@@ -53,6 +69,8 @@ internal class GlideLayoutHandOff<T : Any>(private val identity: (T) -> Any) {
      */
     fun offer(id: Any, build: () -> T): Boolean {
         if (!lastFailed && id == lastIdentity) return false
+        val failed = failure
+        if (failed != null && failed.first == id && clockMs() - failed.second < retryAfterMs) return false
         val request = build()
         lastIdentity = id
         val generation = requested + 1
@@ -72,6 +90,7 @@ internal class GlideLayoutHandOff<T : Any>(private val identity: (T) -> Any) {
                 apply(request)
                 lastFailed = false
             } catch (e: Throwable) {
+                failure = identity(request) to clockMs()
                 lastFailed = true
                 throw e
             } finally {

@@ -2969,7 +2969,14 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
 
     override fun onInputKeyUp(data: KeyData) = activeState.batchEdit {
         // A glide lifted just before this key is written first, so the key acts behind its word (audit A2-06).
-        if (glideTypingManager.isInitialized()) glideTypingManager.value.flushPendingCommit()
+        // One that cannot be written in time is dropped if this key writes text, so it never lands behind or
+        // inside what is typed now (A8-01 review); Shift and the layer keys write none (except Shift over a
+        // selection, which cycles its capitals) and leave it to be written once it is decoded.
+        if (glideTypingManager.isInitialized()) {
+            val keyWritesText = !CorrectionUndo.keepsUndo(data.code) ||
+                editorInstance.activeContent.selection.isSelectionMode
+            glideTypingManager.value.flushPendingCommit(keyWritesText)
+        }
         // Both undos last until the next keystroke that edits: anything but a plain backspace lets them
         // go, and the expansion and the correction re-arm themselves further down (issues #283, #295).
         // Shift and the layer keys change no text, so they keep it (CorrectionUndo.keepsUndo) — except
