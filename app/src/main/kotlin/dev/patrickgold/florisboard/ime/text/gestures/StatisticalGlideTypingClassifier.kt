@@ -246,29 +246,38 @@ class StatisticalGlideTypingClassifier internal constructor(
     }
 
     private val lruSuggestionCache = LruCache<Pair<Gesture, Int>, List<String>>(SUGGESTION_CACHE_SIZE)
-    override fun getSuggestions(maxSuggestionCount: Int, gestureCompleted: Boolean): List<String> {
-        return when (val cached = lruSuggestionCache.get(Pair(this.gesture, maxSuggestionCount))) {
-            null -> {
-                val suggestions = unCachedGetSuggestions(maxSuggestionCount)
-                lruSuggestionCache.put(Pair(this.gesture.clone(), maxSuggestionCount), suggestions)
+    override fun getSuggestions(maxSuggestionCount: Int, gestureCompleted: Boolean): List<String> =
+        getSuggestions(this.gesture.clone(), maxSuggestionCount)
 
-                suggestions
-            }
-            else -> {
-                cached
-            }
-        }
+    /**
+     * Decodes [path], a copy of a glide's path that nothing else writes to ([snapshotGesture],
+     * [detachGesture]). The live path is written on the main thread as the finger moves, and a decode
+     * running on a worker used to read it while it grew, or after the next glide had begun in it (audit A2-06).
+     */
+    fun getSuggestions(path: Gesture, maxSuggestionCount: Int): List<String> {
+        val cacheKey = Pair(path, maxSuggestionCount)
+        lruSuggestionCache.get(cacheKey)?.let { return it }
+        return unCachedGetSuggestions(path, maxSuggestionCount).also { lruSuggestionCache.put(cacheKey, it) }
     }
 
-    private fun unCachedGetSuggestions(maxSuggestionCount: Int): List<String> {
+    /** A copy of the glide's path as it stands, for a preview decoded while the finger goes on. Main thread. */
+    fun snapshotGesture(): Gesture = gesture.clone()
+
+    /**
+     * The finished glide's path, handed over for its decode; the classifier starts the next glide on an empty
+     * one, so a quick second glide neither lengthens nor wipes the first one's path. Main thread.
+     */
+    fun detachGesture(): Gesture = gesture.clone().also { gesture.clear() }
+
+    private fun unCachedGetSuggestions(path: Gesture, maxSuggestionCount: Int): List<String> {
         val candidates = arrayListOf<String>()
         val candidateWeights = arrayListOf<Float>()
         val key = keys.firstOrNull() ?: return listOf()
         val radius = min(key.visibleBounds.height, key.visibleBounds.width)
-        var remainingWords = pruner.pruneByExtremities(gesture, this.keys)
-        val userGesture = gesture.resample(SAMPLING_POINTS)
+        var remainingWords = pruner.pruneByExtremities(path, this.keys)
+        val userGesture = path.resample(SAMPLING_POINTS)
         val normalizedUserGesture: Gesture = userGesture.normalizeByBoxSide()
-        remainingWords = pruner.pruneByLength(gesture, remainingWords, keyMap, keys)
+        remainingWords = pruner.pruneByLength(path, remainingWords, keyMap, keys)
 
         val usageBoost = vocabulary.usageBoosts(currentSubtype!!)
         for (word in remainingWords) {
@@ -751,10 +760,15 @@ class StatisticalGlideTypingClassifier internal constructor(
             return true
         }
 
+        // Over the points in use only, as [equals] compares them: hashing the whole buffer (with whatever an
+        // earlier, longer glide left behind it) gave equal paths different hashes, so the suggestion cache
+        // never answered the commit with what the last preview had just worked out.
         override fun hashCode(): Int {
-            var result = xs.contentHashCode()
-            result = 31 * result + ys.contentHashCode()
-            result = 31 * result + size
+            var result = size
+            for (i in 0 until size) {
+                result = 31 * result + xs[i].hashCode()
+                result = 31 * result + ys[i].hashCode()
+            }
             return result
         }
     }

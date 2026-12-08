@@ -187,4 +187,36 @@ class GlideGeometryTest {
             assertEquals(word, glide.swipe(board.trace(word, step = 12f)).firstOrNull(), "swiping $word")
         }
     }
+
+    // ── Ordering (audit A2-06) ────────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `two paths with the same points are equal and hash alike, whatever an earlier glide left behind`() {
+        val fresh = StatisticalGlideTypingClassifier.Gesture()
+        fresh.addPoint(1f, 2f)
+        fresh.addPoint(3f, 4f)
+        val reused = StatisticalGlideTypingClassifier.Gesture()
+        repeat(7) { reused.addPoint(it * 10f, 99f) }
+        reused.clear()
+        reused.addPoint(1f, 2f)
+        reused.addPoint(3f, 4f)
+        assertEquals(fresh, reused)
+        assertEquals(fresh.hashCode(), reused.hashCode())
+    }
+
+    @Test
+    fun `a lifted glide keeps its own path while the next glide begins`() {
+        val board = Board()
+        board.layOut(1080f)
+        val glide = StatisticalGlideTypingClassifier(FixedVocabulary(vocabulary))
+        glide.setLayout(board.keys, SUBTYPE)
+        glide.clear()
+        board.trace("keyboard", step = 12f).forEach { glide.addGesturePoint(it) }
+        val lifted = glide.detachGesture()
+        assertTrue(glide.snapshotGesture().isEmpty, "the next glide starts on an empty path")
+        // The next glide is already under way before the first one is decoded.
+        board.trace("that", step = 12f).forEach { glide.addGesturePoint(it) }
+        assertEquals("keyboard", glide.getSuggestions(lifted, 8).firstOrNull())
+        assertEquals("that", glide.getSuggestions(glide.detachGesture(), 8).firstOrNull())
+    }
 }

@@ -87,6 +87,7 @@ import dev.patrickgold.florisboard.lib.lowercase
 import dev.patrickgold.florisboard.lib.titlecase
 import dev.patrickgold.florisboard.lib.uppercase
 import dev.patrickgold.florisboard.lib.util.InputMethodUtils
+import dev.patrickgold.florisboard.glideTypingManager
 import dev.patrickgold.florisboard.nlpManager
 import dev.patrickgold.florisboard.subtypeManager
 import java.lang.ref.WeakReference
@@ -148,6 +149,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     private val extensionManager by context.extensionManager()
     private val nlpManager by context.nlpManager()
     private val subtypeManager by context.subtypeManager()
+    /** Not delegated: a key must not create the glide machinery just to learn there is no glide pending. */
+    private val glideTypingManager = context.glideTypingManager()
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     val layoutManager = LayoutManager(context)
@@ -2965,6 +2968,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     }
 
     override fun onInputKeyUp(data: KeyData) = activeState.batchEdit {
+        // A glide lifted just before this key is written first, so the key acts behind its word (audit A2-06).
+        if (glideTypingManager.isInitialized()) glideTypingManager.value.flushPendingCommit()
         // Both undos last until the next keystroke that edits: anything but a plain backspace lets them
         // go, and the expansion and the correction re-arm themselves further down (issues #283, #295).
         // Shift and the layer keys change no text, so they keep it (CorrectionUndo.keepsUndo) — except
