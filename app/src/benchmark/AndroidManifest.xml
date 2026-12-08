@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Merged into the `benchmark` build type only (app/build.gradle.kts: the release build signed with the
+    debug key). The release build that ships to the phone is not profileable: with the tag in the main
+    manifest, anyone with ADB access to the unlocked phone could attach a profiler to the keyboard process.
+    Debug builds need no tag, a debuggable app can be profiled already.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- Allow app to be profiled for benchmarking and baseline profile generation -->
+        <profileable android:shell="true"/>
+    </application>
+
+</manifest>

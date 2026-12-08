@@ -27,6 +27,29 @@ import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
+ * Whether a glide may begin on the key with this [code] (`null`: the press began on no key, which has always
+ * been allowed and still is).
+ *
+ * A word starts with a letter, so only a letter key starts a glide; the apostrophe is let through for the
+ * few words that begin with one, and combining marks for the scripts whose letter keys are marks. A key
+ * that types several code points at once ([KeyCode.MULTIPLE_CODE_POINTS]) may start one too: the Hindi
+ * and Bengali layouts' nukta and conjunct letters (ज़, ज्ञ, प्र) are such keys. Enter, comma, full stop,
+ * the digits, the emoji key and the tool keys of the bottom row (all other negative codes) are not: a
+ * quick slide off one of them used to cancel the key press and type a word from the nearest letters
+ * instead.
+ */
+internal fun isGlideStartKey(code: Int?): Boolean = when {
+    code == null -> true
+    code == KeyCode.MULTIPLE_CODE_POINTS -> true
+    code <= 0 -> false
+    code == '\''.code -> true
+    else -> Character.isLetter(code) || when (Character.getType(code)) {
+        Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt() -> true
+        else -> false
+    }
+}
+
+/**
  * Wrapper class which holds all enums, interfaces and classes for detecting a gesture.
  */
 class GlideTypingGesture {
@@ -99,7 +122,10 @@ class GlideTypingGesture {
                             val dist = ViewUtils.px2dp(pointerData.positions[0].dist(pos))
                             val time = (System.currentTimeMillis() - pointerData.startTime) + 1
                             flogDebug { "Distance glided: $dist dp with velocity: ${dist / time} dp/ms" }
-                            if (dist > keySize && (dist / time) > VELOCITY_THRESHOLD && (initialKey?.computedData?.code !in SWIPE_GESTURE_KEYS)) {
+                            if (dist > keySize && (dist / time) > VELOCITY_THRESHOLD &&
+                                (initialKey?.computedData?.code !in SWIPE_GESTURE_KEYS) &&
+                                isGlideStartKey(initialKey?.computedData?.code)
+                            ) {
                                 pointerData.isActuallyGesture = true
                                 // Announced before the buffered points, so a listener hears "this press
                                 // turned into a glide" once, ahead of the replay, rather than having to

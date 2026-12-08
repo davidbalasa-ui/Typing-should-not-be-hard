@@ -1187,10 +1187,7 @@
     <string name="setup__provider__choice_cloud_body">Dictate Cloud: hiçbir yerde hesap yok, API anahtarı yok. Dikte dakikalarını Google Play üzerinden satın alırsınız ve süreleri hiç dolmaz. Rahat yol — ve doğrudan bir sağlayıcıya gitmekten biraz daha pahalı.</string>
     <string name="setup__provider__choice_cloud_btn">Kontör paketlerini göster</string>
     <string name="setup__provider__choice_own_title">Kendi yapay zekâ sağlayıcınızı kullanın</string>
-    <string name="setup__provider__choice_own_body">Seçtiğiniz sağlayıcıda bir anahtar oluşturun — Groq günlük dikte için ücretsiz. Kendi hesabınızı korur ve sağlayıcıya doğrudan kendi fiyatlarından ödersiniz. Yaklaşık iki dakika sürer.</string>
-    <string name="setup__provider__choice_own_btn">Kendi anahtarımı kur</string>
     <string name="setup__provider__back_to_choice">Tüm seçeneklere geri dön</string>
-    <string name="setup__provider__more_ways">Hiç bulut hizmeti istemiyor musunuz?</string>
     <string name="setup__provider__choice_local_title">Cihazınızda, çevrimdışı</string>
     <string name="setup__provider__choice_local_body">Bir konuşma modelini bir kez indirin. Hesap yok, ücret yok ve hiçbir ses telefonunuzdan çıkmaz.</string>
     <string name="setup__provider__choice_server_title">Kendi sunucunuz</string>
@@ -2539,7 +2536,6 @@
     <string name="about__credits_donate__summary">TypeBetter\'ın üzerine kurulduğu emek için DevEmperor\'a bahşiş gönder</string>
     <string name="changelog__donate_credit">DevEmperor\'un Dictate\'i üzerine kuruldu. Geliştiricisini desteklemek için buraya dokun ♥</string>
     <string name="apptour51__outro_body_credit">TypeBetter\'ı kullandığın için teşekkürler! Bu özellikler, TypeBetter\'ın üzerine kurulduğu Dictate\'ten gelir. Sana her gün yardım ediyorlarsa, geliştiricisi DevEmperor\'a küçük bir bahşiş bu emeği sürdürür. Bu turları istediğin zaman Ayarlar › Hakkında altında yeniden izleyebilirsin.</string>
-    <string name="setup__provider__choose_intro_own">TypeBetter konuşmanızı bir yapay zekâ hizmetiyle metne çevirir. Çoğu kişi kendi yapay zekâ sağlayıcısını kullanır — hiç bulut hizmeti kullanmak istemiyorsanız aşağıda iki yol daha var.</string>
     <string name="apptour60__intro_body_own">Bu sürüm Çince için pinyin, sözlük kazanan yedi dil ve yazıya dökülmesi daha ucuz kayıtlar getiriyor.</string>
     <string name="apptour60__outro_body_own">TypeBetter\'i nasıl kullanırsanız kullanın — kendi anahtarınız, kendi sunucunuz ya da cihazdaki bir model — diğer yollarda hiçbir şey değişmedi. Tüm turları Ayarlar › Hakkında altında yeniden izleyebilirsiniz.</string>
 </resources>

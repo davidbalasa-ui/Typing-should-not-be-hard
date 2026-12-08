@@ -1050,10 +1050,7 @@
     <string name="setup__provider__choice_cloud_body">Dictate Cloud: ніде не потрібен обліковий запис, не потрібен ключ API. Ви купуєте хвилини диктування через Google Play, і вони не згорають. Зручний шлях — і трохи дорожчий, ніж іти до постачальника напряму.</string>
     <string name="setup__provider__choice_cloud_btn">Показати пакети</string>
     <string name="setup__provider__choice_own_title">Використати власного постачальника ШІ</string>
-    <string name="setup__provider__choice_own_body">Створіть ключ у постачальника на ваш вибір — Groq безкоштовний для щоденного диктування. Ви зберігаєте власний обліковий запис і платите постачальнику напряму за його цінами. Займає близько двох хвилин.</string>
-    <string name="setup__provider__choice_own_btn">Налаштувати власний ключ</string>
     <string name="setup__provider__back_to_choice">Назад до всіх варіантів</string>
-    <string name="setup__provider__more_ways">Волієте обійтися без хмари?</string>
     <string name="setup__provider__choice_local_title">На вашому пристрої, офлайн</string>
     <string name="setup__provider__choice_local_body">Один раз завантажте мовленнєву модель. Без облікового запису, без витрат, і жоден запис не залишає телефон.</string>
     <string name="setup__provider__choice_server_title">Власний сервер</string>
@@ -2410,7 +2407,6 @@
     <string name="about__credits_donate__summary">Надіслати DevEmperor чайові за роботу, на якій побудовано TypeBetter</string>
     <string name="changelog__donate_credit">Створено на основі Dictate від DevEmperor. Торкніться, щоб підтримати розробника ♥</string>
     <string name="apptour51__outro_body_credit">Дякуємо, що користуєтеся TypeBetter! Ці функції прийшли з Dictate — застосунку, на якому побудовано TypeBetter. Якщо вони допомагають вам щодня, невеликі чайові його розробнику, DevEmperor, підтримають цю роботу. Усі огляди можна знову відкрити в Налаштування › Про застосунок.</string>
-    <string name="setup__provider__choose_intro_own">TypeBetter перетворює мовлення на текст за допомогою ШІ-сервісу. Більшість користується своїм ШІ-провайдером — а якщо ви не хочете жодних хмарних сервісів, нижче є ще два способи.</string>
     <string name="apptour60__intro_body_own">У цій версії: піньїнь для китайської, словники для семи нових мов і записи, розшифрування яких коштує менше.</string>
     <string name="apptour60__outro_body_own">Хоч би як ви користувалися TypeBetter — свій ключ, свій сервер чи модель на пристрої, — в інших способах нічого не змінилося. Будь-який тур можна переглянути в Налаштування › Про застосунок.</string>
 </resources>

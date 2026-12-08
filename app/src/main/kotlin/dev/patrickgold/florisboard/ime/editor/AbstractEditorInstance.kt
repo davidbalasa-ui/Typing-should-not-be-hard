@@ -93,6 +93,8 @@ abstract class AbstractEditorInstance(context: Context) {
             _activeContentFlow.value = v
         }
     private val expectedContentQueue = ExpectedContentQueue()
+    /** Bumped by every [noteSilentReplaceBeforeCursor] that changes the cached content (main thread). */
+    private var silentReplaceGeneration = 0
     private val _lastCommitPosition = LastCommitPosition()
     val lastCommitPosition
         get() = LastCommitPosition(_lastCommitPosition)
@@ -199,6 +201,7 @@ abstract class AbstractEditorInstance(context: Context) {
         val textAfterSelection = ic.getTextAfterCursor(NumCharsAfterCursor, 0) ?: ""
         val selectedText = if (newSelection.isSelectionMode) ic.getSelectedText(0) ?: "" else ""
 
+        val generation = silentReplaceGeneration
         scope.launch {
             val content = generateContent(
                 editorInfo,
@@ -207,10 +210,15 @@ abstract class AbstractEditorInstance(context: Context) {
                 textAfterSelection,
                 selectedText,
             )
+            // The text above was read before a silent replace that ran while this block waited its turn, at
+            // the same cursor: it is the text before the replacement, and would put the old word back in the
+            // cache (and a composing region over the new one). The replace already left the cache right.
+            val readBeforeSilentReplace =
+                generation != silentReplaceGeneration && content.selection == activeContent.selection
             activeCursorCapsMode = content.cursorCapsMode()
-            activeContent = content
+            if (!readBeforeSilentReplace) activeContent = content
             keyboardManager.reevaluateInputShiftState()
-            if (content.composing != composing) {
+            if (!readBeforeSilentReplace && content.composing != composing) {
                 ic.setComposingRegion(content.composing)
             }
         }
@@ -442,6 +450,37 @@ abstract class AbstractEditorInstance(context: Context) {
         }
         ic.endBatchEdit()
         return true
+    }
+
+    /**
+     * Keeps the cached content right after [deleteBefore] characters before the cursor were replaced by
+     * [text] straight on the InputConnection, in the one case where the app sends no selection update that
+     * would do it ([SilentReplace]): same length, a plain cursor, nothing composing. Called once the
+     * replacement is written.
+     *
+     * The content is set directly instead of being queued as expected, because no update will arrive to
+     * confirm it. Expectations still queued are dropped: they describe the text before the replacement, and
+     * an update matching one of them would put the old text back; such an update now re-reads the editor
+     * instead. The editor has no composing region after the replacement and none is set here, so the content
+     * says the same. In every other case nothing is touched and the app's own update resyncs, as before.
+     */
+    protected fun noteSilentReplaceBeforeCursor(deleteBefore: Int, text: String) {
+        if (activeInfo.isRawInputEditor) return
+        val content = activeContent
+        val newTextBefore = SilentReplace.textBeforeCursor(
+            before = content.textBeforeSelection,
+            deleteBefore = deleteBefore,
+            text = text,
+            isCursor = content.selection.isCursorMode,
+            isComposing = content.composing.isValid,
+        ) ?: return
+        runBlocking {
+            val newContent = content.generateCopy(textBeforeSelection = newTextBefore)
+            if (newContent.selection != content.selection) return@runBlocking
+            expectedContentQueue.clear()
+            activeContent = newContent.copy(localComposing = EditorRange.Unspecified)
+            silentReplaceGeneration++
+        }
     }
 
     open fun finalizeComposingText(text: String): Boolean {

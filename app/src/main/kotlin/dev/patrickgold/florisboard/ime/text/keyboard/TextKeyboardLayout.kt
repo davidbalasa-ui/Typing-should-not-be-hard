@@ -1234,7 +1234,8 @@ private class TextKeyboardLayoutController(
     }
 
     override fun onGlideAddPoint(point: GlideTypingGesture.Detector.Position) {
-        if (isGlideEnabled) {
+        // The points are kept only to draw the trail; with the trail off nothing reads them.
+        if (isGlideEnabled && prefs.glide.showTrail.get()) {
             glideDataForDrawing.add(point to System.currentTimeMillis())
         }
     }
@@ -1255,10 +1256,11 @@ private class TextKeyboardLayoutController(
                 fadingGlideRadius = it.animatedValue as Float
             }
             animator.start()
-
-            glideDataForDrawing.clear()
-            isGliding = false
         }
+        // Outside the check: with the trail switched off (or switched off mid-glide) the points used to pile
+        // up for as long as the keyboard view lived, and isGliding never went back to false.
+        glideDataForDrawing.clear()
+        isGliding = false
     }
 
     fun drawGlideTrail(

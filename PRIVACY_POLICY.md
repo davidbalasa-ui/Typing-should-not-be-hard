@@ -56,8 +56,8 @@ existed: we have no server in your path and no data about you.
   what it does.
 - Your API keys, prompts, and settings are stored **only on your device**. The
   two exceptions are Android's own backup, if you use it, where they are
-  end-to-end encrypted (section 2.6), and your watch, if you use the Wear OS app
-  (section 3.5).
+  end-to-end encrypted (section 2.6), and your watch, once a TypeBetter Wear OS
+  watch app has asked the phone for them (section 3.5).
 - The App contains **no advertising, no tracking, no telemetry, and no
   crash-reporting SDKs**.
 - As a keyboard, the App **does not log your keystrokes or collect what you type**
@@ -255,10 +255,18 @@ according to your account terms with them (for example, to deliver the service o
 for abuse monitoring).
 
 ### 3.2 GIF search
-If you use the GIF panel, the search terms you type there are sent to **KLIPY**
-(https://klipy.com/privacy-policy) to fetch results, using an API key you supply
-yourself. The feature is unavailable until you configure that key, and nothing is
-sent to KLIPY unless you open the panel and search.
+If you use the GIF panel, it talks to **KLIPY**
+(https://klipy.com/privacy-policy). Release builds carry a built-in KLIPY API key,
+so the panel works without any setup; a key you save yourself in the settings is
+used instead. Opening the panel loads the currently trending GIFs, and the search
+terms you type there are sent to KLIPY to fetch results. Each request carries a
+random identifier that the app creates once per installation (it is not derived
+from your device or account), and your content-filter setting. When you insert a
+GIF, the app downloads it from KLIPY's servers and tells KLIPY which GIF was
+shared, together with the same identifier. That last message is left out when
+you insert a GIF into a private (incognito) field or session. Nothing is sent to
+KLIPY unless you open the GIF panel, and nothing at all while "Enable GIF
+search" is switched off in the settings.
 
 ### 3.3 Google Play
 Purchases of Dictate Cloud credit are processed by **Google**, who is the seller
@@ -281,14 +289,20 @@ file was requested. See
 https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement.
 
 ### 3.5 The Wear OS watch app
-If you use Dictate on a Wear OS watch, your phone sends the watch what it needs to
-dictate:
+The phone shares nothing with a watch until a TypeBetter watch app has asked it
+to. On a phone that no TypeBetter watch app has ever contacted, nothing is
+written to Google's Wear OS data layer, and a copy left there by an older
+version of the App is deleted once.
 
-- your chosen providers and models, the style prompt, your custom words and the
-  rewording prompts;
+After a TypeBetter watch app has asked for them at least once, your phone keeps
+the watch supplied with what it needs to dictate:
+
+- your chosen providers and models, the style prompt, your custom words (My
+  words) and the rewording prompts;
 - **your API keys** for those providers, so that the watch can also dictate
-  without the phone. You can switch this off in the App's Wear OS settings, on
-  the phone or on the watch, and the watch then always goes through the phone.
+  without the phone. You can switch this off in the App's Wear OS settings
+  ("Sync key to watch"), on the phone or on the watch, and the watch then always
+  goes through the phone.
 
 On the watch, the recording goes to your phone, which transcribes it as described
 above. Without the phone, and with the keys on the watch, the watch sends it

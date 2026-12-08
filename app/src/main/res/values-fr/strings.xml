@@ -1083,10 +1083,11 @@
     <string name="setup__provider__choice_cloud_body">Dictate Cloud : aucun compte nulle part, aucune clé API. Vous achetez des minutes de dictée via Google Play et elles n\'expirent jamais. La voie pratique — et un peu plus chère que de passer directement par un fournisseur.</string>
     <string name="setup__provider__choice_cloud_btn">Voir les packs de crédit</string>
     <string name="setup__provider__choice_own_title">Utiliser votre propre fournisseur d\'IA</string>
-    <string name="setup__provider__choice_own_body">Créez une clé chez le fournisseur de votre choix — Groq est gratuit pour la dictée quotidienne. Vous gardez votre propre compte et payez directement le fournisseur à ses tarifs. Environ deux minutes.</string>
-    <string name="setup__provider__choice_own_btn">Configurer ma propre clé</string>
+    <string name="setup__provider__choose_intro_device">TypeBetter peut transformer votre voix en texte directement sur votre téléphone — sans compte, et rien ne quitte l\'appareil. Si vous préférez utiliser un service en ligne, il y a deux autres façons ci-dessous.</string>
+    <string name="setup__provider__choice_local_btn">Choisir un modèle vocal</string>
+    <string name="setup__provider__more_ways_online">Plutôt un service en ligne ?</string>
+    <string name="setup__provider__choice_own_row_body">Créez une clé chez un fournisseur en ligne tel que Groq. Vos enregistrements sont envoyés à ce fournisseur.</string>
     <string name="setup__provider__back_to_choice">Revenir à toutes les options</string>
-    <string name="setup__provider__more_ways">Plutôt sans service en ligne ?</string>
     <string name="setup__provider__choice_local_title">Sur votre appareil, hors ligne</string>
     <string name="setup__provider__choice_local_body">Téléchargez un modèle vocal une seule fois. Aucun compte, aucun coût, et aucun audio ne quitte votre téléphone.</string>
     <string name="setup__provider__choice_server_title">Votre propre serveur</string>
@@ -1113,6 +1114,7 @@
     <string name="setup__provider__other_provider">Utiliser un autre fournisseur d\'IA</string>
     <string name="setup__provider__other_provider_hint">Avancé : choisissez un autre service que Groq. Il vous faudra une clé d\'API de ce fournisseur.</string>
     <string name="setup__finish_up__add_key_hint">Astuce : vous n\'avez pas encore ajouté de clé d\'IA. Ajoutez-en une à tout moment dans Paramètres → Dictate → Fournisseurs d\'IA pour commencer à dicter.</string>
+    <string name="setup__finish_up__pick_model_hint">Astuce : aucun modèle vocal n\'est encore téléchargé. Choisissez-en un à tout moment dans Paramètres → Dictate pour commencer à dicter.</string>
     <string name="enum__swipe_action__toggle_compact_layout">Basculer la disposition compacte</string>
     <string name="unit__hours__symbol">{v} h</string>
     <string name="unit__minutes__symbol">{v} min</string>
@@ -2433,7 +2435,6 @@
     <string name="about__credits_donate__summary">Envoyer un pourboire à DevEmperor pour le travail sur lequel repose TypeBetter</string>
     <string name="changelog__donate_credit">Basé sur Dictate par DevEmperor. Touchez ici pour soutenir son développeur ♥</string>
     <string name="apptour51__outro_body_credit">Merci d\'utiliser TypeBetter ! Ces fonctions viennent de Dictate, l\'application sur laquelle repose TypeBetter. Si elles vous aident chaque jour, un petit pourboire à son développeur, DevEmperor, fait vivre ce travail. Vous pouvez revoir ces visites à tout moment dans Paramètres › À propos.</string>
-    <string name="setup__provider__choose_intro_own">TypeBetter transforme votre voix en texte grâce à un service d\'IA. La plupart des gens utilisent leur propre fournisseur d\'IA — et si vous préférez n\'utiliser aucun service cloud, il y a deux autres façons ci-dessous.</string>
     <string name="apptour60__intro_body_own">Cette version apporte le pinyin pour le chinois, sept langues qui ont gagné un dictionnaire et des enregistrements moins coûteux à transcrire.</string>
     <string name="apptour60__outro_body_own">Quelle que soit votre façon d\'utiliser TypeBetter — votre propre clé, votre propre serveur ou un modèle sur l\'appareil — rien n\'a changé pour les autres. Vous pouvez revoir chaque visite guidée dans Paramètres › À propos.</string>
 </resources>
