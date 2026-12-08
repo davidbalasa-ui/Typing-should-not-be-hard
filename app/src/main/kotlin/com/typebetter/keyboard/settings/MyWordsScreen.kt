@@ -140,8 +140,18 @@ fun MyWordsScreen() = FlorisScreen {
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val ok = withContext(Dispatchers.IO) { PersonalWords.exportTo(context, uri) }
-            context.showLongToast(if (ok) R.string.typebetter__export_done else R.string.typebetter__export_failed)
+            val result = withContext(Dispatchers.IO) { PersonalWords.exportToFile(context, uri) }
+            context.showLongToast(
+                when (result) {
+                    PersonalWords.ExportResult.DONE -> R.string.typebetter__export_done
+                    // Words from the last read or a weekly copy: said, since some may be missing.
+                    PersonalWords.ExportResult.DONE_WORDS_MAYBE_INCOMPLETE ->
+                        R.string.typebetter__export_done_words_maybe_incomplete
+                    // The file is there, with the corrections; the user is told My words are not in it.
+                    PersonalWords.ExportResult.DONE_WITHOUT_WORDS -> R.string.typebetter__export_done_without_words
+                    PersonalWords.ExportResult.FAILED -> R.string.typebetter__export_failed
+                },
+            )
         }
     }
     val importLauncher = rememberLauncherForActivityResult(
@@ -335,6 +345,10 @@ fun MyWordsScreen() = FlorisScreen {
             NeverChangeDialog(
                 entry = entry,
                 onDismiss = { editingBlock = null },
+                // Saving a block for a pair that is also a correction removes that correction: the dialog says so.
+                removes = { typed, blocked ->
+                    rules.fixFor(typed)?.takeIf { keyOf(it.meant) == keyOf(blocked) }
+                },
                 onSave = { updated ->
                     if (entry.typed.isNotBlank()) PersonalWords.removeNeverChange(entry.typed, entry.blocked)
                     PersonalWords.setNeverChange(updated)
@@ -533,12 +547,14 @@ internal fun FixDialog(
 private fun NeverChangeDialog(
     entry: NeverChange,
     onDismiss: () -> Unit,
+    removes: (typed: String, blocked: String) -> Fix?,
     onSave: (NeverChange) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
     var typed by rememberSaveable { mutableStateOf(entry.typed) }
     var blocked by rememberSaveable { mutableStateOf(entry.blocked) }
-    val valid = typed.isNotBlank() && blocked.isNotBlank()
+    // The same word twice is not a change the keyboard could make: saving it did nothing (audit A4-18).
+    val valid = typed.isNotBlank() && blocked.isNotBlank() && keyOf(typed) != keyOf(blocked)
 
     JetPrefAlertDialog(
         scrollModifier = florisDialogScroll(),
@@ -582,6 +598,13 @@ private fun NeverChangeDialog(
                 keyboardOptions = VerbatimKeyboardOptions,
             )
             HintText(stringRes(R.string.typebetter__never_hint))
+            if (!valid && (typed.isNotEmpty() || blocked.isNotEmpty())) {
+                HintText(stringRes(R.string.typebetter__fix_invalid))
+            }
+            val removed = if (valid) removes(typed, blocked) else null
+            if (removed != null) {
+                HintText(stringRes(R.string.typebetter__never_removes_fix, "fix" to "${removed.typed}  →  ${removed.meant}"))
+            }
         }
     }
 }
@@ -757,7 +780,7 @@ private fun ImportDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    val nothingNew = preview.words == 0 && preview.fixes == 0 && preview.blocks == 0 && preview.spots == 0 &&
+    val nothingNew = preview.words == 0 && preview.fixes == 0 && preview.blocks == 0 && preview.spots == 0 && preview.ruleModes == 0 &&
         preview.removedStarter.isEmpty()
     JetPrefAlertDialog(
         scrollModifier = florisDialogScroll(),
@@ -781,6 +804,9 @@ private fun ImportDialog(
                 )
                 if (preview.spots > 0) {
                     HintText(stringRes(R.string.typebetter__import_spots, "count" to preview.spots))
+                }
+                if (preview.ruleModes > 0) {
+                    HintText(stringRes(R.string.typebetter__import_rule_modes, "count" to preview.ruleModes))
                 }
                 if (preview.autoFixes.isNotEmpty()) {
                     HintText(stringRes(R.string.typebetter__import_auto_hint))

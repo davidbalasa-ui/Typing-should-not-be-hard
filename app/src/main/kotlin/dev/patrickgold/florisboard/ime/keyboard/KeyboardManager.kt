@@ -738,13 +738,14 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             AutoCorrection(
                 inserted = inserted, replaced = replaced, wordBefore = spot, front = front,
                 frontIsStart = at != null && front != null && at - front.length == 0,
+                rule = com.typebetter.personal.CorrectionRule.of((candidate as? WordSuggestionCandidate)?.rule),
             )
         } else {
             null
         }
         lastWordCorrection = pendingAutoCorrection
         pendingAutoCorrection?.let {
-            countStat(LearningStats.Event.AUTO_FIX)
+            countFix(it.rule)
             showUndoChip(it)
         }
     }
@@ -860,9 +861,24 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * verbatim fields, and not with word learning off: nothing about typing there is kept.
      */
     private fun countStat(event: LearningStats.Event, n: Int = 1) {
-        if (activeState.isIncognitoMode || activeState.keyVariation == KeyVariation.PASSWORD) return
-        if (isVerbatimField() || !prefs.wordLearningIsOn) return
+        if (!statsCounted()) return
         LearningStatsStore.add(event, n)
+    }
+
+    private fun statsCounted(): Boolean =
+        !activeState.isIncognitoMode && activeState.keyVariation != KeyVariation.PASSWORD &&
+            !isVerbatimField() && prefs.wordLearningIsOn
+
+    /** Counts an automatic fix, and the rule that made it ([LearningStatsStore.addRule]) when one did. */
+    private fun countFix(rule: com.typebetter.personal.CorrectionRule?) {
+        countStat(LearningStats.Event.AUTO_FIX)
+        if (rule != null && statsCounted()) LearningStatsStore.addRule(rule, undone = false)
+    }
+
+    /** Counts a correction taken back, against the rule that made it when one did. */
+    private fun countUndone(rule: com.typebetter.personal.CorrectionRule?) {
+        countStat(LearningStats.Event.UNDONE)
+        if (rule != null && statsCounted()) LearningStatsStore.addRule(rule, undone = true)
     }
 
     /**
@@ -1432,8 +1448,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                 inserted = text, replaced = glided, glidedFix = true, wordBefore = spotOfGlide,
                 front = written?.second?.let { textInFrontOf(it) },
                 frontIsStart = written != null && written.second - (textInFrontOf(written.second)?.length ?: -1) == 0,
+                rule = com.typebetter.personal.CorrectionRule.MINE,
             )
-            countStat(LearningStats.Event.AUTO_FIX)
+            countFix(com.typebetter.personal.CorrectionRule.MINE)
             pendingAutoCorrection?.let { showUndoChip(it) }
         } else if (shorter != null) {
             pendingAutoCorrection = AutoCorrection(inserted = text, replaced = shorter, fromGlide = true)
@@ -1631,6 +1648,11 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
          * where the Backspace after it is meant for the end of the text, not for a word some way back.
          */
         val chipOnly: Boolean = false,
+        /**
+         * TypeBetter: the rule that made it ([com.typebetter.personal.CorrectionRule]), so taking it back counts
+         * against that rule. Null where no rule chose a word (`i` → I, a shortened glide).
+         */
+        val rule: com.typebetter.personal.CorrectionRule? = null,
     )
 
     /**
@@ -1834,7 +1856,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         usageTakenBackForFix = null
         if (correction.glidedFix) keepAsGlided = restored
         // A dictation fix is not counted as an autocorrect, so taking one back is not counted as an undo of one.
-        if (!correction.fromGlide && !correction.chipOnly) countStat(LearningStats.Event.UNDONE)
+        if (!correction.fromGlide && !correction.chipOnly) countUndone(correction.rule)
         if (correction.chipOnly) {
             dev.patrickgold.florisboard.dictate.DictateController.onDictationTextRestored(correction.inserted, correction.replaced)
         }
@@ -2328,6 +2350,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         if (anchor.isNullOrEmpty()) return
         if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return
         if (editorInstance.activeContent.selection.isSelectionMode) return
+        // Taken back too often lately (or set so by the user): this check stays quiet ([RuleCaution]).
+        if (com.typebetter.keyboard.TypeBetterSuggestions.isCareful(com.typebetter.personal.CorrectionRule.NEXT_WORD)) return
         val text = editorInstance.textBeforeCursorFromEditor(LOOK_BACK_CHARS) ?: return
         val at = NextWordCheck.locate(text, anchor) ?: return
         val fixed = nlpManager.nextWordFixNow(at.before, anchor, at.next) ?: return
@@ -2345,7 +2369,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // Checked (#39): an editor that ignores the delete would otherwise get the fix written after the
         // words it was meant to replace, and an undo armed for text that is not there.
         if (!editorInstance.replaceTextBeforeCursor(at.length, "$inserted ")) return
-        countStat(LearningStats.Event.AUTO_FIX)
+        countFix(com.typebetter.personal.CorrectionRule.NEXT_WORD)
         // Counted as used when Space ended it; the keyboard has now found it was a slip. Given back if the user
         // undoes the fix (see [undoAutoCorrection]).
         usageTakenBackForFix = if (takeBackUse(anchor, ANY_START, anchorFront)) anchor else null
@@ -2355,6 +2379,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             inserted = inserted, replaced = "$anchor ${at.next}", typedWord = anchor, fixedWord = fixed, wordBefore = spot,
             front = anchorFront,
             frontIsStart = anchorFront.length == uncut.length && text.length < LOOK_BACK_CHARS,
+            rule = com.typebetter.personal.CorrectionRule.NEXT_WORD,
         )
         pendingAutoCorrection?.let { showUndoChip(it) }
         // [lastWordCorrection] stays as it was: it is about the word Space just ended, which still ends the text.

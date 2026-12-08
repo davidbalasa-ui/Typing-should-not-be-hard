@@ -35,6 +35,7 @@
     <string name="typebetter__never_typed">When I type</string>
     <string name="typebetter__never_blocked">Never change it to</string>
     <string name="typebetter__never_hint">The rest of autocorrect keeps working.</string>
+    <string name="typebetter__never_removes_fix">Saving removes your correction {fix}: the keyboard cannot both make a change and never make it.</string>
 
     <string name="typebetter__words_group">My words ({count})</string>
     <string name="typebetter__words_empty">Words here are never corrected and are suggested early. Tap + in the suggestions after a new word to add it.</string>
@@ -77,6 +78,12 @@
     <string name="typebetter__import">Restore from a file</string>
     <string name="typebetter__export_done">Saved</string>
     <string name="typebetter__export_failed">Could not save the file</string>
+    <string name="typebetter__export_done_without_words">Saved, but without My words: the personal dictionary is off or could not be read. Switch it on (Settings, Dictionary) and back up again.</string>
+    <string name="typebetter__export_done_words_maybe_incomplete">Saved, but the personal dictionary is off or could not be read, so this file may not hold all of My words. Switch it on (Settings, Dictionary) and back up again.</string>
+    <string name="typebetter__backup_words_left_out">The personal dictionary is off or could not be read, so this backup may not hold all of My words. Switch it on (Settings, Dictionary) and back up again.</string>
+    <string name="typebetter__restore_lists_failed">My corrections and Never change could not be read from this backup. Everything else was restored.</string>
+    <string name="typebetter__restore_words_missing">Some of My words could not be added to the personal dictionary: restore again in a moment. Everything else was restored.</string>
+    <string name="typebetter__restore_partial">Data restored, with one exception. {note}</string>
     <string name="typebetter__import_done">Added {words} words and {fixes} fixes. Nothing was removed.</string>
     <string name="typebetter__import_failed">That file is not a TypeBetter backup</string>
     <string name="typebetter__import_failed_now">Could not restore right now. Try again in a moment.</string>
@@ -363,6 +370,7 @@
     <string name="typebetter__learned_none_yet">When you fix the same typo by hand twice, TypeBetter learns it and it shows up here.</string>
     <string name="typebetter__learned_since">Learned {date} · tap to edit in My corrections</string>
     <string name="typebetter__learned_waiting">Seen once, learned if you fix it again: {count}</string>
+    <string name="typebetter__import_rule_modes">Also your Auto or Careful choice for {count} correction rules (What TypeBetter learned)</string>
     <string name="typebetter__import_spots">Also {count} spots where you tapped ↶ to keep your word (What TypeBetter learned)</string>
     <string name="typebetter__learned_spots">Left as you typed it</string>
     <string name="typebetter__learned_spots_none">After a word is corrected, a small ↶ chip at the right of the strip shows what you typed. Tap it, or press Backspace and carry on typing, to put your word back: TypeBetter stops making that change after the same word, and it shows up here.</string>
@@ -370,6 +378,26 @@
     <string name="typebetter__learned_spot_after">after “{after}”</string>
     <string name="typebetter__learned_spot_start">at the start, or after punctuation</string>
     <string name="typebetter__learned_spot_remove">Correct it here again</string>
+    <string name="typebetter__learned_rules">Which rules fixed words</string>
+    <string name="typebetter__learned_rules_intro">The last {weeks} weeks. A rule you take back 3 times in 10 or more turns careful by itself: it only offers its fix in the strip. Switch a rule off to make it careful now, or on to let it fix by itself.</string>
+    <string name="typebetter__learned_rules_none">Once TypeBetter fixes words for you, each rule shows here with how often you took its fixes back. A rule you keep taking back turns careful: it only offers its fix in the strip.</string>
+    <string name="typebetter__learned_rule_counts">{auto} fixed · {undone} taken back</string>
+    <string name="typebetter__learned_rule_careful_counts">Careful: you took back too many, so it only offers its fix now</string>
+    <string name="typebetter__learned_rule_careful_you">Careful, set by you: it only offers its fix</string>
+    <string name="typebetter__learned_rule_auto_you">Fixes by itself, set by you</string>
+    <string name="typebetter__learned_rule_auto_you_disagree">Fixes by itself, set by you, though you take back many of its fixes</string>
+    <string name="typebetter__learned_rule_yours">Your own corrections: always made</string>
+    <string name="typebetter__rule_key">Key slips (wotj → with)</string>
+    <string name="typebetter__rule_context">Key slips judged by the word before</string>
+    <string name="typebetter__rule_lead">Short slips of common words (tbe → the)</string>
+    <string name="typebetter__rule_own">Slips in My words</string>
+    <string name="typebetter__rule_space">Missing spaces (ismade → is made)</string>
+    <string name="typebetter__rule_apostrophe">Apostrophes (didnt → didn’t)</string>
+    <string name="typebetter__rule_realword">Real-word slips (cam → can)</string>
+    <string name="typebetter__rule_sound">Spelled as it sounds (sentance → sentence)</string>
+    <string name="typebetter__rule_accents">Accents and capitals (fur → für)</string>
+    <string name="typebetter__rule_nextword">Word before, fixed by the next (Ill do → I’ll do)</string>
+    <string name="typebetter__rule_mine">My corrections</string>
     <string name="typebetter__learned_stops">Stopped because you kept undoing it</string>
     <string name="typebetter__learned_stop_summary">not changed anywhere any more</string>
     <string name="typebetter__learned_stop_remove">Correct it again</string>

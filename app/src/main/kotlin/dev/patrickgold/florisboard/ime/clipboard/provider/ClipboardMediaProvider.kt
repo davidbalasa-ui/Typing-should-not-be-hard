@@ -94,14 +94,12 @@ class ClipboardMediaProvider : ContentProvider() {
         sortOrder: String?
     ): Cursor? {
         val id = tryOrNull { ContentUris.parseId(uri) } ?: return null
-        if (projection != null) {
-            if (projection.contains(MediaStore.Images.Media.ORIENTATION)) {
-                clipboardFilesDao?.getCursorByIdWithColumns(id, MediaStore.Images.Media.ORIENTATION)
-            } else {
-                //Return null if the projection query is invalid
-                return null
-            }
+        if (projection != null && !projection.contains(MediaStore.Images.Media.ORIENTATION)) {
+            //Return null if the projection query is invalid
+            return null
         }
+        // One cursor, the one that is returned. A second one used to be opened here for the
+        // orientation column and dropped without being closed, on every such query.
         return clipboardFilesDao?.getCursorById(id)
     }
 
@@ -140,7 +138,11 @@ class ClipboardMediaProvider : ContentProvider() {
                     values as ContentValues
                     val mediaUri = Uri.parse(values.getAsString(Columns.MediaUri))
                     // Get the orientation of the image
-                    val exifInterface = ExifInterface(context!!.contentResolver.openInputStream(mediaUri)!!)
+                    // ExifInterface reads what it needs in its constructor, so the stream can (and
+                    // has to) be closed right after.
+                    val exifInterface = context!!.contentResolver.openInputStream(mediaUri)!!.use { stream ->
+                        ExifInterface(stream)
+                    }
                     var rotation = 0
                     val orientation = exifInterface.getAttributeInt(
                         ExifInterface.TAG_ORIENTATION,

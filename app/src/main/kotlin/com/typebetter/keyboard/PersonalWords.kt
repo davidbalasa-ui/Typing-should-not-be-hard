@@ -201,7 +201,8 @@ object PersonalWords {
     }
 
     /**
-     * Writes the current rules atomically: new file beside the old, old kept as `.bak`, then a rename.
+     * Writes the current rules atomically: new file beside the old (flushed to the disk), old kept as `.bak`,
+     * then a rename.
      * Always the latest state, read inside the lock, so writes landing out of order cannot save an older one.
      */
     private suspend fun persist() = writeLock.withLock {
@@ -216,7 +217,8 @@ object PersonalWords {
             val folder = dir(context)
             val file = File(folder, RULES_FILE)
             val temp = File(folder, "$RULES_FILE.tmp")
-            temp.writeText(PersonalCodec.encodeRules(rules))
+            // On the disk before the rename, so a power cut never leaves the real name on a half-written file.
+            StoreFiles.writeTextSynced(temp, PersonalCodec.encodeRules(rules))
             // The previous version becomes the .bak only if it reads: after a damaged file was kept aside at
             // start-up, copying it would overwrite the good .bak the lists were just loaded from.
             if (file.exists() && runCatching { PersonalCodec.decodeRules(file.readText()) }.getOrNull() != null) {
@@ -257,9 +259,11 @@ object PersonalWords {
             // added this week, can still be restored from it. Restoring only adds, so that costs nothing.
             val earlier = if (target.exists()) runCatching { PersonalCodec.decodeBackup(target.readText()) }.getOrNull() else null
             val backup = PersonalBackup.of(_rules.value, words, System.currentTimeMillis()).keepingEarlier(earlier)
-            if (backup.words.isEmpty() && backup.fixes.isEmpty() && backup.neverChange.isEmpty() && backup.contextBlocks.isEmpty()) return
+            if (backup.words.isEmpty() && backup.fixes.isEmpty() && backup.neverChange.isEmpty() && backup.contextBlocks.isEmpty() &&
+                backup.ruleModes.isEmpty()
+            ) return
             val temp = File(folder, "${target.name}.tmp")
-            temp.writeText(PersonalCodec.encodeBackup(backup))
+            StoreFiles.writeTextSynced(temp, PersonalCodec.encodeBackup(backup))
             if (!temp.renameTo(target)) {
                 temp.copyTo(target, overwrite = true)
                 temp.delete()
@@ -432,6 +436,7 @@ object PersonalWords {
     /**
      * Changes [old] to [new] in My words. The new spelling is written before the old one is removed, so a
      * failed write never loses the word. Returns false (and changes nothing) when it could not be saved.
+     * The word's corrections and Never change entries follow it to the new spelling.
      */
     fun renameWord(old: String, new: String): Boolean = synchronized(wordsLock) {
         val word = new.trim()
@@ -441,14 +446,30 @@ object PersonalWords {
             // Only the capitals change: the dictionary holds one entry per word, so swap it.
             val wasPackWord = _rules.value.starterWords.any { keyOf(it) == keyOf(old) }
             removeWords(listOf(old))
-            if (addWord(word)) return true
+            if (addWord(word)) {
+                carryRulesOver(old, word)
+                return true
+            }
             // Put it back as it was, including being the pack's (removeWords forgot that).
             if (addWord(old) && wasPackWord) update { StarterPack.recordWordsAdded(it, listOf(old)) }
             return false
         }
         if (!addWord(word)) return false
         removeWords(listOf(old))
+        carryRulesOver(old, word)
         return true
+    }
+
+    /**
+     * After a rename in My words: the corrections that meant [old], and the Never change and "left as typed"
+     * entries naming it, now name [new] ([PersonalRules.withWordRenamed]). They used to stay behind under
+     * the old spelling, which typing the typo then still produced.
+     */
+    private fun carryRulesOver(old: String, new: String) {
+        // Before the saved rules have loaded, the lists here are still empty and the rename looks like it
+        // changes nothing: it is queued all the same ([update]) and replayed on the rules once they are in.
+        if (ready && _rules.value.withWordRenamed(old, new) === _rules.value) return
+        update { it.withWordRenamed(old, new) }
     }
 
     fun addWord(word: String): Boolean = addWords(listOf(word)).isNotEmpty()
@@ -651,6 +672,9 @@ object PersonalWords {
     /** Takes back a "Left as you typed it" entry: the correction is made after that word again. */
     fun removeContextBlock(block: com.typebetter.personal.ContextBlock) = update { it.withoutContextBlock(block) }
 
+    /** The user's Auto/Careful choice for [rule], or null to let the counts decide ([com.typebetter.personal.RuleCaution]). */
+    fun setRuleMode(rule: com.typebetter.personal.CorrectionRule, mode: String?) = update { it.withRuleMode(rule, mode) }
+
     /**
      * A word was finished without a correction. [isKnown] asks the keyboard's dictionary; it is called
      * off the main thread, like the personal dictionary lookup.
@@ -818,21 +842,68 @@ object PersonalWords {
     // Export and import
 
     /** What an import did. [wordsNotAdded]: words it holds that could not be added (dictionary off or failing). */
-    data class ImportSummary(val words: Int, val fixes: Int, val blocks: Int, val wordsNotAdded: Int = 0, val spots: Int = 0)
+    data class ImportSummary(val words: Int, val fixes: Int, val blocks: Int, val wordsNotAdded: Int = 0, val spots: Int = 0, val ruleModes: Int = 0)
 
     /** Everything, in the export format: what Export writes and the app's own Backup includes. */
-    fun exportText(): String =
-        PersonalCodec.encodeBackup(PersonalBackup.of(_rules.value, myWords(), System.currentTimeMillis()))
+    fun exportText(): String = export().text
 
-    fun exportTo(context: Context, uri: Uri): Boolean = runCatching {
-        val text = exportText()
+    /**
+     * An export, and whether My words are really in it. [wordsRead] is false when the personal dictionary
+     * could not be read (switched off, not loaded yet, failing): [text] then holds the words of the last
+     * successful read or of the newest weekly copy, which may be none at all. A list that was read and is
+     * honestly empty has [wordsRead] true.
+     */
+    data class Export(val text: String, val wordsRead: Boolean, val words: Int)
+
+    /** [exportText] with the words' state, so the caller can say when My words could not be included. */
+    fun export(): Export {
+        val read = myWordsOrNull()
+        val words = read ?: exportFallbackWords()
+        val text = PersonalCodec.encodeBackup(PersonalBackup.of(_rules.value, words, System.currentTimeMillis()))
+        return Export(text, wordsRead = read != null, words = words.size)
+    }
+
+    /** With My words unreadable: the last list read, else what the newest weekly copy holds, else nothing. */
+    private fun exportFallbackWords(): List<String> {
+        cachedWords.takeIf { it.isNotEmpty() }?.let { return it }
+        val context = appContext ?: return emptyList()
+        return runCatching { weeklyFiles(context).firstNotNullOfOrNull { lastSavedWords(it) } }.getOrNull().orEmpty()
+    }
+
+    /** How an export to a file went. */
+    enum class ExportResult {
+        /** Written, My words included (or honestly empty). */
+        DONE,
+
+        /**
+         * Written, but My words could not be read: the file holds the words of the last successful read or of
+         * the newest weekly copy, which may not be all of them.
+         */
+        DONE_WORDS_MAYBE_INCOMPLETE,
+
+        /** Written, but My words could not be read and none could be put in: the file holds the other lists only. */
+        DONE_WITHOUT_WORDS,
+
+        /** Nothing usable was written. */
+        FAILED,
+    }
+
+    fun exportTo(context: Context, uri: Uri): Boolean = exportToFile(context, uri) != ExportResult.FAILED
+
+    /** Writes the export to [uri] and says whether My words made it in ([ExportResult]). */
+    fun exportToFile(context: Context, uri: Uri): ExportResult = runCatching {
+        val made = export()
         context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-            out.write(text.toByteArray(Charsets.UTF_8))
+            out.write(made.text.toByteArray(Charsets.UTF_8))
         } ?: error("no output stream")
-        true
+        when {
+            made.wordsRead -> ExportResult.DONE
+            made.words > 0 -> ExportResult.DONE_WORDS_MAYBE_INCOMPLETE
+            else -> ExportResult.DONE_WITHOUT_WORDS
+        }
     }.getOrElse {
         flogError { "TypeBetter: export failed: $it" }
-        false
+        ExportResult.FAILED
     }
 
     /**
@@ -847,6 +918,8 @@ object PersonalWords {
         val autoFixes: List<Fix>,
         /** "Left as you typed it" entries ([com.typebetter.personal.ContextBlock]) the file would add. */
         val spots: Int = 0,
+        /** Auto/Careful choices per rule the file would add. */
+        val ruleModes: Int = 0,
         /** Starter fixes the backup's owner had deleted, taken out again (only on a phone not yet in use). */
         val removedStarter: List<Fix>,
     )
@@ -880,6 +953,7 @@ object PersonalWords {
                 fixes = result.addedFixes,
                 blocks = result.addedBlocks,
                 spots = result.addedSpots,
+                ruleModes = result.addedRuleModes,
                 autoFixes = newFixes.filter { it.mode == com.typebetter.personal.FixMode.AUTO },
                 removedStarter = result.removedStarterFixes,
             )
@@ -910,7 +984,7 @@ object PersonalWords {
             val wanted = merged.newWords.count { isValidWord(it) }
             ImportSummary(
                 added.size, merged.addedFixes, merged.addedBlocks,
-                wordsNotAdded = (wanted - added.size).coerceAtLeast(0), spots = merged.addedSpots,
+                wordsNotAdded = (wanted - added.size).coerceAtLeast(0), spots = merged.addedSpots, ruleModes = merged.addedRuleModes,
             )
         }.getOrElse {
             flogError { "TypeBetter: import failed: $it" }

@@ -272,9 +272,14 @@ fun RestoreScreen() = FlorisScreen {
         }
     }
 
-    suspend fun performRestore() {
+    /**
+     * Restores what is ticked. Returns null when all of it went in, or a sentence for the user about the part
+     * of My words and corrections that did not (everything else is restored all the same).
+     */
+    suspend fun performRestore(): String? {
         val workspace = restoreWorkspace!!
         val shouldReset = importStrategy == ImportStrategy.Erase
+        var personalListsNote: String? = null
         if (restoreFilesSelector.jetprefDatastore) {
             val file = workspace.outputDir
                 .subDir(AndroidAppDataStorage.JETPREF_DIR_NAME)
@@ -336,26 +341,49 @@ fun RestoreScreen() = FlorisScreen {
             // Older backups have no such directory → skipped, same as every other component here.
             val dictionaryDir = workspace.outputDir.subDir(Backup.DICTIONARY_DIR)
             val personalFile = dictionaryDir.subFile(Backup.PERSONAL_DICTIONARY_JSON_NAME)
-            if (personalFile.exists()) {
-                val dm = DictionaryManager.default().also { it.loadUserDictionariesIfNecessary() }
-                val dao = dm.florisUserDictionaryDao()
-                if (dao != null) {
-                    if (shouldReset) dao.deleteAll()
-                    for (entry in personalFile.readJson<List<UserDictionaryEntry>>()) {
-                        val locale = entry.locale?.let { runCatching { FlorisLocale.fromTag(it) }.getOrNull() }
-                        // Merge mode must not create a second row for a word that is already there;
-                        // a restore is usually adding one device's vocabulary to another's, not
-                        // replacing it.
-                        if (dao.queryExact(entry.word, locale).isEmpty()) {
-                            dao.insert(entry.copy(id = 0))
+            val typeBetterFile = dictionaryDir.subFile(Backup.TYPEBETTER_JSON_NAME)
+            // Off the main thread: thousands of words are a database row each, and the TypeBetter import
+            // waits for any other change to My words that is under way.
+            personalListsNote = withContext(Dispatchers.IO) {
+                if (personalFile.exists()) {
+                    // Read and decoded before anything is deleted: a damaged or foreign file used to leave
+                    // My words empty, because Erase had already wiped them when the decoding failed.
+                    val entries = personalFile.readJson<List<UserDictionaryEntry>>()
+                    val dm = DictionaryManager.default().also { it.loadUserDictionariesIfNecessary() }
+                    val dao = dm.florisUserDictionaryDao()
+                    if (dao != null) {
+                        val replaceOrMerge = {
+                            if (shouldReset) dao.deleteAll()
+                            for (entry in entries) {
+                                val locale = entry.locale?.let { runCatching { FlorisLocale.fromTag(it) }.getOrNull() }
+                                // Merge mode must not create a second row for a word that is already there;
+                                // a restore is usually adding one device's vocabulary to another's, not
+                                // replacing it.
+                                if (dao.queryExact(entry.word, locale).isEmpty()) {
+                                    dao.insert(entry.copy(id = 0))
+                                }
+                            }
                         }
+                        // One transaction: a failure halfway rolls the delete back too, so the dictionary is
+                        // either as it was or fully restored, never wiped or half-filled.
+                        val database = dm.florisUserDictionaryDatabase()
+                        if (database != null) database.runInTransaction(Runnable { replaceOrMerge() }) else replaceOrMerge()
                     }
                 }
-            }
-            // TypeBetter: My fixes and Never change. Only ever added, never replacing what is there.
-            val typeBetterFile = dictionaryDir.subFile(Backup.TYPEBETTER_JSON_NAME)
-            if (typeBetterFile.exists()) {
-                runCatching { com.typebetter.keyboard.PersonalWords.importText(typeBetterFile.readText()) }
+                // TypeBetter: My fixes and Never change. Only ever added, never replacing what is there.
+                if (!typeBetterFile.exists()) return@withContext null
+                val summary = runCatching {
+                    com.typebetter.keyboard.PersonalWords.importText(typeBetterFile.readText())
+                }.getOrNull()
+                when {
+                    // Not a silent skip any more: the user is told this part did not come back.
+                    summary == null -> context.getString(R.string.typebetter__restore_lists_failed)
+                    // Only for a read or insert that failed. With the personal dictionary switched off by the
+                    // user, its words are left out on purpose, like the dictionary file above (no dao, skipped).
+                    summary.wordsNotAdded > 0 && prefs.dictionary.enableFlorisUserDictionary.get() ->
+                        context.getString(R.string.typebetter__restore_words_missing)
+                    else -> null
+                }
             }
             val learnedFile = dictionaryDir.subFile(Backup.LEARNED_WORDS_JSON_NAME)
             val pairsFile = dictionaryDir.subFile(Backup.LEARNED_BIGRAMS_JSON_NAME)
@@ -448,6 +476,7 @@ fun RestoreScreen() = FlorisScreen {
                 }
             }
         }
+        return personalListsNote
     }
 
     bottomBar {
@@ -464,12 +493,21 @@ fun RestoreScreen() = FlorisScreen {
                 onClick = {
                     restoreScope.launch(Dispatchers.Main) {
                         try {
-                            performRestore()
+                            val personalListsNote = performRestore()
                             // Done with the unpacked archive. Nothing else ever clears it, and what it holds
                             // is readable, keys included — for a password-protected archive, the only
                             // readable copy there is (issue #470).
                             restoreWorkspace?.close()
-                            context.showLongToast(R.string.backup_and_restore__restore__success)
+                            if (personalListsNote == null) {
+                                context.showLongToast(R.string.backup_and_restore__restore__success)
+                            } else {
+                                // The rest is restored; this says which part of My words and corrections is not.
+                                // Not the "Failed to restore" message: the restore went through.
+                                context.showLongToast(
+                                    R.string.typebetter__restore_partial,
+                                    "note" to personalListsNote,
+                                )
+                            }
                             navController.navigateUp()
                         } catch (e: Throwable) {
                             e.printStackTrace()

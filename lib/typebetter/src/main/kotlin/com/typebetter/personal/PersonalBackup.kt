@@ -84,9 +84,13 @@ object PersonalCodec {
             null
         }
         if (backup != null) return backup
-        if (!text.contains("\"fixes\"") && !text.contains("\"neverChange\"") && !text.contains("\"contextBlocks\"")) return null
+        if (!text.contains("\"fixes\"") && !text.contains("\"neverChange\"") && !text.contains("\"contextBlocks\"") &&
+            !text.contains("\"ruleModes\"")
+        ) return null
         val rules = decodeRules(text) ?: return null
-        if (rules.fixes.isEmpty() && rules.neverChange.isEmpty() && rules.contextBlocks.isEmpty()) return null
+        if (rules.fixes.isEmpty() && rules.neverChange.isEmpty() && rules.contextBlocks.isEmpty() &&
+            rules.ruleModes.isEmpty()
+        ) return null
         return PersonalBackup.of(rules, emptyList(), 0L)
     }
 
@@ -134,6 +138,8 @@ data class PersonalBackup(
     val starterWords: List<String>? = null,
     /** Corrections taken back with the ↶ chip, each after one word ([ContextBlock]). Empty in older files. */
     val contextBlocks: List<ContextBlock> = emptyList(),
+    /** The user's Auto/Careful choice per rule ([PersonalRules.ruleModes]). Empty in older files. */
+    val ruleModes: Map<String, String> = emptyMap(),
 ) {
     companion object {
         const val FORMAT = "typebetter-personal-words"
@@ -146,6 +152,7 @@ data class PersonalBackup(
             starterPackVersion = rules.starterPackVersion,
             starterWords = rules.starterWords,
             contextBlocks = rules.contextBlocks,
+            ruleModes = rules.ruleModes,
         )
     }
 
@@ -190,6 +197,8 @@ data class ImportResult(
     val removedStarterWords: List<String> = emptyList(),
     /** Spots where a correction was taken back with the ↶ chip ([ContextBlock]) that the import added. */
     val addedSpots: Int = 0,
+    /** Auto/Careful choices per rule the file added ([PersonalRules.ruleModes]). */
+    val addedRuleModes: Int = 0,
 )
 
 object PersonalImport {
@@ -262,6 +271,11 @@ object PersonalImport {
         // Counted after the cap, so the preview never promises entries that were not kept.
         val addedSpots = kept.size - kept.count { it in rules.contextBlocks }
         if (addedSpots > 0 || kept.size != spotsBefore) rules = rules.copy(contextBlocks = kept)
+        // A rule's Auto/Careful choice: only for a rule the user has not chosen for on this phone.
+        val modes = backup.ruleModes.filter { (id, mode) ->
+            id !in rules.ruleModes && CorrectionRule.of(id)?.let { PersonalRules.isUsableRuleMode(it, mode) } == true
+        }
+        if (modes.isNotEmpty()) rules = rules.copy(ruleModes = rules.ruleModes + modes)
         // The pack's words that came back with this import stay the pack's, so switching it off finds them.
         // Only words that really are the pack's: a backup cannot make a word of the user's own removable
         // by "switch the pack off".
@@ -273,6 +287,6 @@ object PersonalImport {
                 starterPackVersion = maxOf(rules.starterPackVersion, backup.starterPackVersion ?: 0),
             )
         }
-        return ImportResult(rules, newWords, fixes, blocks, removed, removedWords, addedSpots = addedSpots.coerceAtLeast(0))
+        return ImportResult(rules, newWords, fixes, blocks, removed, removedWords, addedSpots = addedSpots.coerceAtLeast(0), addedRuleModes = modes.size)
     }
 }

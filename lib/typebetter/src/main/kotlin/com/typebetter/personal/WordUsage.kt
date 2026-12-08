@@ -127,9 +127,13 @@ class WordUsage(private val clock: () -> Long = System::currentTimeMillis) {
         return sb.toString()
     }
 
-    /** Reads what [toText] wrote, adding to what is here; broken lines are skipped. */
+    /**
+     * Reads what [toText] wrote, adding to what is here; broken lines are skipped. Returns how many lines
+     * were taken: 0 for an empty or damaged file, so the caller can try its backup copy instead.
+     */
     @Synchronized
-    fun load(text: String) {
+    fun load(text: String): Int {
+        var read = 0
         for (line in text.lineSequence()) {
             val parts = line.split('\t')
             if (parts.size != 4 || parts[0].isEmpty() || parts[1].isEmpty()) continue
@@ -137,6 +141,7 @@ class WordUsage(private val clock: () -> Long = System::currentTimeMillis) {
             val at = parts[3].toLongOrNull() ?: continue
             val key = keyOf(parts[0], parts[1])
             val here = entries[key]
+            read++
             // Uses counted before the file was read are added to it, not lost.
             if (here == null) entries[key] = Entry(score, at) else {
                 val now = maxOf(here.at, at)
@@ -145,6 +150,7 @@ class WordUsage(private val clock: () -> Long = System::currentTimeMillis) {
                 dirty = true
             }
         }
+        return read
     }
 
     @Synchronized

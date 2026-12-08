@@ -94,6 +94,11 @@ data class PersonalRules(
     /** Corrections taken back with the ↶ chip, blocked only after the word they were taken back after. */
     val contextBlocks: List<ContextBlock> = emptyList(),
     /**
+     * The user's own choice per rule ([CorrectionRule.id] → [RuleCaution.MODE_AUTO] or [RuleCaution.MODE_CAREFUL]),
+     * over what the counts say ([RuleCaution]). A rule not here follows the counts.
+     */
+    val ruleModes: Map<String, String> = emptyMap(),
+    /**
      * How often each automatic correction was taken back and the typed word then kept ([confirmUndo]), keyed
      * by [pairKey]. Unlike [revertCounts] a Backspace that only began deleting the word is not in here.
      */
@@ -143,6 +148,16 @@ data class PersonalRules(
         return copy(contextBlocks = (rest + entry).takeLast(MAX_CONTEXT_BLOCKS))
     }
 
+    /**
+     * Sets the user's own choice for [rule] ([RuleCaution.MODE_AUTO] or [RuleCaution.MODE_CAREFUL]), or with null
+     * lets the counts decide again. A choice the rule cannot take (My corrections are never careful) is ignored.
+     */
+    fun withRuleMode(rule: CorrectionRule, mode: String?): PersonalRules = when {
+        mode == null -> copy(ruleModes = ruleModes - rule.id)
+        !isUsableRuleMode(rule, mode) -> this
+        else -> copy(ruleModes = ruleModes + (rule.id to mode))
+    }
+
     fun withoutContextBlock(block: ContextBlock): PersonalRules =
         copy(contextBlocks = contextBlocks.filterNot { it.key == block.key && it.after == block.after })
 
@@ -171,6 +186,44 @@ data class PersonalRules(
 
     fun withoutNeverChange(typed: String, blocked: String): PersonalRules =
         copy(neverChange = neverChange.filterNot { it.key == pairKey(typed, blocked) })
+
+    /**
+     * My word [old] is now spelled [new] (a rename in My words): everything that pointed at the old spelling
+     * follows it. Corrections that meant the old word now mean the new one, and Never change and "left as
+     * typed" entries naming it name the new one. An entry the rename empties of meaning is dropped: a
+     * correction whose typo is now exactly the word, or one a Never change entry forbids, and a block of a
+     * word into itself. Returns this very object when nothing pointed at [old].
+     */
+    fun withWordRenamed(old: String, new: String): PersonalRules {
+        val oldKey = keyOf(old)
+        val word = new.trim()
+        if (oldKey.isEmpty() || word.isEmpty()) return this
+        fun names(typed: String, blocked: String) = keyOf(typed) == oldKey || keyOf(blocked) == oldKey
+        val touched = fixes.any { keyOf(it.meant) == oldKey } ||
+            neverChange.any { names(it.typed, it.blocked) } ||
+            contextBlocks.any { names(it.typed, it.blocked) }
+        if (!touched) return this
+        fun moved(text: String) = if (keyOf(text) == oldKey) word else text
+        // Only entries that named the old spelling are rewritten or dropped; every other one stays as it is.
+        val blocksMoved = neverChange.mapNotNull { entry ->
+            if (!names(entry.typed, entry.blocked)) return@mapNotNull entry
+            entry.copy(typed = moved(entry.typed), blocked = moved(entry.blocked))
+                .takeIf { keyOf(it.typed) != keyOf(it.blocked) }
+        }.asReversed().distinctBy { it.key }.asReversed()
+        val blockedPairs = blocksMoved.mapTo(HashSet()) { it.key }
+        val fixesMoved = fixes.mapNotNull { fix ->
+            if (keyOf(fix.meant) != oldKey) return@mapNotNull fix
+            fix.copy(meant = word)
+                .takeIf { isUsableFix(it.typed, it.meant) && pairKey(it.typed, it.meant) !in blockedPairs }
+        }
+        val spotsMoved = contextBlocks.mapNotNull { spot ->
+            if (!names(spot.typed, spot.blocked)) return@mapNotNull spot
+            spot.copy(typed = moved(spot.typed), blocked = moved(spot.blocked))
+                .takeIf { keyOf(it.typed) != keyOf(it.blocked) }
+        }.asReversed().distinctBy { it.key + SPOT_SEPARATOR + it.after }.asReversed()
+        if (fixesMoved == fixes && blocksMoved == neverChange && spotsMoved == contextBlocks) return this
+        return copy(fixes = fixesMoved, neverChange = blocksMoved, contextBlocks = spotsMoved)
+    }
 
     /**
      * Notes that an automatic correction from [typed] to [corrected] was undone.
@@ -342,6 +395,13 @@ data class PersonalRules(
         /** A kept-undo count this old starts over: three slips of the thumb in a year are not a pattern. */
         const val KEPT_UNDO_FORGET_AFTER_MS = 60L * 24 * 60 * 60 * 1000
         private const val MAX_KEPT_COUNT = 1_000
+
+        /** Whether [mode] is a choice [rule] can take: Auto for any rule, Careful for one that may turn careful. */
+        fun isUsableRuleMode(rule: CorrectionRule, mode: String): Boolean = when (mode) {
+            RuleCaution.MODE_AUTO -> true
+            RuleCaution.MODE_CAREFUL -> rule.mayTurnCareful
+            else -> false
+        }
         private const val SPOT_SEPARATOR = "\u0000"
     }
 }

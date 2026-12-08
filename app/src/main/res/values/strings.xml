@@ -42,6 +42,7 @@
     <string name="gif__powered_by" comment="Attribution shown in the GIF panel">Powered by KLIPY</string>
     <string name="gif__no_results" comment="Empty state when a search returns nothing">No GIFs found</string>
     <string name="gif__error" comment="Shown when a GIF request fails">Couldn\'t load GIFs. Check your connection and API key.</string>
+    <string name="gif__retry" comment="Button under the error message of the GIF panel; runs the failed request again">Try again</string>
     <string name="gif__setup_needed" comment="Empty state prompting the user to add a key">Add a free KLIPY API key in Settings to search GIFs</string>
     <string name="gif__setup_needed_action" comment="Button to open settings">Set up GIF search</string>
     <string name="gif__search_off" comment="Empty state of the GIF panel while the user has switched GIF search off in the settings">GIF search is turned off</string>
@@ -1415,6 +1416,8 @@
     <string name="clip__paste_item">Paste</string>
     <string name="clip__back_to_text_input">Back to text input</string>
     <string name="clip__cant_paste">This app doesn\'t allow pasting this content.</string>
+    <string name="clipboard__cut_failed" comment="Toast when Cut was pressed but no selected text could be read from the text field; nothing was removed">Couldn\'t cut: no selected text could be read</string>
+    <string name="clipboard__copy_failed" comment="Toast when Copy was pressed but no selected text could be read from the text field; the clipboard is unchanged">Couldn\'t copy: no selected text could be read</string>
     <string name="clipboard__cleared_primary_clip">Cleared primary clip</string>
     <string name="clipboard__cleared_history">Cleared history</string>
     <string name="clipboard__cleared_full_history">Cleared full history</string>
@@ -2022,6 +2025,7 @@
 
     <!-- Dictate errors. %s is a provider/system error detail. -->
     <string name="dictate__error_recording_failed" comment="Error when audio recording could not be started. %s is the system error detail.">Recording failed – grant the microphone permission. (%s)</string>
+    <string name="dictate__error_recording_not_started" comment="Error when audio recording could not be started although the microphone permission is granted (for example the microphone is in use by another app, or storage is full). %s is the system error detail.">Recording could not start. (%s)</string>
     <string name="dictate__error_no_audio" comment="Error when no audio was captured">No recording detected – please speak a little longer.</string>
     <string name="dictate__no_speech_detected" comment="Shown when the on-device VAD found no speech in the recording (issue #93)">No speech detected</string>
     <string name="dictate__voice_input_listening" comment="Status in the system voice-input popup while recording (issue #67)">Listening…</string>
@@ -2072,6 +2076,7 @@
     <string name="dictate__audio_save_failed" comment="Toast when saving a failed recording did not work">Couldn\'t save the audio</string>
     <string name="dictate__action_dismiss" comment="Content description for the button that dismisses the resend error">Dismiss</string>
     <string name="dictate__interrupted_recording" comment="Smartbar chip shown when the keyboard was closed mid-recording; {time} is the captured length like 0:42. Kept short: the Smartbar has room for two short lines at most.">Interrupted ({time})</string>
+    <string name="dictate__nothing_recognised" comment="Smartbar chip when the speech model answered a recording with no text at all (a quiet voice, noise). Nothing was typed. The recording is kept and the chip has buttons to send it again or drop it. Kept short: the Smartbar has room for two short lines at most.">Didn\'t catch that</string>
     <string name="dictate__transcription_stopped" comment="Smartbar chip after the user stopped a transcription that was still waiting for the server (#437). The recording is kept and the chip has buttons to send it again or drop it. Also read out in a toast from the floating button, followed by ' — tap to retry'. Kept short: the Smartbar has room for two short lines at most.">Stopped, recording kept</string>
     <string name="dictate__transcription_stopped_in_history" comment="Short notice after the user stopped a transcription while the resend button is switched off, when the recording is in the dictation history (#437). 'History' is the name of the history screen. Kept short: the Smartbar has room for two short lines at most.">Stopped, recording in History</string>
     <string name="dictate__action_continue_recording" comment="Content description for the button that resumes recording on top of an interrupted recording">Continue recording</string>
