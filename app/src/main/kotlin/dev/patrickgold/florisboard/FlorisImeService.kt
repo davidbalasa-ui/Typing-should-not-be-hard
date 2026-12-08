@@ -402,6 +402,15 @@ class FlorisImeService : LifecycleInputMethodService() {
         if (info == null) return
         val editorInfo = FlorisEditorInfo.wrap(info)
         editorInstance.handleStartInput(editorInfo)
+        // A glide still being decoded belongs to the field it was made in, not this one (A8-01 review).
+        // An app restarting input on the same field (many do after each change) is not another field.
+        if (!restarting) notifyGlideEditorChanged()
+    }
+
+    /** Tells the glide manager, if it exists yet (else it has no glide waiting), that the field changed. */
+    private fun notifyGlideEditorChanged() {
+        val glide = glideTypingManager()
+        if (glide.isInitialized()) glide.value.onEditorChanged()
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -546,6 +555,7 @@ class FlorisImeService : LifecycleInputMethodService() {
         flogInfo { "(no args)" }
         super.onFinishInput()
         boundEditorInfo = null
+        notifyGlideEditorChanged()
         editorInstance.handleFinishInput()
         NlpInlineAutofill.clearInlineSuggestions()
     }

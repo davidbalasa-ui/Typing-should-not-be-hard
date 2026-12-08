@@ -184,12 +184,22 @@ class NlpManager(context: Context) {
 
     private val clipboardSuggestionProvider = ClipboardSuggestionProvider(context)
     private val emojiSuggestionProvider = EmojiSuggestionProvider(context)
-    private val providers = guardedByLock {
-        mapOf(
-            LatinLanguageProvider.ProviderId to ProviderInstanceWrapper(LatinLanguageProvider(context)),
-            HanShapeBasedLanguageProvider.ProviderId to ProviderInstanceWrapper(HanShapeBasedLanguageProvider(context)),
-        )
-    }
+    /**
+     * The provider instances. The map and its values never change after construction, so the key path reads
+     * it directly ([suggestionProviderNow]) instead of waiting on a lock (A8-04).
+     */
+    private val providerInstances = mapOf(
+        LatinLanguageProvider.ProviderId to ProviderInstanceWrapper(LatinLanguageProvider(context)),
+        HanShapeBasedLanguageProvider.ProviderId to ProviderInstanceWrapper(HanShapeBasedLanguageProvider(context)),
+    )
+    private val providers = guardedByLock { providerInstances }
+
+    /**
+     * Serialises [preload]s among themselves. Not [providers]: a preload parses a whole dictionary, and
+     * holding the lookup lock for that long made every lookup, Space and punctuation included, wait for it
+     * (A8-04).
+     */
+    private val preloadGuard = Mutex()
     // lock unnecessary because values constant
     private val providersForceSuggestionOn = mutableMapOf<String, Boolean>()
 
@@ -291,15 +301,32 @@ class NlpManager(context: Context) {
             ?: FallbackNlpProvider
     }
 
+    /**
+     * [getSuggestionProvider] for the main thread's key path, without the lock: the provider map is constant
+     * ([providerInstances]), so the answer is the same and nothing has to wait for it (A8-04).
+     */
+    private fun suggestionProviderNow(subtype: Subtype): SuggestionProvider {
+        return providerInstances[subtype.nlpProviders.suggestion]?.provider as? SuggestionProvider
+            ?: FallbackNlpProvider
+    }
+
     fun preload(subtype: Subtype) {
         scope.launch {
             emojiSuggestionProvider.preload(subtype)
-            providers.withLock { providers ->
-                subtype.nlpProviders.forEach { _, providerId ->
-                    providers[providerId]?.let { provider ->
-                        provider.createIfNecessary()
-                        provider.preload(subtype)
+            // The provider instances are looked up under the lock; the loading itself runs outside it, so a
+            // lookup made meanwhile is answered at once and the provider loads what it needs on its own
+            // locks, as it does for any word typed before a preload (A8-04). Preloads still run one at a time.
+            val toLoad = providers.withLock { providers ->
+                buildList<ProviderInstanceWrapper> {
+                    subtype.nlpProviders.forEach { _, providerId ->
+                        providers[providerId]?.let { add(it) }
                     }
+                }
+            }
+            preloadGuard.withLock {
+                toLoad.forEach { provider ->
+                    provider.createIfNecessary()
+                    provider.preload(subtype)
                 }
             }
         }
@@ -339,15 +366,14 @@ class NlpManager(context: Context) {
      * [SuggestionProvider.continuesWord] for the active subtype: may [char] be written into
      * [composingWord] without ending it (issue #318)?
      *
-     * Asked by the input path, which is neither a coroutine nor allowed to be slow, hence the
-     * `runBlocking` — the same trade [providerForcesSuggestionOn] makes, and a cheaper one, because this
-     * is only reached when a separator is pressed rather than on every keystroke. Uncached on purpose: a
-     * stale boolean is harmless, a stale provider instance is not.
+     * Asked by the input path, which is neither a coroutine nor allowed to be slow, hence the lock-free
+     * [suggestionProviderNow]: it used to wait on the provider lock through `runBlocking`, without a limit,
+     * for as long as a dictionary preload held it (A8-04).
      */
     fun continuesWord(composingWord: String, char: Char): Boolean {
         if (composingWord.isEmpty()) return false
         val subtype = subtypeManager.activeSubtype
-        return runBlocking { getSuggestionProvider(subtype) }.continuesWord(composingWord, char)
+        return suggestionProviderNow(subtype).continuesWord(composingWord, char)
     }
 
     /**
@@ -358,15 +384,13 @@ class NlpManager(context: Context) {
     fun standaloneCapitalization(word: String): String? {
         if (word.isEmpty()) return null
         val subtype = subtypeManager.activeSubtype
-        return runBlocking { getSuggestionProvider(subtype) }.standaloneCapitalization(word, subtype)
+        return suggestionProviderNow(subtype).standaloneCapitalization(word, subtype)
     }
 
     fun providerForcesSuggestionOn(subtype: Subtype): Boolean {
-        // Using a cache because I have no idea how fast the runBlocking is
+        // Cached: asked on many keystrokes, and a provider's answer never changes.
         return providersForceSuggestionOn.getOrPut(subtype.nlpProviders.suggestion) {
-            runBlocking {
-                getSuggestionProvider(subtype).forcesSuggestionOn
-            }
+            suggestionProviderNow(subtype).forcesSuggestionOn
         }
     }
 

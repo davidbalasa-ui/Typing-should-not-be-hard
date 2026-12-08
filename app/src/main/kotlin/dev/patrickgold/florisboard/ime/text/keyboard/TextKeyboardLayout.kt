@@ -137,14 +137,18 @@ fun TextKeyboardLayout(
 
     val controller = remember { TextKeyboardLayoutController(context) }.also {
         it.keyboard = keyboard
-        if (keyboard.mode == KeyboardMode.CHARACTERS) {
-            val keys = keyboard.keys().asSequence().toList()
-            // Feed key geometry to the autocorrect proximity model regardless of glide (which is off for
-            // many users); the glide classifier still only gets it when glide is enabled.
-            KeyProximityInfo.update(keys)
-            if (glideEnabled) {
-                glideTypingManager.setLayout(keys)
-            }
+    }
+    // The letter keys of this keyboard. A keyboard's keys are fixed objects for its lifetime, so they are
+    // copied once per keyboard, not on every recomposition (A8-16). Empty for any other keyboard.
+    val characterKeys = remember(keyboard) {
+        if (keyboard.mode == KeyboardMode.CHARACTERS) keyboard.keys().asSequence().toList() else emptyList()
+    }
+    // After composition rather than during it (A8-01). Still on the main thread, where the glide manager
+    // builds the key map; it only hands the layout over and builds the vocabulary and index off the main
+    // thread. The keys need no bounds yet: glide measures them as each glide starts (audit A2-04).
+    SideEffect {
+        if (glideEnabled) {
+            glideTypingManager.setLayout(characterKeys)
         }
     }
     val touchEventChannel = remember { Channel<MotionEvent>(64) }
@@ -271,6 +275,12 @@ fun TextKeyboardLayout(
                 keyboard.layout(keyboardWidth, keyboardHeight, desiredKey, true, splitGap)
             }
         }
+
+        // Feed key geometry to the autocorrect proximity model regardless of glide (which is off for many
+        // users). Here, right after `keyboard.layout(...)` above, so it reads the bounds of this layout rather
+        // than the previous one; and keyed on that layout, so the arrays are rebuilt once per layout rather
+        // than on every recomposition (A8-16).
+        remember(desiredKey, characterKeys) { characterKeys.also { KeyProximityInfo.update(it) } }
 
         // The momentary layer (issue #366) asked for this keyboard while a finger was already down, and
         // has been holding that finger's re-binding back until it arrived. Reported from here rather than
@@ -570,10 +580,19 @@ private class TextKeyboardLayoutController(
                     onTouchCancelInternal(event, oldPointer)
                     pointerMap.removeById(oldPointer.id)
                 }
-                // Search for active character keys and cancel them
+                // Finish the keys other fingers still hold, so keys type in touch-down order (KeyRollover)
+                val landingCode = keyboard.getKeyForPos(event.getX(pointerIndex), event.getY(pointerIndex))
+                    ?.takeIf { it.isEnabled }?.let { it.computedData.code }
                 for (pointer in pointerMap) {
                     val activeKey = pointer.activeKey
-                    if (activeKey != null && popupUiController.isSuitableForPopups(activeKey)) {
+                    if (activeKey != null && KeyRollover.releasesOnNextDown(
+                            code = activeKey.computedData.code,
+                            showsPopups = popupUiController.isSuitableForPopups(activeKey),
+                            gestureStarted = pointer.hasTriggeredGestureMove || pointer.hasTriggeredLongPress ||
+                                pointer.hasTriggeredMassSelection,
+                            landingCode = landingCode,
+                        )
+                    ) {
                         swipeGestureDetector.onTouchCancel(event, pointer)
                         onTouchUpInternal(event, pointer)
                     }

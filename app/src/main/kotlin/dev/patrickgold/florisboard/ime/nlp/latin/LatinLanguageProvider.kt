@@ -1436,7 +1436,54 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             }
         }
         runCatching { forgetAccentlessLearnedWords(subtype) }
+        warmIndexes(subtype)
         Unit
+    }
+
+    /**
+     * Builds, ahead of the first keystroke, what [suggest] would otherwise build on it (A8-05): the folded
+     * index and the indexes derived from it, the ranked and prefix-ordered word lists, the bigram and trigram
+     * tables, the user's vocabulary and the learned-word snapshot. Until these were built the first words
+     * after a cold start or a language switch got no suggestions and no autocorrect, because Space's budget
+     * ran out while the keystroke built them.
+     *
+     * Each through the very function and cache lock the keystroke uses, so what is built is the same and a
+     * keystroke arriving meanwhile simply waits for that one table, as it would have built it. Called from
+     * [preload], which runs off the main thread and no longer under the provider lookup lock (A8-04). Each
+     * step on its own: one that fails is left for the keystroke to build, as before.
+     *
+     * Only for the language the keyboard is on, and only when it will suggest or correct (A8-05 review):
+     * [preload] also runs for the spell checker's language and for every language passed while cycling the
+     * globe key (preloads queue, so by the time one gets here the keyboard has usually moved on), and warming
+     * those would spend seconds and megabytes on tables no keystroke asks for. They are built on first use,
+     * as before.
+     */
+    private suspend fun warmIndexes(subtype: Subtype) {
+        if (!prefs.suggestion.enabled.get() && !prefs.suggestion.autoCorrect.get()) return
+        if (runCatching { subtypeManager.activeSubtype }.getOrNull() != subtype) return
+        suspend fun step(what: String, build: suspend () -> Unit) {
+            try {
+                build()
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                flogDebug { "TypeBetter: warming $what failed, left for the first keystroke: $e" }
+            }
+        }
+        step("folded index") {
+            val index = lowerIndexFor(subtype)
+            soundIndexFor(index)
+            contractionIndexFor(index)
+        }
+        step("prefix index") { prefixIndexFor(subtype) }
+        step("ranked words") {
+            val ranked = rankedWordsFor(subtype)
+            prefixOrderFor(subtype, ranked, rankedFoldKeysFor(subtype, ranked))
+        }
+        step("bigrams") { bigramDataFor(subtype) }
+        step("trigrams") { trigramsFor(subtype) }
+        step("user vocabulary") { userVocabularyFor(subtype) }
+        step("learned words") { learnedSnapshotFor(subtype) }
     }
 
     /**

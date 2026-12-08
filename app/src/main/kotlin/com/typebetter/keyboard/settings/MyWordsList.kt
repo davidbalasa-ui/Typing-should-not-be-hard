@@ -119,3 +119,29 @@ internal fun planQuickAdd(
         taken = taken,
     )
 }
+
+/**
+ * One key per row of a lazy list (A8-06), from each row's [base] key, in order. A lazy list throws on a
+ * repeated key, so a base that has already been used gets a suffix that no other key in the list has; the
+ * first row with a base keeps it unchanged, so a row keeps its key (and its scroll position and state) while
+ * the rows around it change.
+ */
+internal fun uniqueRowKeys(base: List<String>): List<String> {
+    val taken = HashSet<String>(base.size * 2)
+    taken.addAll(base)
+    val used = HashSet<String>(base.size * 2)
+    return base.map { key ->
+        if (used.add(key)) {
+            key
+        } else {
+            var n = 1
+            var candidate = "$key\u0000$n"
+            while (candidate in taken) {
+                n++
+                candidate = "$key\u0000$n"
+            }
+            taken.add(candidate)
+            candidate
+        }
+    }
+}
