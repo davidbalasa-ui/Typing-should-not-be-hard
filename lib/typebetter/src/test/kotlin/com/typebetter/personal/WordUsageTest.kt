@@ -86,4 +86,26 @@ class WordUsageTest {
         assertEquals(2, u.load("garbage\n$saved"))
         assertEquals(4.0, u.scoreOf("en", "got"), 1e-9)
     }
+
+    @Test
+    fun restoringThisPhonesOwnBackupKeepsTheLargerScoreAndDoublesNothing() {
+        val u = usage()
+        repeat(5) { u.note("en", "got") }
+        u.note("en", "fot")
+        val backup = u.toText()
+        assertEquals(2, u.mergeLarger(backup))
+        assertEquals(5.0, u.scoreOf("en", "got"), 1e-9)
+        assertEquals(1.0, u.scoreOf("en", "fot"), 1e-9)
+
+        // A word used more since the backup keeps its score; one used more in the backup takes that; one only
+        // in the backup arrives.
+        val other = usage()
+        repeat(3) { other.note("en", "got") }
+        repeat(4) { other.note("en", "fot") }
+        other.note("en", "new")
+        u.mergeLarger(other.toText())
+        assertEquals(5.0, u.scoreOf("en", "got"), 1e-9)
+        assertEquals(4.0, u.scoreOf("en", "fot"), 1e-9)
+        assertEquals(1.0, u.scoreOf("en", "new"), 1e-9)
+    }
 }

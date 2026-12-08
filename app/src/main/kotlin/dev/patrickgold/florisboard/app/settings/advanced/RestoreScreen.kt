@@ -395,7 +395,8 @@ fun RestoreScreen() = FlorisScreen {
                     else -> null
                 }
             }
-            // The word-use ranking and the learning counts: added to the ones here, replacing them on Erase. An
+            // The word-use ranking and the learning counts: the larger of each count here and in the archive is
+            // kept (restoring this phone's own backup doubles nothing), replacing them on Erase. An
             // archive from before they were included has neither file and leaves them as they are.
             withContext(Dispatchers.IO) {
                 dictionaryDir.subFile(Backup.WORD_USAGE_TSV_NAME).takeIf { it.exists() }?.let { file ->

@@ -135,7 +135,24 @@ class LearningStats {
 
     /** Reads what [toText] wrote, adding to what is here; broken parts are skipped. */
     @Synchronized
-    fun load(text: String) {
+    fun load(text: String) = read(text, larger = false)
+
+    /**
+     * Reads what [toText] wrote, keeping per week and count the larger of the one here and the one read (a
+     * restore that keeps what is here). A backup restored on the phone it came from then changes nothing,
+     * where [load] would double every count. Broken parts are skipped.
+     */
+    @Synchronized
+    fun mergeLarger(text: String) {
+        read(text, larger = true)
+        dirty = true
+    }
+
+    /** [load] ([larger] false: counts added) and [mergeLarger] ([larger] true: the larger count kept). */
+    private fun read(text: String, larger: Boolean) {
+        fun put(slots: IntArray, i: Int, n: Int) {
+            slots[i] = if (larger) maxOf(slots[i], n) else slots[i] + n
+        }
         val byKey = Event.entries.associateBy { it.key }
         for (line in text.lineSequence()) {
             val parts = line.split('\t')
@@ -147,11 +164,11 @@ class LearningStats {
                     val id = name.removePrefix("r.").substringBeforeLast('.')
                     val slot = when (name.substringAfterLast('.')) { "a" -> 0; "u" -> 1; else -> continue }
                     if (CorrectionRule.of(id) == null) continue
-                    ruleWeeks.getOrPut(weekStartOf(week)) { HashMap() }.getOrPut(id) { IntArray(2) }[slot] += n
+                    put(ruleWeeks.getOrPut(weekStartOf(week)) { HashMap() }.getOrPut(id) { IntArray(2) }, slot, n)
                     continue
                 }
                 val e = byKey[name] ?: continue
-                weeks.getOrPut(weekStartOf(week)) { IntArray(Event.entries.size) }[e.ordinal] += n
+                put(weeks.getOrPut(weekStartOf(week)) { IntArray(Event.entries.size) }, e.ordinal, n)
             }
         }
         while (weeks.size > WEEKS_KEPT) weeks.pollFirstEntry()

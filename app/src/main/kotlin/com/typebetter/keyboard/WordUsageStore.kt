@@ -135,13 +135,18 @@ object WordUsageStore {
     }
 
     /**
-     * A Backup's counts ([exportText]) restored: added to the ones here ([WordUsage.load]), or with [replace]
-     * (an Erase restore) in place of them. Saved a few seconds later, like any change.
+     * A Backup's counts ([exportText]) restored: merged with the ones here, keeping the larger
+     * count of each ([WordUsage.mergeLarger]), so restoring this phone's own backup doubles nothing; or with
+     * [replace] (an Erase restore) in place of them. Saved a few seconds later, like any change.
      */
     fun importText(text: String, replace: Boolean) {
         synchronized(fileLock) {
-            if (replace) usage.clearAll()
-            usage.load(text)
+            if (replace) {
+                usage.clearAll()
+                usage.load(text)
+            } else {
+                usage.mergeLarger(text)
+            }
         }
         versionCounter.incrementAndGet()
         scheduleSave()
