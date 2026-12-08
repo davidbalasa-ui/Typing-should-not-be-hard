@@ -41,6 +41,27 @@ object ManualFixes {
         return distance(a, b) <= limit
     }
 
+    /**
+     * True when [fixed] sounds like the dictated word [heard] ([SoundKey]): what a speech model writes for a
+     * name it does not know is often several letters away (`Naya` for Niah, `Zephania` for Zephaniah), too far
+     * for [isLearnablePair], but it is the same word to the ear. Single words of at least
+     * [HeardNameFixer.MIN_HEARD_LENGTH] letters, no further apart in length than the name fixer allows. Only
+     * asked for a word a dictation wrote: for a typed word, sounding alike is no sign of a slip.
+     */
+    fun isHeardPair(heard: String, fixed: String): Boolean {
+        val a = keyOf(heard)
+        val b = keyOf(fixed)
+        if (a == b || a.length < HeardNameFixer.MIN_HEARD_LENGTH || b.length < HeardNameFixer.MIN_HEARD_LENGTH) return false
+        if (!isWord(a) || !isWord(b)) return false
+        if (kotlin.math.abs(a.length - b.length) > HeardNameFixer.MAX_LENGTH_DIFFERENCE) return false
+        val key = SoundKey.of(a) ?: return false
+        return key == SoundKey.of(b)
+    }
+
+    /** [isLearnablePair], or for a word a dictation wrote ([heard]) also [isHeardPair]. */
+    fun isLearnable(typed: String, fixed: String, heard: Boolean): Boolean =
+        isLearnablePair(typed, fixed) || (heard && isHeardPair(typed, fixed))
+
     private fun isWord(w: String): Boolean =
         w.first().isLetter() && w.last().isLetter() && w.all { it.isLetter() || it == '\'' || it == '-' }
 

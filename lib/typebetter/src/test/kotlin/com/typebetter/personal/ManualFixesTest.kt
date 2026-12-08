@@ -95,4 +95,53 @@ class ManualFixesTest {
     fun `the Learned chip is about the word in the editor`() {
         assertEquals("not", StripOffer.Learned("nof", "not").word)
     }
+
+    @Test
+    fun `a dictated word fixed into one that sounds the same is a fix`() {
+        // Too far apart by letters, the same word by ear.
+        assertFalse(ManualFixes.isLearnablePair("Naya", "Niah"))
+        assertTrue(ManualFixes.isHeardPair("Naya", "Niah"))
+        assertTrue(ManualFixes.isHeardPair("Zephania", "Zephaniah"))
+        assertTrue(ManualFixes.isHeardPair("Strad", "Strahd"))
+        // Not a rewrite, a phrase, a scrap or the same word.
+        assertFalse(ManualFixes.isHeardPair("Naya", "Peter"))
+        assertFalse(ManualFixes.isHeardPair("fey wild", "Feywild"))
+        assertFalse(ManualFixes.isHeardPair("no", "know"))
+        assertFalse(ManualFixes.isHeardPair("Niah", "niah"))
+    }
+
+    @Test
+    fun `a heard pair is only learned for a word a dictation wrote`() {
+        var typed = PersonalRules()
+        var dictated = PersonalRules()
+        var learned: Fix? = null
+        repeat(2) {
+            typed = typed.recordManualFix("Naya", "Niah", typedIsWord = false, now = 1).first
+            val (rules, fix) = dictated.recordManualFix("Naya", "Niah", typedIsWord = false, now = 1, heard = true)
+            dictated = rules
+            learned = fix ?: learned
+        }
+        assertNull(typed.fixFor("Naya"))
+        assertEquals("Niah", learned?.meant)
+        assertEquals(Source.LEARNED, dictated.fixFor("naya")?.source)
+        // The next dictation is fixed, and so is another spelling of the same sound.
+        assertEquals("I saw Niah today", TranscriptFixer(dictated).apply("I saw Naya today"))
+        assertEquals("Ask Niah now", HeardNameFixer(emptyList(), dictated).apply("Ask Nyah now") { null })
+    }
+
+    @Test
+    fun `a real word misheard is learned as an offer, never swapped in a dictation`() {
+        var rules = PersonalRules()
+        repeat(2) { rules = rules.recordManualFix("silos", "Xylos", typedIsWord = true, now = 1, heard = true).first }
+        assertEquals(FixMode.SUGGEST, rules.fixFor("silos")?.mode)
+        assertEquals("the silos are full", TranscriptFixer(rules).apply("the silos are full"))
+    }
+
+    @Test
+    fun `a name a correction wrote, changed back by hand, is not learned against it`() {
+        var rules = PersonalRules().withFix(Fix("Naya", "Niah"))
+        repeat(3) { rules = rules.recordManualFix("Niah", "Nia", typedIsWord = false, now = 1, heard = true).first }
+        assertNull(rules.fixFor("Niah"))
+        assertEquals("Niah", rules.fixFor("Naya")?.meant)
+    }
 }

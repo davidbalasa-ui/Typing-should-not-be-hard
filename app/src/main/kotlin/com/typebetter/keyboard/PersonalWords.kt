@@ -890,10 +890,11 @@ object PersonalWords {
      * The user changed the finished word [typed] into [fixed] by hand (Backspace and retype, or a tap on
      * the strip). Counted; the second time it becomes a learned My correction ([ManualFixes]) and the strip
      * says so for one tap of undo. [isKnown] asks the keyboard's dictionary, off the main thread: a real
-     * word (or one of My words) typed by mistake is learned as an offer, never as a swap.
+     * word (or one of My words) typed by mistake is learned as an offer, never as a swap. [heard]: a dictation
+     * wrote [typed], so a word that only sounds like it is a fix too (`Naya` → Niah, [ManualFixes.isHeardPair]).
      */
-    fun onManualFix(typed: String, fixed: String, isKnown: (String) -> Boolean) {
-        if (!ManualFixes.isLearnablePair(typed, fixed)) return
+    fun onManualFix(typed: String, fixed: String, heard: Boolean = false, isKnown: (String) -> Boolean) {
+        if (!ManualFixes.isLearnable(typed, fixed, heard)) return
         // Not a new ticket yet: that would void the "+ word" answer for the same word whenever nothing is
         // learned. The Learned chip shows only if no later word has asked for the strip since.
         val seenTicket = currentOfferTicket()
@@ -902,10 +903,15 @@ object PersonalWords {
             val typedKnown = known(typed)
             // A real word changed into one no dictionary or My words knows is taking back a correction (or a
             // name being typed), not fixing a slip.
-            if (typedKnown && !known(fixed) && !known(fixed.lowercase())) return@launch
+            // Not so for a dictated word: the speech model writes a real word for a name it does not know
+            // (`silos` for Xylos), and that still only ever becomes an offer (typedKnown → SUGGEST).
+            // Only for a pair that sounds the same; any other change of a dictated word keeps the rule above.
+            val byEar = heard && ManualFixes.isHeardPair(typed, fixed)
+            if (!byEar && typedKnown && !known(fixed) && !known(fixed.lowercase())) return@launch
             // A capital that came only from where the word stood (a sentence start) is not part of the fix:
             // "Nof" → "Not" there is nof → not everywhere else. A name keeps its capital.
-            val (t, f) = if (typed.firstOrNull()?.isUpperCase() == true && fixed.firstOrNull()?.isUpperCase() == true &&
+            // Not by ear either: there the speech model wrote the capital, the way it writes a name (Sara → Sarah).
+            val (t, f) = if (!byEar && typed.firstOrNull()?.isUpperCase() == true && fixed.firstOrNull()?.isUpperCase() == true &&
                 fixed.drop(1).none { it.isUpperCase() } && known(fixed.lowercase()) && !isMyWord(fixed)
             ) {
                 typed.replaceFirstChar { it.lowercaseChar() } to fixed.lowercase()
@@ -914,7 +920,7 @@ object PersonalWords {
             }
             var learned: Fix? = null
             update { rules ->
-                val (updated, fix) = rules.recordManualFix(t, f, typedKnown, System.currentTimeMillis())
+                val (updated, fix) = rules.recordManualFix(t, f, typedKnown, System.currentTimeMillis(), heard)
                 learned = fix
                 updated
             }
