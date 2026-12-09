@@ -1,0 +1,113 @@
+/*
+ * TypeBetter. Licensed under the Apache License, Version 2.0.
+ */
+
+package dev.patrickgold.florisboard.ime.nlp.latin
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * [GlideTwins] over the shipped en.json and pair table (audit A2-07): which of two words that share a glide
+ * path is written, by the word in front.
+ *
+ * The measurement weighs every twin in the table by how often it is written after each word. "Before" is the
+ * glide decoder's own order: the commoner word, and the apostrophe form on a tie (`it's` stands in front of
+ * `its` in the word list). The table judges its own pairs here, so the numbers show the size of the effect.
+ */
+class GlideTwinsEvalTest {
+
+    private companion object {
+        val freq: Map<String, Int> by lazy {
+            val out = HashMap<String, Int>()
+            for ((w, f) in EvalKeyboard.readDict("en.json")) {
+                val k = w.lowercase()
+                if ((out[k] ?: -1) < f) out[k] = f
+            }
+            out
+        }
+        val bigrams: NgramIndex by lazy { NgramIndex.parse(EvalKeyboard.dictFile("en_bigrams.txt").readText()) }
+        val twins by lazy { GlideTwins.table(freq) }
+
+        fun prefer(top: String, prev: String?) = GlideTwins.prefer(top, prev, twins) { bigrams.countOf(it) }
+
+        /** What the decoder writes today for a group of twins. */
+        fun decoderChoice(forms: List<String>): String =
+            forms.maxWith(compareBy<String> { freq[it] ?: 0 }.thenBy { if ('\'' in it) 1 else 0 })
+    }
+
+    @Test
+    fun `the table pairs words that differ by apostrophes alone`() {
+        assertEquals(setOf("its", "it's"), twins["its"]?.toSet())
+        assertEquals(setOf("were", "we're"), twins["were"]?.toSet())
+        assertEquals(setOf("well", "we'll"), twins["well"]?.toSet())
+        assertNull(twins["the"])
+        assertEquals("its", GlideTwins.bare("it’s"))
+    }
+
+    @Test
+    fun `its after a preposition, it's after think`() {
+        assertEquals("its", prefer("it's", "in"))
+        assertEquals("its", prefer("it's", "of"))
+        assertEquals("its", prefer("it's", "with"))
+        assertNull(prefer("it's", "think"))
+        assertEquals("it's", prefer("its", "think"))
+        assertEquals("it's", prefer("its", "but"))
+    }
+
+    @Test
+    fun `we're and we'll where they are what follows`() {
+        assertEquals("we're", prefer("were", "if"))
+        assertNull(prefer("were", "they"))
+        assertNull(prefer("were", "we"))
+        assertEquals("we'll", prefer("well", "think"))
+        assertNull(prefer("well", "as"))
+        assertNull(prefer("well", "so"))
+    }
+
+    @Test
+    fun `a close call, an unseen pair or no word in front keeps the decoder's choice`() {
+        assertNull(prefer("it's", "and"))
+        assertNull(prefer("its", "and"))
+        assertNull(prefer("it's", null))
+        assertNull(prefer("it's", ""))
+        assertNull(prefer("it's", "zzzzqq"))
+        assertNull(prefer("the", "in"))
+        assertNull(prefer("hell", "the"))
+    }
+
+    @Test
+    fun `measured over every twin in the pair table`() {
+        val formsOf = HashMap<String, List<String>>()
+        for (forms in twins.values) for (w in forms) formsOf[w] = forms
+        var all = 0L
+        var rightBefore = 0L
+        var rightNow = 0L
+        var madeWrong = 0L
+        for (line in EvalKeyboard.dictFile("en_bigrams.txt").readLines()) {
+            val tab = line.indexOf('\t')
+            val sp = line.indexOf(' ')
+            if (tab < 0 || sp < 0 || sp > tab) continue
+            val prev = line.substring(0, sp).replace('’', '\'')
+            val word = line.substring(sp + 1, tab).replace('’', '\'')
+            val forms = formsOf[word] ?: continue
+            val count = line.substring(tab + 1).toLong()
+            val before = decoderChoice(forms)
+            val now = prefer(before, prev) ?: before
+            all += count
+            if (before == word) rightBefore += count
+            if (now == word) rightNow += count
+            if (before == word && now != word) madeWrong += count
+        }
+        val pctBefore = 100.0 * rightBefore / all
+        val pctNow = 100.0 * rightNow / all
+        val pctWrong = 100.0 * madeWrong / all
+        println("GlideTwins: $all twin sightings; right before %.2f %%, now %.2f %%, made wrong %.3f %%".format(pctBefore, pctNow, pctWrong))
+        assertTrue(all > 400_000, "twin sightings: $all")
+        assertTrue(pctNow >= 96.0, "right now: $pctNow")
+        assertTrue(pctNow - pctBefore >= 5.0, "gain: ${pctNow - pctBefore}")
+        assertTrue(pctWrong <= 0.5, "made wrong: $pctWrong")
+    }
+}

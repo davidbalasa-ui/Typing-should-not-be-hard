@@ -1718,6 +1718,22 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * [startsSentence] is [glideStartsSentence]'s answer; a caller casing several words of one glide asks
      * it once and hands it in, because it reads the text before the cursor each time.
      */
+    /**
+     * TypeBetter (audit A2-07): a finished glide's readings, best first, with the best one's other spelling in
+     * front where the word before the cursor calls for it: `its` or `it's`, `were` or `we're`, which are one
+     * path ([dev.patrickgold.florisboard.ime.nlp.latin.GlideTwins]). The decoder's own choice moves to second
+     * place, so it is the first alternative in the strip. Unchanged anywhere a glided word is written as it
+     * is (a correction box, a password) and at the start of the text.
+     */
+    fun glideReadingsInContext(readings: List<String>): List<String> {
+        val top = readings.firstOrNull() ?: return readings
+        if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return readings
+        val prev = glideSpot()
+        if (prev.isEmpty()) return readings
+        val twin = nlpManager.glideTwinNow(top, prev)?.takeIf { it != top } ?: return readings
+        return listOf(twin, top) + readings.drop(1).filter { it != twin }
+    }
+
     fun glideCase(word: String, startsSentence: Boolean = glideStartsSentence()): String {
         val spelled = if (prefs.correction.autoCapitalization.get() && !isVerbatimField() &&
             activeState.keyVariation != KeyVariation.PASSWORD

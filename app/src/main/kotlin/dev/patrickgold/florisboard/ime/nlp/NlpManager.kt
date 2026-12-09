@@ -710,6 +710,26 @@ class NlpManager(context: Context) {
         }
     }
 
+    /**
+     * TypeBetter (audit A2-07): the spelling a glide should write instead of [top], its best reading, after
+     * the word [prev] ([LatinLanguageProvider.glideTwinFor]): `its` or `it's`, `were` or `we're`. Null to keep
+     * [top]. Asked as the glide is written, so it gets [NEXT_WORD_FIX_BUDGET_MS] and no more.
+     */
+    fun glideTwinNow(top: String, prev: String): String? {
+        if (prev.isBlank() || top.isBlank()) return null
+        val subtype = subtypeManager.activeSubtype
+        return try {
+            val job = scope.async { (getSuggestionProvider(subtype) as? LatinLanguageProvider)?.glideTwinFor(subtype, top, prev) }
+            runBlocking { withTimeoutOrNull(NEXT_WORD_FIX_BUDGET_MS) { job.await() } }
+                .also { if (it == null) job.cancel() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            null
+        } catch (e: Exception) {
+            flogError { "TypeBetter: glide spelling by context failed, keeping the glide's own: $e" }
+            null
+        }
+    }
+
     /** Outcome of [addToUserDictionary], so the caller knows what (if anything) to tell the user. */
     enum class AddToDictionaryResult { ADDED, ALREADY_PRESENT, UNAVAILABLE }
 
