@@ -640,7 +640,7 @@ object PersonalWords {
             // Only the capitals change: the dictionary holds one entry per word, so swap it.
             val wasPackWord = _rules.value.starterWords.any { keyOf(it) == keyOf(old) }
             // The same word with other capitals: what the keyboard learned about it stays.
-            removeWords(listOf(old), forgetLearned = false)
+            removeWords(listOf(old))
             if (addWord(word)) {
                 carryRulesOver(old, word)
                 return true
@@ -650,7 +650,7 @@ object PersonalWords {
             return false
         }
         if (!addWord(word)) return false
-        removeWords(listOf(old))
+        removeWords(listOf(old), forgetLearned = true)
         carryRulesOver(old, word)
         return true
     }
@@ -672,10 +672,16 @@ object PersonalWords {
     /**
      * Removes [words] from My words, whatever their case. With [forgetLearned] the keyboard also forgets what
      * it had picked up about them by itself (audit A4-05): a word it promoted after three sightings used to
-     * stay "learned" after this, still suggested and never corrected, with no way to learn it afresh.
+     * stay "learned" after this, still suggested and never corrected, with no way to learn it afresh. Asked
+     * for where the user deletes or renames one word by hand; not by a restore, an import or the starter
+     * pack's switch, which move whole lists and can be undone, while a forgotten learned row cannot.
      */
-    fun removeWords(words: List<String>, forgetLearned: Boolean = true): Unit = synchronized(wordsLock) {
+    fun removeWords(words: List<String>, forgetLearned: Boolean = false): Unit = synchronized(wordsLock) {
         if (words.isEmpty()) return
+        val manager = runCatching { DictionaryManager.default() }.getOrNull() ?: return
+        manager.loadUserDictionariesIfNecessary()
+        val dao = manager.florisUserDictionaryDao() ?: return
+        // Only once My words can be changed at all (personal dictionary off: nothing is removed, nothing forgotten).
         if (forgetLearned) appContext?.let { context ->
             scope.launch {
                 runCatching {
@@ -683,9 +689,6 @@ object PersonalWords {
                 }
             }
         }
-        val manager = runCatching { DictionaryManager.default() }.getOrNull() ?: return
-        manager.loadUserDictionariesIfNecessary()
-        val dao = manager.florisUserDictionaryDao() ?: return
         val keys = words.map { keyOf(it) }.toHashSet()
         val removed = runCatching {
             dao.queryAll().filter { it.shortcut.isNullOrBlank() && keyOf(it.word) in keys }.onEach { dao.delete(it) }

@@ -224,7 +224,11 @@ object LearnedWordsStore {
         if (names.isEmpty()) return 0
         val keys = names.map { com.typebetter.personal.keyOf(it) }.toHashSet()
         val dao = db(context).dao()
-        val ids = dao.allWords().filter { com.typebetter.personal.keyOf(it.word) in keys }.map { it.id }
+        // By the spelling shown, or by the row's own key: a row is retitled to the last spelling typed ("Zoé"
+        // over "Zoe"), and is still the row of the word being deleted.
+        val ids = dao.allWords().filter { row ->
+            com.typebetter.personal.keyOf(row.word) in keys || names.any { DictFold.foldKey(row.lang, it.trim()) == row.key }
+        }.map { it.id }
         if (ids.isEmpty()) return 0
         dao.deleteWordsById(ids)
         invalidate()

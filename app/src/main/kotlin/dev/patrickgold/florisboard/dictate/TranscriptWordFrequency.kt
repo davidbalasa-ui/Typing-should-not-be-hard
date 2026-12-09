@@ -42,19 +42,30 @@ internal fun Context.englishWordFrequency(dictationLanguage: String): ((String) 
 }.getOrNull()
 
 /**
- * TypeBetter usage ranking: the everyday words of a dictation that reached the field count as used, like typed
- * ones, so a word said often also leads when it is typed or swiped. The caller skips sensitive fields.
+ * Whether a dictation in [dictationLanguage] about to be written counts toward the usage ranking: asked before
+ * the commit, while the field it goes into is still the active one (after an auto-enter it may be gone).
+ * Counted against the keyboard's dictionary, so only when the dictation is in that language (or the model was
+ * left to detect it): German dictated over an English keyboard is not English usage.
  */
-internal fun Context.noteDictatedWords(text: String, dictationLanguage: String) {
+internal fun Context.dictatedWordsAreCounted(dictationLanguage: String): Boolean = runCatching {
+    val nlp = nlpManager()
+    val subtypes = subtypeManager()
+    if (!nlp.isInitialized() || !subtypes.isInitialized()) return false
+    val language = dictationLanguage.trim().lowercase()
+    val keyboardLanguage = subtypes.value.activeSubtype.primaryLocale.language.lowercase()
+    if (language.isNotEmpty() && language != DictateLanguages.DETECT && !language.startsWith(keyboardLanguage)) return false
+    nlp.value.wordUsageIsCounted()
+}.getOrDefault(false)
+
+/**
+ * TypeBetter usage ranking: the everyday words of a dictation that reached the field count as used, like typed
+ * ones, so a word said often also leads when it is typed or swiped. The caller has asked
+ * [dictatedWordsAreCounted] before the commit and skips sensitive fields.
+ */
+internal fun Context.noteDictatedWords(text: String) {
     runCatching {
         val nlp = nlpManager()
-        val subtypes = subtypeManager()
-        if (!nlp.isInitialized() || !subtypes.isInitialized()) return
-        // Counted against the keyboard's dictionary, so only when the dictation is in that language (or the
-        // model was left to detect it): German dictated over an English keyboard is not English usage.
-        val language = dictationLanguage.trim().lowercase()
-        val keyboardLanguage = subtypes.value.activeSubtype.primaryLocale.language.lowercase()
-        if (language.isNotEmpty() && language != DictateLanguages.DETECT && !language.startsWith(keyboardLanguage)) return
-        nlp.value.noteWordUsage(text)
+        if (!nlp.isInitialized()) return
+        nlp.value.noteWordUsage(text, allowedBefore = true)
     }
 }
