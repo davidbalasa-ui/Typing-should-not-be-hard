@@ -249,28 +249,28 @@ class KeptUndoTest {
 
     @Test
     fun `a capital taken back and kept twice leaves the word as typed`() {
-        val (once, none) = PersonalRules().confirmCapitalKept("mark", "Mark", now = 1_000L)
+        val (once, none) = PersonalRules().confirmCapitalKept("david", "David", now = 1_000L)
         assertNull(none)
-        assertFalse(once.isBlocked("mark", "Mark"))
-        val (twice, stop) = once.confirmCapitalKept("mark", "Mark", now = 2_000L)
-        assertEquals(NeverChange("mark", "Mark", Source.LEARNED, 2_000L), stop)
-        assertTrue(twice.isBlocked("mark", "Mark"))
+        assertFalse(once.isBlocked("david", "David"))
+        val (twice, stop) = once.confirmCapitalKept("david", "David", now = 2_000L)
+        assertEquals(NeverChange("david", "David", Source.LEARNED, 2_000L), stop)
+        assertTrue(twice.isBlocked("david", "David"))
         // Listed and removable like any learned stop.
-        assertFalse(twice.withoutLearnedStop("mark", "Mark").isBlocked("mark", "Mark"))
+        assertFalse(twice.withoutLearnedStop("david", "David").isBlocked("david", "David"))
         // Already decided: nothing more is counted.
-        assertSame(twice, twice.confirmCapitalKept("mark", "Mark", now = 3_000L).first)
+        assertSame(twice, twice.confirmCapitalKept("david", "David", now = 3_000L).first)
     }
 
     @Test
     fun `a capital kept long ago does not add up, and only a change of case counts`() {
-        val (once, _) = PersonalRules().confirmCapitalKept("mark", "Mark", now = 0L)
+        val (once, _) = PersonalRules().confirmCapitalKept("david", "David", now = 0L)
         val late = PersonalRules.KEPT_UNDO_FORGET_AFTER_MS + 1
-        val (again, stop) = once.confirmCapitalKept("mark", "Mark", now = late)
+        val (again, stop) = once.confirmCapitalKept("david", "David", now = late)
         assertNull(stop)
-        assertFalse(again.isBlocked("mark", "Mark"))
+        assertFalse(again.isBlocked("david", "David"))
         val rules = PersonalRules()
-        assertSame(rules, rules.confirmCapitalKept("mark", "Marc").first)
-        assertSame(rules, rules.confirmCapitalKept("Mark", "Mark").first)
+        assertSame(rules, rules.confirmCapitalKept("david", "Davit").first)
+        assertSame(rules, rules.confirmCapitalKept("David", "David").first)
     }
 
     @Test
@@ -284,7 +284,9 @@ class KeptUndoTest {
         }
         val fix = learned!!
         assertEquals(FixMode.SUGGEST, fix.mode)
-        assertEquals(StripOffer.AlwaysChange("fox", "fix"), StripOffers.afterLearned(fix))
+        // The question, and next to it the way to take the learned correction back.
+        assertEquals(listOf(StripOffer.AlwaysChange("fox", "fix"), StripOffer.Learned("fox", "fix")), StripOffers.afterLearned(fix))
+        assertEquals(listOf<StripOffer>(StripOffer.Learned("fox", "fix")), StripOffers.afterLearned(fix, autoCorrect = false))
         val always = rules.withLearnedFixAlways("fox", "fix")
         assertEquals(FixMode.AUTO, always.fixFor("fox")?.mode)
         assertEquals(Source.LEARNED, always.fixFor("fox")?.source)
@@ -294,6 +296,21 @@ class KeptUndoTest {
         val own = PersonalRules().withFix(Fix("fox", "fix", FixMode.SUGGEST, Source.USER))
         assertSame(own, own.withLearnedFixAlways("fox", "fix"))
         // A slip that is no word is learned outright: no question.
-        assertEquals(StripOffer.Learned("teh", "the"), StripOffers.afterLearned(Fix("teh", "the", FixMode.AUTO, Source.LEARNED)))
+        assertEquals(listOf<StripOffer>(StripOffer.Learned("teh", "the")), StripOffers.afterLearned(Fix("teh", "the", FixMode.AUTO, Source.LEARNED)))
+    }
+
+    @Test
+    fun `a kept capital never removes the user's own correction, and a starter one comes back with the stop`() {
+        val own = PersonalRules().withFix(Fix("french", "French", FixMode.AUTO, Source.USER))
+        val (a, _) = own.confirmCapitalKept("french", "French", now = 1L)
+        val (b, stop) = a.confirmCapitalKept("french", "French", now = 2L)
+        assertNull(stop)
+        assertSame(own, b)
+        val pack = PersonalRules().withFix(Fix("french", "French", FixMode.AUTO, Source.STARTER))
+        val (c, _) = pack.confirmCapitalKept("french", "French", now = 1L)
+        val (d, stopped) = c.confirmCapitalKept("french", "French", now = 2L)
+        assertNotNull(stopped)
+        assertNull(d.fixFor("french"))
+        assertEquals("French", d.withoutLearnedStop("french", "French").fixFor("french")?.meant)
     }
 }

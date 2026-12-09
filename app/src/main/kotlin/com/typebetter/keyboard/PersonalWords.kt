@@ -928,7 +928,13 @@ object PersonalWords {
      * word (or one of My words) typed by mistake is learned as an offer, never as a swap. [heard]: a dictation
      * wrote [typed], so a word that only sounds like it is a fix too (`Naya` → Niah, [ManualFixes.isHeardPair]).
      */
-    fun onManualFix(typed: String, fixed: String, heard: Boolean = false, isKnown: (String) -> Boolean) {
+    fun onManualFix(
+        typed: String,
+        fixed: String,
+        heard: Boolean = false,
+        autoCorrect: Boolean = true,
+        isKnown: (String) -> Boolean,
+    ) {
         if (!ManualFixes.isLearnable(typed, fixed, heard)) return
         // Not a new ticket yet: that would void the "+ word" answer for the same word whenever nothing is
         // learned. The Learned chip shows only if no later word has asked for the strip since.
@@ -966,9 +972,9 @@ object PersonalWords {
                 // its own; a later word's request (a newer ticket) still wins.
                 if (offerTicket == seenTicket) {
                     offerTicket++
-                    // A real word (`fox` for fix) is only offered from now on; the chip asks whether to change it
-                    // every time. Anything else was learned outright, and the chip takes that back.
-                    _offers.value = listOf(StripOffers.afterLearned(fix))
+                    // A real word (`fox` for fix) is only offered from now on: a chip asks whether to change it
+                    // every time, next to the one that takes what was learned back.
+                    _offers.value = StripOffers.afterLearned(fix, autoCorrect)
                 }
             }
         }
@@ -1025,7 +1031,12 @@ object PersonalWords {
             // Taken back: only the stop the keyboard made by itself goes; the spots it was undone in stay.
             is StripOffer.Stopped -> removeLearnedStop(offer.typed, offer.corrected)
             // "Always change fox to fix?" answered yes. No tap leaves it offered only, as it was learned.
-            is StripOffer.AlwaysChange -> update { it.withLearnedFixAlways(offer.typed, offer.meant) }
+            // What it now is stays on the strip, where one more tap takes it back: this chip sits where a
+            // prediction goes, and a stray tap must not leave a real word changed everywhere for good.
+            is StripOffer.AlwaysChange -> {
+                update { it.withLearnedFixAlways(offer.typed, offer.meant) }
+                synchronized(offerLock) { _offers.value = listOf(StripOffer.Learned(offer.typed, offer.meant)) }
+            }
         }
     }
 

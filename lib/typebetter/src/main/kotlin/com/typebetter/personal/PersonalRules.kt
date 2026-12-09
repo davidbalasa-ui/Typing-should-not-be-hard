@@ -310,7 +310,7 @@ data class PersonalRules(
     }
 
     /**
-     * A capital the keyboard gave [typed] by itself ([capitalized]: `mark` → Mark, the same word in other case)
+     * A capital the keyboard gave [typed] by itself ([capitalized]: `david` → David, the same word in other case)
      * was taken back and the typed word kept. On the [KEEP_CASE_AFTER]th time within
      * [KEPT_UNDO_FORGET_AFTER_MS] the word is left as typed from then on: a learned [NeverChange], listed and
      * removable like any other learned stop. Returns that stop when this call made it.
@@ -319,12 +319,16 @@ data class PersonalRules(
         val t = typed.trim()
         val c = capitalized.trim()
         if (t.isEmpty() || t == c || keyOf(t) != keyOf(c) || isBlocked(t, c)) return this to null
+        // A correction the user wrote or imported is never switched off by counting (as in [confirmUndo]); one
+        // from the starter pack or learned from hand fixes goes with the stop and comes back with it.
+        val fix = fixFor(t)?.takeIf { keyOf(it.meant) == keyOf(c) }
+        if (fix != null && (fix.source == Source.USER || fix.source == Source.IMPORTED)) return this to null
         val key = pairKey(t, c)
         val seen = keptUndoSeen[key]
         val fresh = seen == null || now - seen <= KEPT_UNDO_FORGET_AFTER_MS
         val count = (if (fresh) keptUndoCounts[key] ?: 0 else 0) + 1
         if (count >= KEEP_CASE_AFTER) {
-            val stop = NeverChange(t, c, Source.LEARNED, now)
+            val stop = NeverChange(t, c, Source.LEARNED, now, replacedFix = fix)
             return withNeverChange(stop) to stop
         }
         val counts = (keptUndoCounts + (key to count)).trimmedCounts(keep = key)

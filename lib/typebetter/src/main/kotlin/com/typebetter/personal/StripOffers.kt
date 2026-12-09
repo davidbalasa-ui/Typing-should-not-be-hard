@@ -107,11 +107,14 @@ object StripOffers {
         rules.confirmUndo(typed.trim(), corrected.trim(), wordBefore, now).rules
 
     /**
-     * What to show when hand fixes have just taught [fix]: that it was learned (a tap takes it back), or, for a
-     * real word that is only offered from now on, the question whether to change it every time.
+     * What to show when hand fixes have just taught [fix]: that it was learned, where a tap takes it back. For a
+     * real word, which is only offered from now on, the question whether to change it every time comes first.
+     * Not with [autoCorrect] off: nothing is changed by itself then, so there is nothing to ask.
      */
-    fun afterLearned(fix: Fix): StripOffer =
-        if (fix.mode == FixMode.SUGGEST) StripOffer.AlwaysChange(fix.typed, fix.meant) else StripOffer.Learned(fix.typed, fix.meant)
+    fun afterLearned(fix: Fix, autoCorrect: Boolean = true): List<StripOffer> = buildList {
+        if (fix.mode == FixMode.SUGGEST && autoCorrect) add(StripOffer.AlwaysChange(fix.typed, fix.meant))
+        add(StripOffer.Learned(fix.typed, fix.meant))
+    }
 
     /** A word was finished as typed. Offers it when the keyboard does not know it. */
     fun afterWord(word: String, isKnown: Boolean, isMyWord: Boolean): StripOffer? {
