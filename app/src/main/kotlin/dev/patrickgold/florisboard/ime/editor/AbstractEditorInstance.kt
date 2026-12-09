@@ -500,16 +500,22 @@ abstract class AbstractEditorInstance(context: Context) {
      * TypeBetter (audit A2-03): replaces [old], which the text before the cursor ends in, by [new], as one edit
      * with one expected content, and leaves the composing region where the new content has it (the last word,
      * while a glide's space is pending). The counterpart of [commitTextRewritingComposing] for taking its
-     * rewrite back. Nothing is written, and false comes back, unless the known text ends in [old] at a cursor.
+     * rewrite back. Nothing is written, and null comes back, unless the known text ends in [old] at a cursor.
+     *
+     * The answer says whether the app will report the edit: true when the cursor or the composing region ends up
+     * somewhere else, false when both end exactly where they were (same length, `teh quick` for `the quick`).
+     * Android sends no selection update then, so the content is set directly and older expectations are dropped,
+     * as in [noteSilentReplaceBeforeCursor]; the caller must not wait for an update either.
      */
-    protected fun rewriteBeforeCursorKeepingComposing(old: String, new: String): Boolean {
-        val ic = currentInputConnection() ?: return false
+    protected fun rewriteBeforeCursorKeepingComposing(old: String, new: String): Boolean? {
+        val ic = currentInputConnection() ?: return null
         val content = activeContent
         if (activeInfo.isRawInputEditor || !content.selection.isCursorMode || old.isEmpty() ||
             !content.textBeforeSelection.endsWith(old) || content.selection.end < old.length
         ) {
-            return false
+            return null
         }
+        var reported = true
         ic.beginBatchEdit()
         runBlocking {
             val start = content.selection.end - old.length
@@ -521,14 +527,21 @@ abstract class AbstractEditorInstance(context: Context) {
                 },
                 selectedText = "",
             )
-            expectedContentQueue.push(newContent)
+            reported = newContent.selection != content.selection || newContent.composing != content.composing
+            if (reported) {
+                expectedContentQueue.push(newContent)
+            } else {
+                expectedContentQueue.clear()
+                activeContent = newContent
+                silentReplaceGeneration++
+            }
             ic.setComposingRegion(start, content.selection.end)
             ic.setComposingText(new, 1)
             ic.finishComposingText()
             ic.setComposingRegion(newContent.composing)
         }
         ic.endBatchEdit()
-        return true
+        return reported
     }
 
     /**

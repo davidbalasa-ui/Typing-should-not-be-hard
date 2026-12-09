@@ -737,8 +737,11 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
         val isPhantomSpaceActive = phantomSpace.determine(text, forceActive = true)
         phantomSpace.setActive(showComposingRegion = true)
         // TypeBetter (audit A2-03): the tapped word in front, still being composed, is rewritten in the same
-        // edit ([tappedWordAs]: its correction or its capital). A word stands in front, so the space is due.
-        if (tappedWordAs != null && isPhantomSpaceActive && commitTextRewritingComposing(tappedWordAs, "$SPACE$text")) {
+        // edit ([tappedWordAs]: its correction or its capital). A word stands in front, so the space is normally due.
+        // Where none is due after all (a My correction turned the glide into a symbol), the word is still rewritten.
+        if (tappedWordAs != null &&
+            commitTextRewritingComposing(tappedWordAs, if (isPhantomSpaceActive) "$SPACE$text" else text)
+        ) {
             updateLastCommitPosition()
             return true
         }
@@ -775,12 +778,16 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
         if (activeInfo.isRawInputEditor || written.isEmpty() || restored.isEmpty()) return false
         val wasActive = phantomSpace.isActive
         phantomSpace.setActive(showComposingRegion = true)
-        if (rewriteBeforeCursorKeepingComposing(written, restored)) {
-            updateLastCommitPosition()
-            return true
+        val reported = rewriteBeforeCursorKeepingComposing(written, restored)
+        if (reported == null) {
+            if (!wasActive) phantomSpace.setInactive()
+            return false
         }
-        if (!wasActive) phantomSpace.setInactive()
-        return false
+        // An edit the app will not report (same length, `teh` for `the`) must not leave the space waiting for an
+        // update that never comes: the next real one, a tap elsewhere in the text, has to end it.
+        if (!reported) phantomSpace.setActive(showComposingRegion = true, stayActiveNextUpdate = false)
+        updateLastCommitPosition()
+        return true
     }
 
     /**

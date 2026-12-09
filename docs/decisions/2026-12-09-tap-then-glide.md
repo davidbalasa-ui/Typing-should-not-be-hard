@@ -44,6 +44,9 @@ So this version writes nothing before the glide:
   not take this correction back: after a glide it is meant for the glided word.
 - No ↶ chip for the tapped word when the glide has an undo of its own: a My correction of the glided word
   (its chip is shown instead) or a glide that Backspace can shorten (`needed` → `need`).
+- No ↶ chip either for a capital alone (`i` → `I`, a name): case-only changes never get one.
+- A hand fix of the tapped word is learned, but its "Learned" / "Always change?" chip is not shown, for the
+  same reason as the next point; the rule is listed on "What TypeBetter learned".
 - The "+ word" chip for an unknown tapped word is not shown, because the strip belongs to the glided word by
   then; the word still gets its sighting, so it is learned after three as usual.
 
@@ -64,7 +67,14 @@ word is not judged as a typed one at the next Space; "left standing" is counted 
 Where no space is due between the two words (a language written without spaces) the tapped word is not ended
 at all.
 
+Third round: no blocker. Fixed: a chip undo of the same length (`teh` for `the`) is not reported by the app,
+so the keyboard no longer waits for an update there (the pending space ended at the wrong moment after a tap
+elsewhere in the text); the fallback undo no longer follows the glided word against old text; the tapped word
+is rewritten even where a My correction turns the glide into a symbol and no space is due; a rewrite is
+counted only if the editor's own text shows it. Left open, to watch on the phone: an app that ignores
+composing-region calls (some web views) could duplicate text, as it already can for ordinary typing.
+
 ## Not verified here
 
 The keyboard service has no test harness and the app only builds in CI, so this was checked by reading and by
-two review rounds, not by running it. To try on the phone: the list in the PR description.
+three review rounds, not by running it. To try on the phone: the list in the PR description.

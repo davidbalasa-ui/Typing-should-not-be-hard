@@ -1621,6 +1621,10 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val fixed = tapped.rewriteAs ?: return null
         val expected = tapped.textBefore.dropLast(tapped.word.length) + fixed + " " + glided
         if (editorInstance.activeContent.textBeforeSelection.toString() != expected) return null
+        // The keyboard's own expectation is not proof: an editor that did not take the rewrite counts nothing.
+        val tail = "$fixed $glided"
+        val got = editorInstance.textBeforeCursorFromEditor(tail.length + 1)
+        if (got != null && !got.endsWith(tail)) return null
         val candidate = tapped.candidate
         if (candidate == null) {
             countStat(LearningStats.Event.AUTO_FIX)
@@ -2130,8 +2134,10 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             val shift = correction.replaced.length - correction.inserted.length
             fun reanchored(g: AutoFixed?): AutoFixed? =
                 g?.let { old -> textInFrontOf(old.start + shift)?.let { front -> old.copy(start = old.start + shift, before = front) } }
-            lastGlided = reanchored(lastGlided)
-            pendingGlideUsage = reanchored(pendingGlideUsage)
+            // Only where the glide was kept: the fallback write is not in the known text yet, so nothing can be
+            // re-anchored against it, and the glided word is simply no longer followed.
+            lastGlided = if (keptGlide) reanchored(lastGlided) else null
+            pendingGlideUsage = if (keptGlide) reanchored(pendingGlideUsage) else null
             pendingGlideFix = null
             // The glided word is not judged as a typed one at the next Space (the strip is no longer the glide's).
             if (keptGlide) keepAsGlided = CorrectionUndo.wordAtEnd(correction.replaced).takeIf { it.isNotEmpty() }
