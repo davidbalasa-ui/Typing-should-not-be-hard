@@ -719,7 +719,9 @@ class NlpManager(context: Context) {
         if (prev.isBlank() || top.isBlank()) return null
         val subtype = subtypeManager.activeSubtype
         return try {
-            val job = scope.async { (getSuggestionProvider(subtype) as? LatinLanguageProvider)?.glideTwinFor(subtype, top, prev) }
+            val provider = runBlocking { getSuggestionProvider(subtype) } as? LatinLanguageProvider ?: return null
+            if (!provider.mayHaveGlideTwin(top)) return null
+            val job = scope.async { provider.glideTwinFor(subtype, top, prev) }
             runBlocking { withTimeoutOrNull(NEXT_WORD_FIX_BUDGET_MS) { job.await() } }
                 .also { if (it == null) job.cancel() }
         } catch (e: kotlinx.coroutines.CancellationException) {

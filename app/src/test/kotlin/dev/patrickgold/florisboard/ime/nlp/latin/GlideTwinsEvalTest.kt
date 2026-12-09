@@ -62,7 +62,8 @@ class GlideTwinsEvalTest {
         assertEquals("we're", prefer("were", "if"))
         assertNull(prefer("were", "they"))
         assertNull(prefer("were", "we"))
-        assertEquals("we'll", prefer("well", "think"))
+        // 14 sightings of `think we'll` against a pair the table merely lacks is not enough.
+        assertNull(prefer("well", "think"))
         assertNull(prefer("well", "as"))
         assertNull(prefer("well", "so"))
     }
@@ -76,6 +77,10 @@ class GlideTwinsEvalTest {
         assertNull(prefer("it's", "zzzzqq"))
         assertNull(prefer("the", "in"))
         assertNull(prefer("hell", "the"))
+        // Thin evidence: the table is cut off at 12 sightings, so its silence is not a zero.
+        assertNull(prefer("it's", "which"))
+        assertNull(prefer("it's", "see"))
+        assertNull(prefer("were", "know"))
     }
 
     @Test

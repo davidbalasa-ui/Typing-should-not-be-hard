@@ -26,7 +26,7 @@ package dev.patrickgold.florisboard.ime.nlp.latin
  * re-ranking glide candidates by context in general (tried and rejected: it rewrote correct words).
  *
  * Measured in `GlideTwinsEvalTest` on every twin in the English pair table, weighted by how often each is
- * written after each word: the right spelling for 89.4 % before, 97.5 % with this, 0.24 % made wrong (the
+ * written after each word: the right spelling for 89.4 % before, 96.6 % with this, 0.24 % made wrong (the
  * rarer spelling after a word that mostly takes the other one). The table judges itself there, so read the
  * numbers as the size of the effect, not as a promise.
  *
@@ -36,9 +36,17 @@ internal object GlideTwins {
 
     /**
      * How many times more often the other spelling has to have been seen after the word in front. On the pair
-     * table: 2 gets 97.7 % right with 0.40 % made wrong, 3 gets 97.5 % with 0.24 %, 5 gets 97.1 % with 0.13 %.
+     * table, before [UNSEEN] was added: 2 gets 97.7 % right with 0.40 % made wrong, 3 gets 97.5 % with 0.24 %,
+     * 5 gets 97.1 % with 0.13 %.
      */
     const val RATIO = 3L
+
+    /**
+     * The table holds only pairs seen 12 times or more, so a pair it lacks was seen up to 11 times, not never.
+     * The spelling the decoder chose is given that benefit: 12 sightings of the other one against silence is
+     * not 3 to 1 (`which its` 14, `which it's` absent), 33 are.
+     */
+    const val UNSEEN = 11L
 
     /** [word] without its apostrophes: what a glide of it passes through. */
     fun bare(word: String): String = word.filter { it != '\'' && it != '’' }
@@ -68,6 +76,6 @@ internal object GlideTwins {
         fun seen(w: String) = RealWordModel.pairCount(bigramCount, prev, w)
         val best = forms.filter { it != top }.maxByOrNull { seen(it) } ?: return null
         val bestSeen = seen(best)
-        return best.takeIf { bestSeen > 0L && bestSeen >= RATIO * seen(top) }
+        return best.takeIf { bestSeen > 0L && bestSeen >= RATIO * maxOf(seen(top), UNSEEN) }
     }
 }

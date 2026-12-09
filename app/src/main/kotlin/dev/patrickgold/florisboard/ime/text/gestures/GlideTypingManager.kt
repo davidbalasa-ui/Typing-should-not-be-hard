@@ -476,7 +476,11 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
     private fun showSuggestions(decoded: List<String>, maxSuggestionsToShow: Int, commit: Boolean) {
         // A word about to be written is spelled by the word in front where two spellings share its path
         // (`its`, `it's`). Not a preview: it is replaced before anything is written.
-        val suggestions = if (commit) keyboardManager.glideReadingsInContext(decoded) else decoded
+        val suggestions = if (commit) {
+            runCatching { keyboardManager.glideReadingsInContext(decoded) }.getOrDefault(decoded)
+        } else {
+            decoded
+        }
         // On completion, keep the alternatives in the suggestion strip: holdNext makes the
         // resetSuggestions that the commit below triggers a no-op, so they aren't wiped (issue #127).
         // Only when a word is about to be written: a glide that decoded to nothing commits nothing,
