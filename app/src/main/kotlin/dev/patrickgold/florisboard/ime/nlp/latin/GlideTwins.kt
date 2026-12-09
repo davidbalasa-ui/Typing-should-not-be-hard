@@ -5,34 +5,37 @@
 package dev.patrickgold.florisboard.ime.nlp.latin
 
 /**
- * Which of two words that are glided the same way is meant, by the word in front (audit A2-07).
+ * `its` or `it's` for a glide, by the word in front (audit A2-07).
  *
- * A glide never passes through the apostrophe key, so `its` and `it's`, `were` and `we're`, `well` and
- * `we'll` are one path. The glide decoder ranks by shape and by how common a word is, which cannot tell them
- * apart: `it's` and `its` are exactly as common in the word list, so `its` could never be glided at all, and
- * `we're` and `we'll` always lost to `were` and `well`.
+ * A glide never passes through the apostrophe key, so `its` and `it's` are one path. The glide decoder ranks
+ * by shape and by how common a word is, and the two are exactly as common in the word list (253 each) with
+ * `it's` standing first: `its` could never be glided at all.
  *
- * The word in front can tell: `in its`, `of its`, `think it's`, `if we're`. The pair table says how often
- * each spelling was written after that word, and the decoder's choice is only overruled when the other
- * spelling was seen there clearly more often ([RATIO]). Anything else stays as the decoder had it: no word in
- * front, a pair the table never saw, a close call (`and its` 2,810 against `and it's` 2,097).
+ * The word in front can tell: `in its`, `of its`, `to its`. The pair table says how often each spelling was
+ * written after that word, and the decoder's choice is only overruled when the other spelling was seen there
+ * clearly more often ([RATIO], and [UNSEEN] for a pair the table lacks). Anything else stays as the decoder
+ * had it: no word in front, thin evidence, a close call (`and its` 2,810 against `and it's` 2,097).
+ *
+ * **Only this pair** ([PAIRS]). The same rule over every pair of words that differ by apostrophes alone was
+ * built and taken back after review: the table is web text, short on questions and long on headlines, so it
+ * wrote `where we're you` (72 `where we're` to 14 `where were`) and `the show's` for `the shows`. For those
+ * pairs the decoder does have a basis, the commoner word, and it is usually right. For `its` and `it's` it
+ * has none, so the table can only help.
  *
  * The counts are compared directly, not through [RealWordModel]: that model mixes in how common each word is
- * on its own, which is the right caution before rewriting a typed word but the wrong one here, where both
- * spellings are equally what the finger drew (it leaves `if were` standing against 121 sightings of
- * `if we're` and none of `if were`).
+ * on its own, which is the right caution before rewriting a typed word and says nothing here, where the two
+ * are equally common.
  *
- * Only spellings that differ by apostrophes alone are ever compared, which is what keeps this apart from
- * re-ranking glide candidates by context in general (tried and rejected: it rewrote correct words).
- *
- * Measured in `GlideTwinsEvalTest` on every twin in the English pair table, weighted by how often each is
- * written after each word: the right spelling for 89.4 % before, 96.6 % with this, 0.24 % made wrong (the
- * rarer spelling after a word that mostly takes the other one). The table judges itself there, so read the
- * numbers as the size of the effect, not as a promise.
+ * Measured in `GlideTwinsEvalTest` on every sighting of the two in the English pair table: the right spelling
+ * for 26 % before (every `its` was wrong), about 80 % with this, under 0.5 % made wrong. The table judges its
+ * own pairs there, so read the numbers as the size of the effect, not as a promise.
  *
  * Pure functions, no Android dependency.
  */
 internal object GlideTwins {
+
+    /** The [bare] spellings whose twins are told apart: see the class comment for why it is one. */
+    val PAIRS: Set<String> = setOf("its")
 
     /**
      * How many times more often the other spelling has to have been seen after the word in front. On the pair
@@ -42,22 +45,23 @@ internal object GlideTwins {
     const val RATIO = 3L
 
     /**
-     * The table holds only pairs seen 12 times or more, so a pair it lacks was seen up to 11 times, not never.
-     * The spelling the decoder chose is given that benefit: 12 sightings of the other one against silence is
-     * not 3 to 1 (`which its` 14, `which it's` absent), 33 are.
+     * The table holds only pairs seen 12 times or more, and writes the apostrophe two ways (`it's`, `it’s`),
+     * each cut off on its own: a spelling it lacks after a word was seen up to 22 times, not never. The
+     * decoder's choice is given that benefit, so the other spelling needs 66 sightings against silence
+     * (`which its` 14 and `be its` 35 change nothing).
      */
-    const val UNSEEN = 11L
+    const val UNSEEN = 22L
 
     /** [word] without its apostrophes: what a glide of it passes through. */
     fun bare(word: String): String = word.filter { it != '\'' && it != '’' }
 
-    /** Every group of words in [freq] that differ by apostrophes alone, by their [bare] spelling. */
+    /** The words in [freq] that differ by apostrophes alone, by their [bare] spelling, for [PAIRS]. */
     fun table(freq: Map<String, Int>): Map<String, List<String>> {
         val out = HashMap<String, MutableList<String>>()
         for (word in freq.keys) {
             if ('\'' !in word) continue
             val bare = bare(word)
-            if (bare.isEmpty()) continue
+            if (bare !in PAIRS) continue
             out.getOrPut(bare) { if (bare in freq) mutableListOf(bare) else mutableListOf() }.add(word)
         }
         out.values.removeAll { it.size < 2 }

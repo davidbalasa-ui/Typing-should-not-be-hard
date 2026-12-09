@@ -664,18 +664,8 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
     }
 
     /**
-     * False when [top] is known to have no other spelling that differs by apostrophes alone, so
-     * [glideTwinFor] need not be asked at all (all but a few hundred words). True while that is not known yet.
-     * Reads only what is already in memory: asked on the main thread for every glide.
-     */
-    fun mayHaveGlideTwin(top: String): Boolean {
-        val twins = glideTwinsCache?.second ?: return true
-        return GlideTwins.bare(top.lowercase()) in twins
-    }
-
-    /**
      * TypeBetter (audit A2-07): the spelling to write instead of [top], a glide's best reading, after the word
-     * [prev]: `its` for `it's` after `in`, `we're` for `were` after `if` ([GlideTwins]). Null to keep [top].
+     * [prev]: `its` for `it's` after `in` ([GlideTwins]). Null to keep [top].
      * English only, as the pair table is.
      */
     suspend fun glideTwinFor(subtype: Subtype, top: String, prev: String): String? {

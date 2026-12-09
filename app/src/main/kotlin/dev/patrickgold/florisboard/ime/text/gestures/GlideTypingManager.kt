@@ -471,7 +471,7 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
     }
 
     /**
-     * Passes a decode's [suggestions] on to the strip, and writes the best one if [commit] is set. Main thread.
+     * Passes a decode's readings ([decoded]) on to the strip, and writes the best one if [commit] is set. Main thread.
      */
     private fun showSuggestions(decoded: List<String>, maxSuggestionsToShow: Int, commit: Boolean) {
         // A word about to be written is spelled by the word in front where two spellings share its path
