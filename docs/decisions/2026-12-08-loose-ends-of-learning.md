@@ -1,22 +1,21 @@
 # Loose ends of learning (learning stage 4)
 
-2026-12-08. Four findings of the full audit that were handed to the learning thread.
+2026-12-08. Three findings of the full audit that were handed to the learning thread, and one that stays open.
 
-## A tapped word followed directly by a glide (A2-03)
+## A tapped word followed directly by a glide (A2-03): not in this stage
 
-Tapping `teh` and then gliding `quick` with no Space between gave `teh quick`: the tapped word was never
-corrected, counted as used, learned, or offered as "+ word", because only Space and punctuation ended a word.
+Tapping `teh` and then gliding `quick` with no Space between gives `teh quick`: the tapped word is never
+corrected, counted or learned. A fix was written (the glide ends the word the way Space does) and taken out
+again after the blind review:
 
-Now the glide ends it (`KeyboardManager.endTappedWordBeforeGlide`), with exactly what Space does (`endOfWord`),
-then the capital its language insists on (`i` to I).
+- by the time the glide is written, the strip already holds the glide's other readings, and the corrector
+  refuses to work a word out while it does (`NlpManager.autoCommitComputedNow`, `stripIsDirect`), so the
+  correction would not have been made;
+- writing a correction and a glide in one step uses up the one-shot hold that keeps the glide's other readings
+  in the strip (`holdNextSuggest`), and leaves the cached text one edit behind for the glide's own bookkeeping.
 
-- Only a word whose every letter was a tap, standing at the cursor with nothing selected. A glided, picked,
-  pasted or dictated word is not judged again, and neither is a word an undo has just put back.
-- The ↶ chip for the correction is shown behind the glided word (`armUndoBehindGlide`). A tap puts the typed
-  word back, leaves the glided word, and learns what any chip undo learns. Backspace does not take this
-  correction back: after a glide it is meant for the glided word. If the glide brings its own correction (a My
-  correction of the glided word), that one gets the chip instead.
-- The strip is not asked again for the ended word, so the glide keeps its other readings.
+Learning the word without deciding on its correction would teach the keyboard slips, so nothing is done
+half-way. It needs a change to how the strip is held across two edits, checked on a phone. Still open.
 
 ## Misheard names counted as words the user uses (A3-14)
 
@@ -41,9 +40,16 @@ My words: still suggested, still never corrected, and unable to be learned afres
   (`LearnedWordsStore.forgetWordsNamed`). The word starts from zero: typed three more times it is learned again.
 - A rename that only changes capitals keeps what was learned.
 - "Forget" on the Learned words screen removes the My words entry by the word itself, not by the phone's
-  language, so it also works when the phone and the keyboard are set to different kinds of English.
+  language, so it also works when the phone and the keyboard are set to different kinds of English. My words
+  holds one entry per word, so the same spelling learned in a second language is forgotten with it.
 
 ## Tests
 
-`HeardNameFixerTest` covers the counting rule. The other three changes are in the Android app module, which has
+`HeardNameFixerTest` covers the counting rule. The other changes are in the Android app module, which has
 no unit test harness for the keyboard service or the Room stores; they are covered by review and the CI build.
+
+## Blind review (2026-12-09)
+
+Ten findings. Six were about the A2-03 change, which was taken out (above). The rest: a blocked pair
+("Never change") is counted again; the counting runs off the main thread and cannot cut the dictation's
+bookkeeping short; Forget on one learned row also forgets the same spelling in other languages.

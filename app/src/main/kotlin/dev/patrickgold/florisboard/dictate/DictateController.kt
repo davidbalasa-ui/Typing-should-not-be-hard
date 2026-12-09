@@ -3085,14 +3085,20 @@ object DictateController {
         // one of their names are the model's spelling and are left out.
         usageLanguage?.let { language ->
             if (inField.isNotEmpty()) {
-                // No English dictionary to ask (another language): nothing is taken out, as nothing was fixed.
-                val frequencyOf = withContext(Dispatchers.Default) { appContext.englishWordFrequency(language) }
-                val counted = if (frequencyOf == null) {
-                    outputText
-                } else {
-                    com.typebetter.keyboard.PersonalWords.countableDictation(outputText, frequencyOf)
+                // Off the main thread, and not a point where a cancelled dictation may stop: the text is in the
+                // field, and the history, the undo chip and the idle state below must still follow.
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Default) {
+                    runCatching {
+                        // No English dictionary to ask (another language): nothing is taken out, as nothing was fixed.
+                        val frequencyOf = appContext.englishWordFrequency(language)
+                        val counted = if (frequencyOf == null) {
+                            outputText
+                        } else {
+                            com.typebetter.keyboard.PersonalWords.countableDictation(outputText, frequencyOf)
+                        }
+                        appContext.noteDictatedWords(counted, language)
+                    }
                 }
-                appContext.noteDictatedWords(counted, language)
             }
         }
         val lastChange = transcriptChanges.lastOrNull {

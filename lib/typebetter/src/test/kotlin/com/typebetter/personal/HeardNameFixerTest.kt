@@ -154,6 +154,9 @@ class HeardNameFixerTest {
         assertEquals("Now the Strahd laughed soon", counted("Now the Strahd laughed soon"))
         // A sound-alike no dictionary knows was never a word to count.
         assertEquals("the  laughed", counted("the Straad laughed"))
+        // "Never change Strad to Strahd": the user's own word, counted.
+        val blocking = PersonalRules().withNeverChange(NeverChange("Strad", "Strahd"))
+        assertEquals("Strad laughed", HeardNameFixer(listOf("Strahd"), blocking).withoutSoundAlikes("Strad laughed") { rare[it] })
         // No names to mishear: untouched.
         assertEquals("Strad laughed", HeardNameFixer(emptyList()).withoutSoundAlikes("Strad laughed") { rare[it] })
     }

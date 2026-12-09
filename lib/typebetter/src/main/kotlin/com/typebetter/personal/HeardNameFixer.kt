@@ -100,6 +100,8 @@ class HeardNameFixer(myWords: List<String>, private val rules: PersonalRules = P
         if (heard.length < MIN_HEARD_LENGTH || keyOf(heard) in myKeys) return false
         val target = byKey[SoundKey.of(heard) ?: return false] ?: return false
         if (kotlin.math.abs(target.length - heard.length) > MAX_LENGTH_DIFFERENCE) return false
+        // "Never change Layla to Lyla": the user has said this word is its own, so it is counted.
+        if (rules.isBlocked(heard, target)) return false
         val freq = frequencyOf(heard.lowercase()) ?: return true
         val writtenAsName = heard.first().isUpperCase() && !heard.all { !it.isLetter() || it.isUpperCase() }
         return writtenAsName && freq < maxOf(MAX_FREQ_NAME, MAX_FREQ_SENTENCE_START)
