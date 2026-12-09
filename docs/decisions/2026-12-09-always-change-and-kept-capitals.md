@@ -14,11 +14,12 @@ Now a question chip is shown at that moment: **Always change?** with `fox → fi
 still takes the learned correction back.
 
 - A tap on the question makes that learned correction automatic (`PersonalRules.withLearnedFixAlways`), in
-  typing, glide and dictation. The strip then shows "Learned, tap to undo", so a stray tap is one tap from
-  being taken back. It stays a learned correction: two kept undos forget it (stage 1, `confirmUndo`), and each
+  typing, glide and dictation. The strip then shows "Will always change, tap to undo", so a stray tap is one
+  tap from being taken back (to offered only; what was learned stays). It stays a learned correction: two kept undos forget it (stage 1, `confirmUndo`), and each
   spot where it is undone with the ↶ chip is left alone.
 - No tap: it stays offered only, as before.
-- With Auto-correct switched off nothing is changed by itself, so the question is not asked.
+- With Auto-correct switched off nothing typed is changed by itself, so the question is not asked, except
+  for a dictated word: dictations are fixed whatever that switch says.
 - A slip that is not a word (`teh`) is learned outright and keeps the "Learned, tap to undo" chip.
 - Typing, glide and dictation share this: hand fixes of typed, glided and dictated words all pass through
   `PersonalWords.onManualFix`, and an automatic correction is applied on all three.
@@ -53,3 +54,11 @@ Six findings, fixed: a kept capital no longer removes the user's own correction;
 still be taken back from the strip; a tap on the question is followed by an undo chip; taking the lasting
 rule back works without restarting the keyboard; no question with Auto-correct off; examples use a name the
 keyboard really capitalises.
+
+Second round, no blocking bug; fixed: the question is asked for a dictated word with Auto-correct off; the chip
+after a yes takes only the answer back; a capitals-only Never change entry can be edited and saved in My words.
+Answered, not changed: in the first seconds after the keyboard starts, before the saved rules are read, a kept
+capital can be remembered for the session as well as saved, so taking the saved rule back then shows only after
+a restart; two deliberate take-backs within 60 days are enough for a capital (nothing weighs them against
+capitals left standing), because each is a Backspace straight after the capital plus typing on, and the entry
+is listed where one tap removes it.

@@ -29,6 +29,11 @@ sealed interface StripOffer {
      * offers it. A tap makes it change it every time ([PersonalRules.withLearnedFixAlways]).
      */
     data class AlwaysChange(val typed: String, val meant: String) : StripOffer
+    /**
+     * The answer to [AlwaysChange] was yes: says so, and one tap takes the answer back (offered only again,
+     * [PersonalRules.withLearnedFixOffered]); the learned correction itself stays.
+     */
+    data class ChangesAlways(val typed: String, val meant: String) : StripOffer
 }
 
 /** The word the offer is about: the one to add, or the one that keeps being corrected. */
@@ -43,6 +48,7 @@ val StripOffer.word: String
         is StripOffer.Stopped -> typed
         // Shown where the hand fix was just made: the meant word stands in the editor.
         is StripOffer.AlwaysChange -> meant
+        is StripOffer.ChangesAlways -> meant
     }
 
 object StripOffers {

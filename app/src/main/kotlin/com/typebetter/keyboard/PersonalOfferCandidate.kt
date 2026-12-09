@@ -29,6 +29,7 @@ class PersonalOfferCandidate(
         is StripOffer.Undo -> offer.typed
         is StripOffer.Stopped -> context.getString(R.string.typebetter__offer_stopped_title)
         is StripOffer.AlwaysChange -> context.getString(R.string.typebetter__offer_always_title)
+        is StripOffer.ChangesAlways -> context.getString(R.string.typebetter__offer_changes_always_title)
     }
 
     override val secondaryText: CharSequence = when (offer) {
@@ -40,6 +41,8 @@ class PersonalOfferCandidate(
         is StripOffer.Stopped ->
             "${offer.typed} → ${offer.corrected} · ${context.getString(R.string.typebetter__offer_learned_hint)}"
         is StripOffer.AlwaysChange -> "${offer.typed} → ${offer.meant}"
+        is StripOffer.ChangesAlways ->
+            "${offer.typed} → ${offer.meant} · ${context.getString(R.string.typebetter__offer_learned_hint)}"
     }
 
     override val confidence: Double = 1.0
@@ -54,6 +57,7 @@ class PersonalOfferCandidate(
         is StripOffer.Undo -> Icons.AutoMirrored.Filled.Undo
         is StripOffer.Stopped -> Icons.Default.Block
         is StripOffer.AlwaysChange -> Icons.Default.AutoFixHigh
+        is StripOffer.ChangesAlways -> Icons.Default.AutoFixHigh
     }
 
     /** Not for [StripOffer.Undo], which the strip hands to the keyboard (it changes the text). */

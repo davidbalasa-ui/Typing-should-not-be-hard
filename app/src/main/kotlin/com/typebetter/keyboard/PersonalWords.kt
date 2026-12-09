@@ -974,7 +974,8 @@ object PersonalWords {
                     offerTicket++
                     // A real word (`fox` for fix) is only offered from now on: a chip asks whether to change it
                     // every time, next to the one that takes what was learned back.
-                    _offers.value = StripOffers.afterLearned(fix, autoCorrect)
+                    // A dictated word is fixed in dictations whatever the typing switch says, so it is asked too.
+                    _offers.value = StripOffers.afterLearned(fix, autoCorrect || heard)
                 }
             }
         }
@@ -1035,8 +1036,10 @@ object PersonalWords {
             // prediction goes, and a stray tap must not leave a real word changed everywhere for good.
             is StripOffer.AlwaysChange -> {
                 update { it.withLearnedFixAlways(offer.typed, offer.meant) }
-                synchronized(offerLock) { _offers.value = listOf(StripOffer.Learned(offer.typed, offer.meant)) }
+                synchronized(offerLock) { _offers.value = listOf(StripOffer.ChangesAlways(offer.typed, offer.meant)) }
             }
+            // Only the answer goes: what the hand fixes taught stays, offered as before the question.
+            is StripOffer.ChangesAlways -> update { it.withLearnedFixOffered(offer.typed, offer.meant) }
         }
     }
 

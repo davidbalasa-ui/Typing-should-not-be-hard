@@ -351,6 +351,14 @@ data class PersonalRules(
         return copy(fixes = fixes.map { if (it === fix) it.copy(mode = FixMode.AUTO) else it })
     }
 
+    /** Takes [withLearnedFixAlways] back: the learned correction is only offered again. */
+    fun withLearnedFixOffered(typed: String, meant: String): PersonalRules {
+        val fix = fixFor(typed)?.takeIf {
+            it.source == Source.LEARNED && it.mode == FixMode.AUTO && it.meant == meant.trim()
+        } ?: return this
+        return copy(fixes = fixes.map { if (it === fix) it.copy(mode = FixMode.SUGGEST) else it })
+    }
+
     /**
      * Takes back a learned stop ([ConfirmedUndo.stopped]) and nothing else: a block the user set themselves
      * stays. A correction the stop had switched off ([NeverChange.replacedFix]) comes back, unless the typed

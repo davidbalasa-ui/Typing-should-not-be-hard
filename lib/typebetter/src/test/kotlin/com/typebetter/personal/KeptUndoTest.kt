@@ -290,6 +290,9 @@ class KeptUndoTest {
         val always = rules.withLearnedFixAlways("fox", "fix")
         assertEquals(FixMode.AUTO, always.fixFor("fox")?.mode)
         assertEquals(Source.LEARNED, always.fixFor("fox")?.source)
+        // The answer taken back: offered only again, still learned.
+        assertEquals(FixMode.SUGGEST, always.withLearnedFixOffered("fox", "fix").fixFor("fox")?.mode)
+        assertSame(rules, rules.withLearnedFixOffered("fox", "fix"))
         // Not another meaning, not the user's own fix, not twice.
         assertSame(rules, rules.withLearnedFixAlways("fox", "fax"))
         assertSame(always, always.withLearnedFixAlways("fox", "fix"))
