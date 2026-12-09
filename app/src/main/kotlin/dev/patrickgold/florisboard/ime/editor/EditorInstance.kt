@@ -225,6 +225,17 @@ internal fun materializedSpaceSurvives(next: String, symbolsFollowingPhantomSpac
     return next.first().isLetterOrDigit() || symbolsFollowingPhantomSpace.contains(next.first())
 }
 
+/**
+ * Whether a glided word written in front of text that is already there needs a space behind it (audit A2-10):
+ * the cursor stands right in front of a word (`hello |world`), so `big` would otherwise read `bigworld`. Not
+ * in front of a space, a mark or the end of the text, where the glide's usual pending space is all it needs,
+ * and not in a language written without spaces.
+ */
+internal fun glideNeedsSpaceBehind(glided: String, textAfterCursor: String, supportsAutoSpace: Boolean): Boolean {
+    if (!supportsAutoSpace || glided.isEmpty() || !glided.last().isLetterOrDigit()) return false
+    return textAfterCursor.isNotEmpty() && textAfterCursor.first().isLetterOrDigit()
+}
+
 class EditorInstance(context: Context) : AbstractEditorInstance(context) {
     companion object {
         private const val SPACE = " "
@@ -745,11 +756,19 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
             updateLastCommitPosition()
             return true
         }
-        return if (isPhantomSpaceActive) {
-            super.commitText("$SPACE$text")
-        } else {
-            super.commitText(text)
-        }.also {
+        val lead = if (isPhantomSpaceActive) "$SPACE$text" else text
+        // In front of a word that is already there, the glided word gets its space behind it too (audit A2-10).
+        val content = activeContent
+        if (content.selection.isCursorMode && glideNeedsSpaceBehind(
+                glided = text,
+                textAfterCursor = content.textAfterSelection.toString(),
+                supportsAutoSpace = subtypeManager.activeSubtype.primaryLocale.supportsAutoSpace,
+            ) && commitTextWithTailBehindCursor(lead, SPACE)
+        ) {
+            updateLastCommitPosition()
+            return true
+        }
+        return super.commitText(lead).also {
             updateLastCommitPosition()
         }
     }

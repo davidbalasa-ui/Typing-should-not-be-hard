@@ -453,6 +453,42 @@ abstract class AbstractEditorInstance(context: Context) {
     }
 
     /**
+     * TypeBetter (audit A2-10): writes [text] at the cursor and [tail] right behind the cursor, as one edit
+     * with one expected content: the cursor ends between the two. For a glide written in front of a word that
+     * is already there (`hello |world`): the glided word gets a space behind it and stays the word at the
+     * cursor, so everything that follows a glide (its composing region, its pending space, its undo) is as
+     * after any other glide. The tail is committed with cursor position 0, which leaves the cursor in front
+     * of it, so no separate selection change (and no second update from the app) is needed.
+     */
+    protected fun commitTextWithTailBehindCursor(text: String, tail: String): Boolean {
+        val ic = currentInputConnection() ?: return false
+        val content = activeContent
+        if (activeInfo.isRawInputEditor || !content.selection.isCursorMode || tail.isEmpty()) return false
+        ic.beginBatchEdit()
+        ic.finishComposingText()
+        runBlocking {
+            val newContent = content.generateCopy(
+                selection = EditorRange.cursor(content.selection.start + text.length),
+                textBeforeSelection = buildString {
+                    append(content.textBeforeSelection)
+                    append(text)
+                },
+                selectedText = "",
+                textAfterSelection = buildString {
+                    append(tail)
+                    append(content.textAfterSelection)
+                },
+            )
+            expectedContentQueue.push(newContent)
+            ic.commitText(text, 1)
+            ic.commitText(tail, 0)
+            ic.setComposingRegion(newContent.composing)
+        }
+        ic.endBatchEdit()
+        return true
+    }
+
+    /**
      * TypeBetter (audit A2-03): rewrites the word being composed as [composingAs] and writes [text] behind it,
      * as one edit with one expected content, so the editor reports one change, exactly as [commitText] does
      * for [text] alone. For a glide written behind a tapped word that the glide's arrival corrects: two edits
