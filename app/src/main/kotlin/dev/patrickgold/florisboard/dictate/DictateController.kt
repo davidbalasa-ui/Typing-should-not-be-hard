@@ -2924,19 +2924,31 @@ object DictateController {
         // lookups behind it may have to read the word list first.
         // TypeBetter: what the fixes changed, for the ↶ chip after the dictation lands (empty: nothing changed).
         var transcriptChanges: List<com.typebetter.personal.TranscriptChange> = emptyList()
+        // TypeBetter usage ranking: the words of this dictation that count as used once it has landed (null: none
+        // do). Worked out here, with the fixes and off the main thread; only the counting waits for the commit.
+        var usageText: String? = null
         val outputText = if (isSensitiveDictationField(appContext)) {
             mapped
         } else {
             val dictationLanguage = prefs.dictate.activeInputLanguage.get()
+            // Only what the user said: a live prompt's answer or an AI rewording is not their wording. Asked
+            // now, while the field the text goes into is the active one (after an auto-enter it may be gone).
+            val counts = isPureTranscript && appContext.dictatedWordsAreCounted(dictationLanguage)
             withContext(Dispatchers.Default) {
                 val frequencyOf = appContext.englishWordFrequency(dictationLanguage)
-                com.typebetter.keyboard.PersonalWords.fixTranscriptTracked(mapped, frequencyOf)
-            }.let { fixed ->
+                val fixed = com.typebetter.keyboard.PersonalWords.fixTranscriptTracked(mapped, frequencyOf)
+                // Words that may be one of the user's names misheard are the model's spelling and are left out
+                // (audit A3-14). No English dictionary to ask: nothing is taken out, as nothing was fixed.
+                val counted = when {
+                    !counts -> null
+                    frequencyOf == null -> fixed.text
+                    else -> com.typebetter.keyboard.PersonalWords.countableDictation(fixed.text, frequencyOf)
+                }
+                fixed to counted
+            }.let { (fixed, counted) ->
                 transcriptChanges = fixed.changes
+                usageText = counted
                 fixed.text
-            }.also {
-                // Only what the user said: a live prompt's answer or an AI rewording is not their wording.
-                if (isPureTranscript) appContext.noteDictatedWords(it, dictationLanguage)
             }
         }
         // The whole dictation, for what keeps a record of it — the history, the stats, the re-insert cache —
@@ -2951,6 +2963,8 @@ object DictateController {
         val lead: String
         // What the field now ends in, separator included, when it is this dictation as written (#468).
         var inField = ""
+        // The dictation's text stands in a field (as written, or as the streamed preview it could not replace).
+        var reachedField = false
         if (finalizeViaComposing) {
             // Realtime (#128): replace the live-streamed preview with the finished (reworded) result via the
             // minimal diff, then honor auto-enter — instead of committing on top of the preview.
@@ -3002,6 +3016,7 @@ object DictateController {
                 Toast.makeText(appContext, R.string.typebetter__final_text_not_replaced, Toast.LENGTH_LONG).show()
             }
             if (!edited && landed) inField = lead + written
+            reachedField = true
             // Not after an edit at the last moment: the user is in the middle of the text, and auto-enter
             // would send it.
             if (prefs.dictate.autoEnter.get() && outputText.isNotEmpty() && !edited && queuedSecondPart == null) {
@@ -3022,6 +3037,7 @@ object DictateController {
             val committed = commitOutput(appContext, lead + outputText, dictatedField)
             if (committed) latencyTrace?.let { logLatency(it, "outputCommitted") }
             if (committed) inField = lead + outputText
+            reachedField = committed
             // Floating button (#156): the accessibility insert can be silently swallowed by some app fields
             // (Gemini's Compose box, WebViews). Don't flash a false green check — surface an error, and
             // put the text somewhere the user can actually reach.
@@ -3079,6 +3095,10 @@ object DictateController {
         // written. Not after auto-enter (the text has been sent or moved on), nor from the floating button, whose
         // field the keyboard does not hold.
         // A change of case only (chatgpt → ChatGPT) cannot be blocked in one spot and gets no chip: the last other one.
+        // TypeBetter usage ranking: counted here, after the text reached a field, not before the commit (audit
+        // A3-14): a dictation that never landed is not something the user wrote. Nothing here suspends: the
+        // history, the undo chip and the idle state below must follow a text that is in the field.
+        usageText?.let { counted -> if (reachedField) appContext.noteDictatedWords(counted) }
         val lastChange = transcriptChanges.lastOrNull {
             com.typebetter.personal.keyOf(it.heard) != com.typebetter.personal.keyOf(it.written)
         }

@@ -893,9 +893,11 @@ class NlpManager(context: Context) {
      * strip pick, a dictation). Never in incognito or fields that asked for no suggestions, and only with word
      * learning on, like every other thing the keyboard learns.
      */
-    fun noteWordUsage(text: String, wordsAlreadyCounted: Int = 0) {
-        if (text.isBlank() || !prefs.wordLearningIsOn) return
-        if (keyboardManager.activeState.isIncognitoMode || !wordSuggestionsWanted()) return
+    fun noteWordUsage(text: String, wordsAlreadyCounted: Int = 0, allowedBefore: Boolean = false) {
+        if (text.isBlank()) return
+        // [allowedBefore]: the caller asked [wordUsageIsCounted] while the text's field was still the active
+        // one (a dictation, counted once it has landed and perhaps been sent).
+        if (!allowedBefore && !wordUsageIsCounted()) return
         // The base the learning stats measure hand fixes against: every word, known to the dictionary or not.
         // [wordsAlreadyCounted]: words of [text] already counted where they stood (a pick over a finished word).
         com.typebetter.keyboard.LearningStatsStore.add(
@@ -907,6 +909,10 @@ class NlpManager(context: Context) {
             (getSuggestionProvider(subtype) as? LatinLanguageProvider)?.noteUsage(subtype, text)
         }
     }
+
+    /** Whether words written into the active field now count as used: not in incognito, nor with learning off. */
+    fun wordUsageIsCounted(): Boolean =
+        prefs.wordLearningIsOn && !keyboardManager.activeState.isIncognitoMode && wordSuggestionsWanted()
 
     /** The dictionary spelling of each folded usage key ([LatinLanguageProvider.noteUsage]), for showing them. */
     suspend fun displayFormsOf(keys: List<String>): List<String> {

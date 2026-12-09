@@ -303,7 +303,7 @@ fun LearnedWordsScreen() = FlorisScreen {
                         onClick = {
                             confirmForget = null
                             scope.launch {
-                                for (entry in victims) forgetEverywhere(context, entry)
+                                forgetEverywhere(context, victims)
                             }
                         },
                     ) { Text(actionLabel) }
@@ -485,19 +485,18 @@ private fun LearnedWordRow(
  * forgotten — and the same button in the suggestion strip (`NlpManager.forgetLearnedWord`) removed both.
  * One instruction, two outcomes, depending on where it was given.
  */
-private suspend fun forgetEverywhere(context: android.content.Context, entry: LearnedWordEntry) =
+private suspend fun forgetEverywhere(context: android.content.Context, entries: List<LearnedWordEntry>) =
     withContext(Dispatchers.IO) {
-        LearnedWordsStore.forget(context, entry)
-        if (!entry.promoted) return@withContext
-        // Same shape as [promoteByHand]: the manager throws when it was never initialised, which is
-        // reachable from the settings app on a cold start, and both locales have to be tried because the
-        // entry may have been written with the subtype's exact tag or with none at all.
-        val dao = runCatching {
-            DictionaryManager.default().also { it.loadUserDictionariesIfNecessary() }.florisUserDictionaryDao()
-        }.getOrNull() ?: return@withContext
-        runCatching {
-            dao.queryExactFuzzyLocale(entry.word, FlorisLocale.default()).forEach { dao.delete(it) }
-        }
+        for (entry in entries) LearnedWordsStore.forget(context, entry)
+        val promoted = entries.filter { it.promoted }.map { it.word }
+        if (promoted.isEmpty()) return@withContext
+        // By the word itself, whatever language tag its row carries (audit A4-20): promotion stores the
+        // keyboard language's tag, and looking it up with the phone's language missed it when the two differ
+        // (phone English (UK), keyboard en-US), so the word stayed in My words. My words holds one entry per
+        // word whatever the language, so the same spelling learned in another language is forgotten with it:
+        // left behind, its row would still say "in your dictionary" about a word that is no longer there.
+        // One call for the whole list: each call reads My words and writes the weekly copy.
+        runCatching { com.typebetter.keyboard.PersonalWords.removeWords(promoted, forgetLearned = true) }
     }
 
 /**

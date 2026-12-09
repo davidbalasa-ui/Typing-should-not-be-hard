@@ -428,7 +428,7 @@ fun MyWordsScreen() = FlorisScreen {
                 onDelete = if (word.isNotBlank()) {
                     {
                         editingWord = null
-                        pendingDelete = word to { scope.launch(Dispatchers.IO) { PersonalWords.removeWords(listOf(word)) }; Unit }
+                        pendingDelete = word to { scope.launch(Dispatchers.IO) { PersonalWords.removeWords(listOf(word), forgetLearned = true) }; Unit }
                     }
                 } else {
                     null
