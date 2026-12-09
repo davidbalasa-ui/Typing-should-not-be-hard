@@ -1710,14 +1710,14 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * place, so it is the first alternative in the strip. Unchanged anywhere a glided word is written as it
      * is (a correction box, a password), in the keyboard's own search and translate boxes (their text is not the
      * app's), with Auto-correct or the suggestion strip off, at the start of the text, and where the user said never to change the
-     * one spelling into the other.
+     * decoder's spelling into the other one.
      */
     fun glideReadingsInContext(readings: List<String>): List<String> {
         val top = readings.firstOrNull() ?: return readings
         if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return readings
         if (activeInternalField() != null || !prefs.suggestion.autoCorrect.get()) return readings
         // The decoder's own spelling has to stay one tap away, in the strip.
-        if (!nlpManager.wordSuggestionsWanted()) return readings
+        if (!nlpManager.wordSuggestionsWanted() || !prefs.smartbar.enabled.get()) return readings
         val prev = glideSpot()
         if (prev.isEmpty()) return readings
         val twin = nlpManager.glideTwinNow(top, prev)?.takeIf { it != top } ?: return readings

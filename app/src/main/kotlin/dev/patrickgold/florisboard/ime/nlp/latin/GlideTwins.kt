@@ -27,7 +27,7 @@ package dev.patrickgold.florisboard.ime.nlp.latin
  * are equally common.
  *
  * Measured in `GlideTwinsEvalTest` on every sighting of the two in the English pair table: the right spelling
- * for 26 % before (every `its` was wrong), about 80 % with this, under 0.5 % made wrong. The table judges its
+ * for 26 % before (every `its` was wrong), 77 % with this, 0.22 % made wrong. The table judges its
  * own pairs there, so read the numbers as the size of the effect, not as a promise.
  *
  * Pure functions, no Android dependency.
@@ -52,6 +52,17 @@ internal object GlideTwins {
      */
     const val UNSEEN = 22L
 
+    /**
+     * Words in front that often start a clause (`since it's raining`, `more trouble than it's worth`, `after
+     * it's done`, `after all it's fine`). The table is headline-heavy and says `its` after them (`since its`
+     * 299 to 49, `after its` 216 to none); in everyday writing either may follow, so the decoder's choice
+     * stands after these.
+     */
+    val CLAUSE_STARTERS: Set<String> = setOf(
+        "since", "than", "after", "all", "about", "given", "before", "once", "until", "while", "as", "though",
+        "although", "because", "if", "when", "whether", "unless", "where", "that", "but", "and", "or", "so",
+    )
+
     /** [word] without its apostrophes: what a glide of it passes through. */
     fun bare(word: String): String = word.filter { it != '\'' && it != '’' }
 
@@ -74,7 +85,7 @@ internal object GlideTwins {
      * `prev word`.
      */
     fun prefer(top: String, prev: String?, twins: Map<String, List<String>>, bigramCount: (String) -> Long): String? {
-        if (prev.isNullOrEmpty()) return null
+        if (prev.isNullOrEmpty() || prev in CLAUSE_STARTERS) return null
         val forms = twins[bare(top)] ?: return null
         if (top !in forms) return null
         fun seen(w: String) = RealWordModel.pairCount(bigramCount, prev, w)

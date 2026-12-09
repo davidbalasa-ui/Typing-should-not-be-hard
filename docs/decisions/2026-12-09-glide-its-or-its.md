@@ -15,6 +15,9 @@ first, so **`its` could never be glided**.
   there at least 3 times as often (`RATIO`). The table holds only pairs seen 12 times or more, in two
   apostrophe spellings, so a spelling it lacks counts as seen 22 times (`UNSEEN`), not never: 66 sightings are
   needed against silence.
+- Not after a word that often starts a clause (since, than, after, all, about, given, before, as, because,
+  if, when, that, but, and ...: `GlideTwins.CLAUSE_STARTERS`). The table is headline-heavy and says `its`
+  there; in everyday writing `since it's raining` and `after it's done` are as likely.
 - The decoder's own choice becomes the first alternative in the strip, one tap away.
 - Nothing changes without a word in front, on thin evidence, or on a close call (`and its` 2,810 against
   `and it's` 2,097).
@@ -22,8 +25,8 @@ first, so **`its` could never be glided**.
   `KeyboardManager.glideReadingsInContext`, which asks `NlpManager.glideTwinNow` (any other word is answered
   on the spot; this pair waits 60 ms at most) and `LatinLanguageProvider.glideTwinFor`. English only. Not in
   a correction box or a password field, not in the keyboard's own search and translate boxes, not with
-  Auto-correct or the suggestion strip off, and not where a Never change rule (or a ↶ block after that word)
-  names the two spellings.
+  Auto-correct, suggestions or the strip itself off, and not where a Never change rule says never to change
+  the decoder's spelling into the other one.
 
 Examples from the shipped table: `in` + glide gives `its` (2,781 to 54); also after of, to, for, on, with,
 from, at, by. After think, that, when, but, because, if, and: `it's` as before.
@@ -39,7 +42,7 @@ and long on headlines: it wrote `where we're you` (72 `where we're` to 14 `where
 ## Measured
 
 `GlideTwinsEvalTest`, every sighting of the two in the pair table (49,358): the right spelling for **26 %**
-before (every `its` was wrong), **79 %** now; **0.37 %** made wrong (`it's` after a word that mostly takes
+before (every `its` was wrong), **77 %** now; **0.22 %** made wrong (`it's` after a word that mostly takes
 `its`, e.g. `in it's`). The table judges its own pairs, so this is the size of the effect, not a promise.
 
 ## Covers
@@ -65,6 +68,11 @@ Second round: the rule over all pairs rewrote correct words (see "Only this pair
 one pair. Also fixed: no swap with the suggestion strip off (the other spelling could not be got back); the
 floor for an unseen pair covers both apostrophe spellings; words outside the pair never leave the typing
 thread.
+
+Third round: no other word can be swapped, nothing is dropped or doubled. Fixed: no swap after words that
+often start a clause (see above), none with the strip hidden. Answered, not changed: the swap has no ↶ chip
+of its own (the other spelling is the first alternative in the strip); the preview while gliding still shows
+the decoder's spelling; an `its` or `it's` glide may wait up to 60 ms, like the next-word check on Space.
 
 ## Not verified here
 
