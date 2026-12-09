@@ -654,6 +654,37 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         return RealWordModel(freq).also { realWordModelCache = freq to it }
     }
 
+    /** [GlideTwins.table] for one word list, kept while that list is the one in use. */
+    @Volatile
+    private var glideTwinsCache: Pair<Map<String, Int>, Map<String, List<String>>>? = null
+
+    private fun glideTwinsFor(freq: Map<String, Int>): Map<String, List<String>> {
+        glideTwinsCache?.let { (forFreq, twins) -> if (forFreq === freq) return twins }
+        return GlideTwins.table(freq).also { glideTwinsCache = freq to it }
+    }
+
+    /**
+     * TypeBetter (audit A2-07): the spelling to write instead of [top], a glide's best reading, after the word
+     * [prev]: `its` for `it's` after `in` ([GlideTwins]). Null to keep [top].
+     * English only, as the pair table is.
+     */
+    suspend fun glideTwinFor(subtype: Subtype, top: String, prev: String): String? {
+        val index = lowerIndexFor(subtype)
+        if (index.lang != ContextualFixes.LANG) return null
+        val twins = glideTwinsFor(index.freq)
+        val folded = index.fold(top.replace('’', '\''))
+        if (GlideTwins.bare(folded) !in twins) return null
+        val bigrams = bigramsFor(subtype)
+        if (bigrams.isEmpty) return null
+        val pick = GlideTwins.prefer(
+            top = folded,
+            prev = index.fold(prev.replace('’', '\'')),
+            twins = twins,
+            bigramCount = { bigrams.countOf(it) },
+        ) ?: return null
+        return index.canonical[pick] ?: pick
+    }
+
     /** Whether English [typed] may be swapped for its apostrophe form [form] here. See [ContextualFixes.mayRestoreContraction]. */
     private suspend fun englishContractionWanted(
         typed: String,

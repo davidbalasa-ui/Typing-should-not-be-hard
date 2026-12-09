@@ -38,6 +38,7 @@ import dev.patrickgold.florisboard.ime.media.emoji.EmojiSuggestionProvider
 import dev.patrickgold.florisboard.ime.media.emoji.EmojiSuggestionType
 import dev.patrickgold.florisboard.ime.media.emoji.emojiQuerySource
 import dev.patrickgold.florisboard.ime.nlp.han.HanShapeBasedLanguageProvider
+import dev.patrickgold.florisboard.ime.nlp.latin.GlideTwins
 import dev.patrickgold.florisboard.ime.nlp.latin.LatinLanguageProvider
 import dev.patrickgold.florisboard.ime.nlp.math.Calculator
 import dev.patrickgold.florisboard.ime.nlp.math.MathSuggestionCandidate
@@ -706,6 +707,28 @@ class NlpManager(context: Context) {
             null
         } catch (e: Exception) {
             flogError { "TypeBetter: next-word check failed, keeping the word as typed: $e" }
+            null
+        }
+    }
+
+    /**
+     * TypeBetter (audit A2-07): the spelling a glide should write instead of [top], its best reading, after
+     * the word [prev] ([LatinLanguageProvider.glideTwinFor]): `its` or `it's`. Null to keep
+     * [top]. Asked as the glide is written, so it gets [NEXT_WORD_FIX_BUDGET_MS] and no more.
+     */
+    fun glideTwinNow(top: String, prev: String): String? {
+        if (prev.isBlank() || top.isBlank()) return null
+        // All but one pair of words: answered here, without a hop off the typing thread.
+        if (GlideTwins.bare(top.lowercase()) !in GlideTwins.PAIRS) return null
+        val subtype = subtypeManager.activeSubtype
+        return try {
+            val job = scope.async { (getSuggestionProvider(subtype) as? LatinLanguageProvider)?.glideTwinFor(subtype, top, prev) }
+            runBlocking { withTimeoutOrNull(NEXT_WORD_FIX_BUDGET_MS) { job.await() } }
+                .also { if (it == null) job.cancel() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            null
+        } catch (e: Exception) {
+            flogError { "TypeBetter: glide spelling by context failed, keeping the glide's own: $e" }
             null
         }
     }

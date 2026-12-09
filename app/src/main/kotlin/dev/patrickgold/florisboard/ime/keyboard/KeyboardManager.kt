@@ -1704,6 +1704,28 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     }
 
     /**
+     * TypeBetter (audit A2-07): a finished glide's readings, best first, with the best one's other spelling in
+     * front where the word before the cursor calls for it: `its` or `it's`, which are one
+     * path ([dev.patrickgold.florisboard.ime.nlp.latin.GlideTwins]). The decoder's own choice moves to second
+     * place, so it is the first alternative in the strip. Unchanged anywhere a glided word is written as it
+     * is (a correction box, a password), in the keyboard's own search and translate boxes (their text is not the
+     * app's), with Auto-correct or the suggestion strip off, at the start of the text, and where the user said never to change the
+     * decoder's spelling into the other one.
+     */
+    fun glideReadingsInContext(readings: List<String>): List<String> {
+        val top = readings.firstOrNull() ?: return readings
+        if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return readings
+        if (activeInternalField() != null || !prefs.suggestion.autoCorrect.get()) return readings
+        // The decoder's own spelling has to stay one tap away, in the strip.
+        if (!nlpManager.wordSuggestionsWanted() || !prefs.smartbar.enabled.get()) return readings
+        val prev = glideSpot()
+        if (prev.isEmpty()) return readings
+        val twin = nlpManager.glideTwinNow(top, prev)?.takeIf { it != top } ?: return readings
+        if (PersonalWords.rules.value.isBlockedAt(top, twin, prev)) return readings
+        return listOf(twin, top) + readings.drop(1).filter { it != twin }
+    }
+
+    /**
      * A glided [word] (the dictionary's spelling) in the case it is written in, for the word itself and for
      * its alternatives in the strip.
      *
