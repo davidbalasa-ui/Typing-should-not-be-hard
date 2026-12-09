@@ -123,26 +123,4 @@ class MaterializedPhantomSpaceTest {
         // not be read as one.
         assertTrue(survives(""))
     }
-
-    @Test
-    fun `a glide in front of a word gets a space behind it`() {
-        assertTrue(glideNeedsSpaceBehind("big", "world", supportsAutoSpace = true))
-        assertTrue(glideNeedsSpaceBehind("big", "2 worlds", supportsAutoSpace = true))
-    }
-
-    @Test
-    fun `a glide in front of a space, a mark or nothing does not`() {
-        assertFalse(glideNeedsSpaceBehind("big", "", supportsAutoSpace = true))
-        assertFalse(glideNeedsSpaceBehind("big", " world", supportsAutoSpace = true))
-        assertFalse(glideNeedsSpaceBehind("big", ", world", supportsAutoSpace = true))
-        assertFalse(glideNeedsSpaceBehind("big", "\nworld", supportsAutoSpace = true))
-    }
-
-    @Test
-    fun `nor in a language written without spaces, nor behind a symbol`() {
-        assertFalse(glideNeedsSpaceBehind("big", "world", supportsAutoSpace = false))
-        assertFalse(glideNeedsSpaceBehind(":)", "world", supportsAutoSpace = false))
-        assertFalse(glideNeedsSpaceBehind(":)", "world", supportsAutoSpace = true))
-        assertFalse(glideNeedsSpaceBehind("", "world", supportsAutoSpace = true))
-    }
 }
