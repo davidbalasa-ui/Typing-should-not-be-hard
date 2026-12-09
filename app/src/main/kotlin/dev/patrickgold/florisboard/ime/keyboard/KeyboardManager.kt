@@ -821,7 +821,17 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             if (!(name.wordOpen && changesOpenWord) && !editorInstance.activeContent.selection.isSelectionMode &&
                 editorInstance.textBeforeCursorFromEditor(name.tail.length) == name.tail
             ) {
-                namesKeptLowerCase += name.stem
+                // Kept twice, it is left as typed for good (a learned Never change, listed and removable). Nothing
+                // is saved where nothing typed is remembered.
+                val capital = ProperNouns.capitalised(name.stem)
+                val saved = capital != null && capital != name.stem && !activeState.isIncognitoMode &&
+                    activeState.keyVariation != KeyVariation.PASSWORD && !isVerbatimField() && prefs.wordLearningIsOn
+                // Once the lasting rule holds the name, this session's memory must not: taking the rule back on
+                // "What TypeBetter learned" would otherwise do nothing until the keyboard restarts.
+                val lasting = saved && capital != null && PersonalWords.rules.value
+                    .confirmCapitalKept(name.stem, capital, System.currentTimeMillis()).second != null
+                if (lasting) namesKeptLowerCase -= name.stem else namesKeptLowerCase += name.stem
+                if (saved && capital != null) PersonalWords.onCapitalKept(name.stem, capital)
             }
         }
         val undone = undoneAwaitingKeep ?: return
@@ -1194,7 +1204,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val subtypes = (listOf(subtypeManager.activeSubtype) + subtypeManager.subtypes).distinct()
         // A word a dictation wrote in this field: what it was changed into may only sound like it.
         val heard = com.typebetter.personal.keyOf(before) in dictatedWords
-        PersonalWords.onManualFix(before, finished, heard) { w ->
+        PersonalWords.onManualFix(before, finished, heard, autoCorrect = prefs.suggestion.autoCorrect.get()) { w ->
             subtypes.any { subtype ->
                 nlpManager.getFrequencyForWord(subtype, w) > 0.0 ||
                     nlpManager.getFrequencyForWord(subtype, w.lowercase()) > 0.0
@@ -2410,13 +2420,16 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      */
     private fun keepsTypedCase(word: String, capitalized: String): Boolean =
         nameStem(word) in namesKeptLowerCase ||
-            PersonalWords.rules.value.isBlocked(word, capitalized) || PersonalWords.myWordsCached().any { it == word }
+            PersonalWords.rules.value.isBlocked(word, capitalized) ||
+            // The stem is what a kept undo is saved under ([PersonalWords.onCapitalKept]): `david's` keeps `david`.
+            PersonalWords.rules.value.isBlocked(nameStem(word), nameStem(capitalized)) ||
+            PersonalWords.myWordsCached().any { it == word }
 
     /**
      * TypeBetter: names whose capital the user took back with Backspace right after it was written and then kept
      * ([takeBackCorrection], [confirmUndoKept]), as typed and by their stem ([nameStem]: `david's` keeps `david`).
-     * Left as typed from then on until the keyboard restarts. Memory only, nothing is saved: learning a lasting
-     * rule from it is [PersonalWords]' business, and that does not learn from a change of case alone.
+     * Left as typed from then on until the keyboard restarts. Memory only; the second kept undo of the same
+     * name within two months is saved as a lasting rule ([PersonalWords.onCapitalKept]).
      */
     private val namesKeptLowerCase = HashSet<String>()
 

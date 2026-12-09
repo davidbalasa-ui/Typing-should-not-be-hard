@@ -615,8 +615,9 @@ private fun NeverChangeDialog(
 ) {
     var typed by rememberSaveable { mutableStateOf(entry.typed) }
     var blocked by rememberSaveable { mutableStateOf(entry.blocked) }
-    // The same word twice is not a change the keyboard could make: saving it did nothing (audit A4-18).
-    val valid = typed.isNotBlank() && blocked.isNotBlank() && keyOf(typed) != keyOf(blocked)
+    // The same word twice is not a change the keyboard could make: saving it did nothing (audit A4-18). The
+    // same word with other capitals is one (`david` → David), and the keyboard saves such entries itself.
+    val valid = typed.isNotBlank() && blocked.isNotBlank() && typed.trim() != blocked.trim()
 
     JetPrefAlertDialog(
         scrollModifier = florisDialogScroll(),
