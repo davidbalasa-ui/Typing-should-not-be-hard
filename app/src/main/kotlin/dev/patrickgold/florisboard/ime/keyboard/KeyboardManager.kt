@@ -1467,7 +1467,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         lastWordCorrection = null
         // A word tapped right before this glide ends here, as it would on Space (audit A2-03). Judged before the
         // trace is reset: the taps are what says the word was typed. Not a word an undo just put back (it is kept).
-        val tapped = if (afterUndo) null else tappedWordBeforeGlide()
+        val tapped = if (afterUndo) null else tappedWordBeforeGlide(word)
         // A glide produces a whole word at once, so there are no per-character taps to reason about (#242).
         TouchTrace.reset()
         // Asked once for the word and its alternatives: the answer reads the text before the cursor.
@@ -1573,7 +1573,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * glided, picked, pasted or dictated is not judged again here, and neither is a word the cursor was moved
      * into, a text shortcut waiting for its Space, or anything in a password or correction field.
      */
-    private fun tappedWordBeforeGlide(): TappedBeforeGlide? {
+    private fun tappedWordBeforeGlide(glided: String): TappedBeforeGlide? {
         if (activeInternalField() != null) return null
         if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return null
         if (!nlpManager.wordSuggestionsWanted()) return null
@@ -1583,19 +1583,13 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         if (word.isEmpty() || content.composing.end != content.selection.end) return null
         if (!TouchTrace.wasFullyTyped(word)) return null
         if (pendingSnippetTrigger() != null) return null
-        val keep = keepAsGlided
+        // Where the glide will not be written as a word of its own behind this one (no space is due, or the
+        // editor's text is not what is expected), the word is not ended at all: nothing is fixed or learned.
+        if (!editorInstance.canRewriteTappedWordForGesture(glided)) return null
         keepAsGlided = null
-        val canRewrite = editorInstance.canRewriteTappedWordForGesture()
-        val candidate = if (!canRewrite || keep == word) {
-            null
-        } else {
-            nlpManager.getAutoCommitCandidateBeforeGlide(word)?.takeIf { it.text.toString() != word && it.text.isNotBlank() }
-        }
-        val capital = if (candidate == null && canRewrite) {
-            pendingStandaloneCapitalization()?.takeIf { it.first == word }?.second
-        } else {
-            null
-        }
+        val candidate = nlpManager.getAutoCommitCandidateBeforeGlide(word)
+            ?.takeIf { it.text.toString() != word && it.text.isNotBlank() }
+        val capital = if (candidate == null) pendingStandaloneCapitalization()?.takeIf { it.first == word }?.second else null
         val start = content.composing.start
         val spot = com.typebetter.keyboard.TypeBetterSuggestions.wordBeforeComposing(content.textBeforeSelection, word)
         val front = textInFrontOf(start)
@@ -1641,10 +1635,6 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             rule = com.typebetter.personal.CorrectionRule.of((candidate as? WordSuggestionCandidate)?.rule),
         )
         countFix(made.rule)
-        // Kept undos are weighed against how often the same correction is left standing (see [showUndoChip]).
-        if (chipFor(made) != null && !activeState.isIncognitoMode && prefs.wordLearningIsOn) {
-            PersonalWords.onCorrectionMade(made.replaced, made.inserted)
-        }
         return made
     }
 
@@ -1669,8 +1659,10 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         val offer = chipFor(correction) ?: return
         usageTakenBackForFix = null
         pendingAutoCorrection = correction
-        // Not through [showUndoChip]: the correction was counted as made already ([noteTappedWordRewritten]).
         PersonalWords.showUndoChip(offer, atWord = CorrectionUndo.wordAtEnd(inserted))
+        // Kept undos are weighed against how often the same correction is left standing, counted where its chip
+        // is shown (as in [showUndoChip]).
+        if (!activeState.isIncognitoMode && prefs.wordLearningIsOn) PersonalWords.onCorrectionMade(offer.typed, offer.corrected)
     }
 
     /**
@@ -2124,20 +2116,26 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // behind `breathe`, which the backspace then rewrote.
         if (!byChip && correction.front != null && !chipStillHere(correction)) return false
         val boundary = boundaryAfter(correction) ?: return false
-        if (correction.behindGlide) {
-            // The glided word is counted where it stands now; what is remembered about where it stood (for a
-            // later hand fix or its use) describes the text before this rewrite and must not be matched again.
-            flushGlideUsage()
-            pendingGlideFix = null
-            lastGlided = null
-        }
-        if (!editorInstance.replaceTextBeforeCursor(
+        // Behind a glide, the glided word stays as the glide left it: composing, and owed its space.
+        val keptGlide = correction.behindGlide && boundary.isEmpty() &&
+            editorInstance.restoreBehindGesture(correction.inserted, correction.replaced)
+        if (!keptGlide && !editorInstance.replaceTextBeforeCursor(
                 correction.inserted.length + boundary.length,
                 correction.replaced + boundary,
             )
         ) return false
-        // The glided word still ends the text and is still owed its space before the next word.
-        if (correction.behindGlide && boundary.isEmpty()) editorInstance.phantomSpace.setActive(showComposingRegion = true)
+        if (correction.behindGlide) {
+            // What is remembered about the glided word (for its use, or a later change of it by hand) names
+            // where it stood: it moves with the text in front of it.
+            val shift = correction.replaced.length - correction.inserted.length
+            fun reanchored(g: AutoFixed?): AutoFixed? =
+                g?.let { old -> textInFrontOf(old.start + shift)?.let { front -> old.copy(start = old.start + shift, before = front) } }
+            lastGlided = reanchored(lastGlided)
+            pendingGlideUsage = reanchored(pendingGlideUsage)
+            pendingGlideFix = null
+            // The glided word is not judged as a typed one at the next Space (the strip is no longer the glide's).
+            if (keptGlide) keepAsGlided = CorrectionUndo.wordAtEnd(correction.replaced).takeIf { it.isNotEmpty() }
+        }
         // A name's capital taken back: once the lower case is kept (the next key that writes), that name stays as
         // typed until the keyboard restarts ([keepsTypedCase]). A second Backspace (only meant to swap the space)
         // drops it ([nameUndoneAwaitingKeep]).
@@ -2218,6 +2216,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                 tapPoints = null,
                 weight = WordLearningGate.REJECTION_WEIGHT,
                 trustedByUser = true,
+                // Behind a glide the strip is left to the glided word.
+                refreshStrip = !correction.behindGlide,
             )
         }
         lastTypedWord = null

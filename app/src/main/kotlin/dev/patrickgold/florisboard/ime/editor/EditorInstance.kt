@@ -755,11 +755,32 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
      * Whether [commitGesture] with a `tappedWordAs` would rewrite the composing word: asked before, so the
      * keyboard only counts a correction it can make. Same conditions as the write itself.
      */
-    fun canRewriteTappedWordForGesture(): Boolean {
+    fun canRewriteTappedWordForGesture(glided: String): Boolean {
         val content = activeContent
         return !activeInfo.isRawInputEditor && content.composing.isValid && content.composingText.isNotEmpty() &&
             content.selection.isCursorMode && content.composing.end == content.selection.end &&
-            content.textBeforeSelection.endsWith(content.composingText)
+            content.textBeforeSelection.endsWith(content.composingText) &&
+            // A space is due between the two words (not in a language written without spaces).
+            phantomSpace.determine(glided, forceActive = true)
+    }
+
+    /**
+     * TypeBetter (audit A2-03): the ↶ chip behind a glide puts the tapped word back: the text before the cursor
+     * ends in [written] (the corrected word, a space, the glided word) and becomes [restored]. Written like the
+     * glide itself, as one edit that leaves the glided word composing and still owed its space; a plain
+     * replace ends the composing word, and the two updates that follows cost the glide its pending space.
+     * False when the text is not as expected: nothing is written then.
+     */
+    fun restoreBehindGesture(written: String, restored: String): Boolean {
+        if (activeInfo.isRawInputEditor || written.isEmpty() || restored.isEmpty()) return false
+        val wasActive = phantomSpace.isActive
+        phantomSpace.setActive(showComposingRegion = true)
+        if (rewriteBeforeCursorKeepingComposing(written, restored)) {
+            updateLastCommitPosition()
+            return true
+        }
+        if (!wasActive) phantomSpace.setInactive()
+        return false
     }
 
     /**

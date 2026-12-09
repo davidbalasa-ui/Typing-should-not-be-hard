@@ -57,6 +57,13 @@ with the single edit. Also fixed: the chip undo re-anchors what is remembered ab
 re-arms its space; a kept chip undo counts; a learned hand fix does not wipe the glide's readings; a text
 shortcut is left alone.
 
+Second round: the single edit itself was found sound. Fixed in the undo behind the glide: it is written as one
+edit too (`EditorInstance.restoreBehindGesture`), so the glided word keeps its pending space; what is
+remembered about the glided word moves with the text instead of being dropped or counted early; the glided
+word is not judged as a typed one at the next Space; "left standing" is counted only where the chip is shown.
+Where no space is due between the two words (a language written without spaces) the tapped word is not ended
+at all.
+
 ## Not verified here
 
 The keyboard service has no test harness and the app only builds in CI, so this was checked by reading and by

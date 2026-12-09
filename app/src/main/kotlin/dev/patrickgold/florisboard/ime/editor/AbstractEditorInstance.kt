@@ -485,9 +485,46 @@ abstract class AbstractEditorInstance(context: Context) {
                 selectedText = "",
             )
             expectedContentQueue.push(newContent)
+            // Set again, in case the app dropped the region without saying so: the text must replace the word.
+            ic.setComposingRegion(composing.start, composing.end)
             ic.setComposingText(composingAs, 1)
             ic.finishComposingText()
             ic.commitText(text, 1)
+            ic.setComposingRegion(newContent.composing)
+        }
+        ic.endBatchEdit()
+        return true
+    }
+
+    /**
+     * TypeBetter (audit A2-03): replaces [old], which the text before the cursor ends in, by [new], as one edit
+     * with one expected content, and leaves the composing region where the new content has it (the last word,
+     * while a glide's space is pending). The counterpart of [commitTextRewritingComposing] for taking its
+     * rewrite back. Nothing is written, and false comes back, unless the known text ends in [old] at a cursor.
+     */
+    protected fun rewriteBeforeCursorKeepingComposing(old: String, new: String): Boolean {
+        val ic = currentInputConnection() ?: return false
+        val content = activeContent
+        if (activeInfo.isRawInputEditor || !content.selection.isCursorMode || old.isEmpty() ||
+            !content.textBeforeSelection.endsWith(old) || content.selection.end < old.length
+        ) {
+            return false
+        }
+        ic.beginBatchEdit()
+        runBlocking {
+            val start = content.selection.end - old.length
+            val newContent = content.generateCopy(
+                selection = EditorRange.cursor(start + new.length),
+                textBeforeSelection = buildString {
+                    append(content.textBeforeSelection.dropLast(old.length))
+                    append(new)
+                },
+                selectedText = "",
+            )
+            expectedContentQueue.push(newContent)
+            ic.setComposingRegion(start, content.selection.end)
+            ic.setComposingText(new, 1)
+            ic.finishComposingText()
             ic.setComposingRegion(newContent.composing)
         }
         ic.endBatchEdit()
