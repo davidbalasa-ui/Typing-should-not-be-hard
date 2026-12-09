@@ -8,6 +8,7 @@
     <string name="typebetter__offer_learned_hint">tap to undo</string>
     <string name="typebetter__offer_undo_hint">don\'t correct</string>
     <string name="typebetter__offer_stopped_title">Won\'t fix again</string>
+    <string name="typebetter__offer_always_title">Always change?</string>
 
     <!-- Home entry and screen -->
     <string name="typebetter__screen_title">My words &amp; fixes</string>

@@ -887,6 +887,14 @@ object PersonalWords {
         update { it.noteCorrectionMade(typed, corrected, now) }
     }
 
+    /**
+     * A capital the keyboard gave [typed] by itself was taken back with Backspace and the word kept. The second
+     * time, the word is left as typed for good ([PersonalRules.confirmCapitalKept]); it is then listed with the
+     * other corrections TypeBetter stopped making, where it can be taken back.
+     */
+    fun onCapitalKept(typed: String, capitalized: String) =
+        update { it.confirmCapitalKept(typed, capitalized, System.currentTimeMillis()).first }
+
     /** Takes back a correction TypeBetter stopped making after it was undone three times ([StripOffer.Stopped]). */
     fun removeLearnedStop(typed: String, blocked: String) = update { it.withoutLearnedStop(typed, blocked) }
 
@@ -958,7 +966,9 @@ object PersonalWords {
                 // its own; a later word's request (a newer ticket) still wins.
                 if (offerTicket == seenTicket) {
                     offerTicket++
-                    _offers.value = listOf(StripOffer.Learned(fix.typed, fix.meant))
+                    // A real word (`fox` for fix) is only offered from now on; the chip asks whether to change it
+                    // every time. Anything else was learned outright, and the chip takes that back.
+                    _offers.value = listOf(StripOffers.afterLearned(fix))
                 }
             }
         }
@@ -1014,6 +1024,8 @@ object PersonalWords {
             is StripOffer.Undo -> Unit
             // Taken back: only the stop the keyboard made by itself goes; the spots it was undone in stay.
             is StripOffer.Stopped -> removeLearnedStop(offer.typed, offer.corrected)
+            // "Always change fox to fix?" answered yes. No tap leaves it offered only, as it was learned.
+            is StripOffer.AlwaysChange -> update { it.withLearnedFixAlways(offer.typed, offer.meant) }
         }
     }
 

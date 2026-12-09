@@ -822,6 +822,14 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                 editorInstance.textBeforeCursorFromEditor(name.tail.length) == name.tail
             ) {
                 namesKeptLowerCase += name.stem
+                // Kept twice, it is left as typed for good (a learned Never change, listed and removable). Nothing
+                // is saved where nothing typed is remembered.
+                val capital = ProperNouns.capitalised(name.stem)
+                if (capital != null && capital != name.stem && !activeState.isIncognitoMode &&
+                    activeState.keyVariation != KeyVariation.PASSWORD && !isVerbatimField() && prefs.wordLearningIsOn
+                ) {
+                    PersonalWords.onCapitalKept(name.stem, capital)
+                }
             }
         }
         val undone = undoneAwaitingKeep ?: return
@@ -2410,13 +2418,16 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      */
     private fun keepsTypedCase(word: String, capitalized: String): Boolean =
         nameStem(word) in namesKeptLowerCase ||
-            PersonalWords.rules.value.isBlocked(word, capitalized) || PersonalWords.myWordsCached().any { it == word }
+            PersonalWords.rules.value.isBlocked(word, capitalized) ||
+            // The stem is what a kept undo is saved under ([PersonalWords.onCapitalKept]): `mark's` keeps `mark`.
+            PersonalWords.rules.value.isBlocked(nameStem(word), nameStem(capitalized)) ||
+            PersonalWords.myWordsCached().any { it == word }
 
     /**
      * TypeBetter: names whose capital the user took back with Backspace right after it was written and then kept
      * ([takeBackCorrection], [confirmUndoKept]), as typed and by their stem ([nameStem]: `david's` keeps `david`).
-     * Left as typed from then on until the keyboard restarts. Memory only, nothing is saved: learning a lasting
-     * rule from it is [PersonalWords]' business, and that does not learn from a change of case alone.
+     * Left as typed from then on until the keyboard restarts. Memory only; the second kept undo of the same
+     * name within two months is saved as a lasting rule ([PersonalWords.onCapitalKept]).
      */
     private val namesKeptLowerCase = HashSet<String>()
 

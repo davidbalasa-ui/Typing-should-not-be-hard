@@ -24,6 +24,11 @@ sealed interface StripOffer {
     /** [typed] was corrected to [corrected]; [wordBefore] is the spot ([ContextBlocks.wordBefore]). */
     data class Undo(val typed: String, val corrected: String, val wordBefore: String) : StripOffer
     data class Stopped(val typed: String, val corrected: String) : StripOffer
+    /**
+     * The keyboard learned from the user's hand fixes that the real word [typed] often means [meant] and now
+     * offers it. A tap makes it change it every time ([PersonalRules.withLearnedFixAlways]).
+     */
+    data class AlwaysChange(val typed: String, val meant: String) : StripOffer
 }
 
 /** The word the offer is about: the one to add, or the one that keeps being corrected. */
@@ -36,6 +41,8 @@ val StripOffer.word: String
         // The corrected word stands in the editor (a glided one is still the word being composed).
         is StripOffer.Undo -> corrected
         is StripOffer.Stopped -> typed
+        // Shown where the hand fix was just made: the meant word stands in the editor.
+        is StripOffer.AlwaysChange -> meant
     }
 
 object StripOffers {
@@ -98,6 +105,13 @@ object StripOffers {
      */
     fun afterUndoKept(rules: PersonalRules, typed: String, corrected: String, wordBefore: String, now: Long = 0L): PersonalRules =
         rules.confirmUndo(typed.trim(), corrected.trim(), wordBefore, now).rules
+
+    /**
+     * What to show when hand fixes have just taught [fix]: that it was learned (a tap takes it back), or, for a
+     * real word that is only offered from now on, the question whether to change it every time.
+     */
+    fun afterLearned(fix: Fix): StripOffer =
+        if (fix.mode == FixMode.SUGGEST) StripOffer.AlwaysChange(fix.typed, fix.meant) else StripOffer.Learned(fix.typed, fix.meant)
 
     /** A word was finished as typed. Offers it when the keyboard does not know it. */
     fun afterWord(word: String, isKnown: Boolean, isMyWord: Boolean): StripOffer? {

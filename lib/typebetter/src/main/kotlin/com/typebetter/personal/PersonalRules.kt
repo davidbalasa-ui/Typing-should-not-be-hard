@@ -310,6 +310,44 @@ data class PersonalRules(
     }
 
     /**
+     * A capital the keyboard gave [typed] by itself ([capitalized]: `mark` → Mark, the same word in other case)
+     * was taken back and the typed word kept. On the [KEEP_CASE_AFTER]th time within
+     * [KEPT_UNDO_FORGET_AFTER_MS] the word is left as typed from then on: a learned [NeverChange], listed and
+     * removable like any other learned stop. Returns that stop when this call made it.
+     */
+    fun confirmCapitalKept(typed: String, capitalized: String, now: Long = 0L): Pair<PersonalRules, NeverChange?> {
+        val t = typed.trim()
+        val c = capitalized.trim()
+        if (t.isEmpty() || t == c || keyOf(t) != keyOf(c) || isBlocked(t, c)) return this to null
+        val key = pairKey(t, c)
+        val seen = keptUndoSeen[key]
+        val fresh = seen == null || now - seen <= KEPT_UNDO_FORGET_AFTER_MS
+        val count = (if (fresh) keptUndoCounts[key] ?: 0 else 0) + 1
+        if (count >= KEEP_CASE_AFTER) {
+            val stop = NeverChange(t, c, Source.LEARNED, now)
+            return withNeverChange(stop) to stop
+        }
+        val counts = (keptUndoCounts + (key to count)).trimmedCounts(keep = key)
+        return copy(
+            keptUndoCounts = counts,
+            keptUndoSeen = (keptUndoSeen + (key to now)).filterKeys { it in counts },
+            keptCorrectionCounts = keptCorrectionCounts.filterKeys { it in counts },
+        ) to null
+    }
+
+    /**
+     * A correction the keyboard learned from hand fixes of a real word (`fox` → fix, offered only:
+     * [FixMode.SUGGEST]) is made every time from now on: the user said so ([StripOffer.AlwaysChange]). Only
+     * that very learned fix; anything else on the list for [typed] is left alone.
+     */
+    fun withLearnedFixAlways(typed: String, meant: String): PersonalRules {
+        val fix = fixFor(typed)?.takeIf {
+            it.source == Source.LEARNED && it.mode == FixMode.SUGGEST && it.meant == meant.trim()
+        } ?: return this
+        return copy(fixes = fixes.map { if (it === fix) it.copy(mode = FixMode.AUTO) else it })
+    }
+
+    /**
      * Takes back a learned stop ([ConfirmedUndo.stopped]) and nothing else: a block the user set themselves
      * stays. A correction the stop had switched off ([NeverChange.replacedFix]) comes back, unless the typed
      * word has been given another meaning since. The counts were cleared when the stop was made, so it takes
@@ -403,6 +441,9 @@ data class PersonalRules(
         const val STOP_AFTER_KEPT_UNDOS = 3
         /** Kept undos of a learned My correction before it is forgotten. */
         const val FORGET_LEARNED_AFTER = 2
+
+        /** Kept undos of a capital after which the word is left as typed ([confirmCapitalKept]). */
+        const val KEEP_CASE_AFTER = 2
         /** A kept-undo count this old starts over: three slips of the thumb in a year are not a pattern. */
         const val KEPT_UNDO_FORGET_AFTER_MS = 60L * 24 * 60 * 60 * 1000
         private const val MAX_KEPT_COUNT = 1_000
