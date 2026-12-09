@@ -453,6 +453,48 @@ abstract class AbstractEditorInstance(context: Context) {
     }
 
     /**
+     * TypeBetter (audit A2-03): rewrites the word being composed as [composingAs] and writes [text] behind it,
+     * as one edit with one expected content, so the editor reports one change, exactly as [commitText] does
+     * for [text] alone. For a glide written behind a tapped word that the glide's arrival corrects: two edits
+     * would be two updates, and the glide's phantom space and its strip each survive only one.
+     *
+     * Only when a word is being composed and ends at the cursor; otherwise nothing is written and false comes
+     * back, and the caller writes [text] the usual way.
+     */
+    protected fun commitTextRewritingComposing(composingAs: String, text: String): Boolean {
+        val ic = currentInputConnection() ?: return false
+        val content = activeContent
+        val composing = content.composing
+        val composed = content.composingText
+        if (activeInfo.isRawInputEditor || composingAs.isEmpty() || !composing.isValid || composed.isEmpty() ||
+            !content.selection.isCursorMode || composing.end != content.selection.end ||
+            !content.textBeforeSelection.endsWith(composed)
+        ) {
+            return false
+        }
+        ic.beginBatchEdit()
+        runBlocking {
+            val written = composingAs + text
+            val newSelection = EditorRange.cursor(composing.start + written.length)
+            val newContent = content.generateCopy(
+                selection = newSelection,
+                textBeforeSelection = buildString {
+                    append(content.textBeforeSelection.dropLast(composed.length))
+                    append(written)
+                },
+                selectedText = "",
+            )
+            expectedContentQueue.push(newContent)
+            ic.setComposingText(composingAs, 1)
+            ic.finishComposingText()
+            ic.commitText(text, 1)
+            ic.setComposingRegion(newContent.composing)
+        }
+        ic.endBatchEdit()
+        return true
+    }
+
+    /**
      * Keeps the cached content right after [deleteBefore] characters before the cursor were replaced by
      * [text] straight on the InputConnection, in the one case where the app sends no selection update that
      * would do it ([SilentReplace]): same length, a plain cursor, nothing composing. Called once the

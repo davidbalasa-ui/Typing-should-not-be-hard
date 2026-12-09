@@ -732,10 +732,16 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
      *
      * @return True on success, false if an error occurred or the input connection is invalid.
      */
-    fun commitGesture(text: String): Boolean {
+    fun commitGesture(text: String, tappedWordAs: String? = null): Boolean {
         if (text.isEmpty() || activeInfo.isRawInputEditor) return false
         val isPhantomSpaceActive = phantomSpace.determine(text, forceActive = true)
         phantomSpace.setActive(showComposingRegion = true)
+        // TypeBetter (audit A2-03): the tapped word in front, still being composed, is rewritten in the same
+        // edit ([tappedWordAs]: its correction or its capital). A word stands in front, so the space is due.
+        if (tappedWordAs != null && isPhantomSpaceActive && commitTextRewritingComposing(tappedWordAs, "$SPACE$text")) {
+            updateLastCommitPosition()
+            return true
+        }
         return if (isPhantomSpaceActive) {
             super.commitText("$SPACE$text")
         } else {
@@ -743,6 +749,17 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
         }.also {
             updateLastCommitPosition()
         }
+    }
+
+    /**
+     * Whether [commitGesture] with a `tappedWordAs` would rewrite the composing word: asked before, so the
+     * keyboard only counts a correction it can make. Same conditions as the write itself.
+     */
+    fun canRewriteTappedWordForGesture(): Boolean {
+        val content = activeContent
+        return !activeInfo.isRawInputEditor && content.composing.isValid && content.composingText.isNotEmpty() &&
+            content.selection.isCursorMode && content.composing.end == content.selection.end &&
+            content.textBeforeSelection.endsWith(content.composingText)
     }
 
     /**

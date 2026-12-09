@@ -78,9 +78,6 @@ private const val USER_DICTIONARY_FREQ = 255
 // Long enough for a lookup in a loaded word list, short enough not to be felt.
 private const val AUTO_COMMIT_NOW_BUDGET_MS = 120L
 
-/** How long after [NlpManager.letHoldPass] a text ending still counts as the step before a glide's write. */
-private const val HOLD_PASS_MAX_MS = 1_000L
-
 /** How long Space waits for [NlpManager.nextWordFixNow]; past it the word before stands, as before. */
 private const val NEXT_WORD_FIX_BUDGET_MS = 60L
 
@@ -263,7 +260,9 @@ class NlpManager(context: Context) {
                         lastGlidePersonalWords = words
                         glideTypingManager.value.invalidateWordData()
                     }
-                    suggest(subtype, editorInstance.activeContent)
+                    // A glide's readings stay until the next key: a rule learned from the word in front of the
+                    // glide (audit A2-03) must not use up the glide's hold or replace its strip.
+                    if (!stripIsDirect) suggest(subtype, editorInstance.activeContent)
                 }
             }
         }
@@ -429,37 +428,7 @@ class NlpManager(context: Context) {
     @Volatile
     private var suggestJob: Job? = null
 
-    /**
-     * TypeBetter (audit A2-03): while a glide's hold is on ([holdNextSuggest]), text ending in one of these is
-     * the step before the glide's own write (the tapped word in front of it was just corrected), not the glide.
-     * The hold is not used up on it. Only for [HOLD_PASS_MAX_MS]: if the glide's write never shows, the hold
-     * goes instead of swallowing the suggestions of some later key.
-     */
-    @Volatile
-    private var holdPasses: List<String> = emptyList()
-
-    @Volatile
-    private var holdPassesSetAt = 0L
-
-    /** See [holdPasses]. Only while a glide's hold is on; [releaseHeldSuggest] and the next glide end it. */
-    fun letHoldPass(textEndings: List<String>) {
-        if (!holdNextSuggest) return
-        holdPassesSetAt = SystemClock.uptimeMillis()
-        holdPasses = textEndings.filter { it.isNotEmpty() }
-    }
-
     fun suggest(subtype: Subtype, content: EditorContent) {
-        if (holdNextSuggest) {
-            val passes = holdPasses
-            if (passes.isNotEmpty()) {
-                val fresh = SystemClock.uptimeMillis() - holdPassesSetAt <= HOLD_PASS_MAX_MS
-                val before = content.textBeforeSelection
-                if (fresh && passes.any { before.endsWith(it) }) return
-                holdPasses = emptyList()
-                // Too late to be the glide's write: nothing is held any more, and this request goes ahead.
-                if (!fresh) holdNextSuggest = false
-            }
-        }
         if (holdNextSuggest) {
             holdNextSuggest = false
             return
@@ -613,7 +582,6 @@ class NlpManager(context: Context) {
             return
         }
         val reqTime = SystemClock.uptimeMillis()
-        holdPasses = emptyList()
         holdNextSuggest = holdNext
         stripIsDirect = true
         runBlocking {
@@ -629,7 +597,6 @@ class NlpManager(context: Context) {
      */
     fun releaseHeldSuggest() {
         holdNextSuggest = false
-        holdPasses = emptyList()
     }
 
     fun clearSuggestions() {
@@ -676,6 +643,7 @@ class NlpManager(context: Context) {
      * TypeBetter (audit A2-03): [getAutoCommitCandidate] for a word tapped right before a glide, asked when the
      * glide is about to be written behind it. By then the strip holds the glide's other readings, so it is
      * never read: this word's suggestions are worked out now, within the same budget as for a fast Space.
+     * Nothing is written and the strip is left alone.
      */
     fun getAutoCommitCandidateBeforeGlide(composingWord: CharSequence): SuggestionCandidate? {
         if (com.typebetter.keyboard.VerbatimField.isVerbatim(editorInstance.activeInfo.base.privateImeOptions)) return null
@@ -684,6 +652,11 @@ class NlpManager(context: Context) {
         val content = editorInstance.activeContent
         val wordBefore = com.typebetter.keyboard.TypeBetterSuggestions.wordBeforeComposing(content.textBeforeSelection, typed)
         return com.typebetter.keyboard.TypeBetterSuggestions.personalFixNow(typed, prefs.suggestion.autoCorrect.get(), wordBefore)
+    }
+
+    /** Tells the provider a correction it offered was applied, as a commit from the strip does. */
+    fun noteSuggestionApplied(candidate: SuggestionCandidate) {
+        scope.launch { candidate.sourceProvider?.notifySuggestionAccepted(subtypeManager.activeSubtype, candidate) }
     }
 
     /**
