@@ -260,7 +260,9 @@ class NlpManager(context: Context) {
                         lastGlidePersonalWords = words
                         glideTypingManager.value.invalidateWordData()
                     }
-                    suggest(subtype, editorInstance.activeContent)
+                    // A glide's readings stay until the next key: a rule learned from the word in front of the
+                    // glide (audit A2-03) must not use up the glide's hold or replace its strip.
+                    if (!stripIsDirect) suggest(subtype, editorInstance.activeContent)
                 }
             }
         }
@@ -638,13 +640,35 @@ class NlpManager(context: Context) {
     }
 
     /**
+     * TypeBetter (audit A2-03): [getAutoCommitCandidate] for a word tapped right before a glide, asked when the
+     * glide is about to be written behind it. By then the strip holds the glide's other readings, so it is
+     * never read: this word's suggestions are worked out now, within the same budget as for a fast Space.
+     * Nothing is written and the strip is left alone.
+     */
+    fun getAutoCommitCandidateBeforeGlide(composingWord: CharSequence): SuggestionCandidate? {
+        if (com.typebetter.keyboard.VerbatimField.isVerbatim(editorInstance.activeInfo.base.privateImeOptions)) return null
+        val typed = composingWord.toString()
+        autoCommitComputedNow(typed, behindGlideStrip = true)?.let { return it }
+        val content = editorInstance.activeContent
+        val wordBefore = com.typebetter.keyboard.TypeBetterSuggestions.wordBeforeComposing(content.textBeforeSelection, typed)
+        return com.typebetter.keyboard.TypeBetterSuggestions.personalFixNow(typed, prefs.suggestion.autoCorrect.get(), wordBefore)
+    }
+
+    /** Tells the provider a correction it offered was applied, as a commit from the strip does. */
+    fun noteSuggestionApplied(candidate: SuggestionCandidate) {
+        scope.launch { candidate.sourceProvider?.notifySuggestionAccepted(subtypeManager.activeSubtype, candidate) }
+    }
+
+    /**
      * The candidate Space may swap in for [typed], computed now rather than read from the strip, or null
      * when it cannot be had within [AUTO_COMMIT_NOW_BUDGET_MS] (the word then stands, as before). The work
      * runs off the typing thread and is only waited for, so a slow first dictionary load can never hold
      * Space longer than the budget.
      */
-    private fun autoCommitComputedNow(typed: String): SuggestionCandidate? {
-        if (!prefs.suggestion.autoCorrect.get() || stripIsDirect) return null
+    private fun autoCommitComputedNow(typed: String, behindGlideStrip: Boolean = false): SuggestionCandidate? {
+        // [behindGlideStrip]: the strip holds a glide's readings, but the word asked about is the one tapped in
+        // front of that glide and still being composed ([getAutoCommitCandidateBeforeGlide]).
+        if (!prefs.suggestion.autoCorrect.get() || (stripIsDirect && !behindGlideStrip)) return null
         val content = editorInstance.activeContent
         if (content.composingText.toString() != typed || typed.isEmpty()) return null
         val subtype = subtypeManager.activeSubtype
