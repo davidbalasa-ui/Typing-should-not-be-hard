@@ -2378,6 +2378,8 @@
     <string name="dictate__paragraph_split_off" comment="Slider value label when paragraph splitting is off (0)">Off</string>
     <string name="dictate__paragraph_split_value" comment="Slider value label: after how many words a paragraph break may start. {n} is the word count">After {n} words</string>
     <string name="dictate__drop_final_full_stop_title" comment="Setting: leave the full stop off the end of a dictation that is a single sentence (issue #468). Full stop = the sentence-ending period">Leave off the final full stop</string>
+    <string name="dictate__numbers_as_digits_title" comment="Setting: write numbers that a dictation spells out as digits (twenty five becomes 25)">Write numbers as digits</string>
+    <string name="dictate__numbers_as_digits_summary" comment="Summary for the numbers-as-digits setting, with examples. English dictations only">“twenty five” becomes 25, “three thirty pm” 3:30 PM, “fifty percent” 50%. English only</string>
     <string name="dictate__drop_final_full_stop_summary" comment="Summary for the final-full-stop setting: it only applies to a dictation of one sentence; with several sentences every punctuation mark stays">Only when a dictation is a single sentence; several sentences keep every mark</string>
 
     <string name="dictate__realtime_title" comment="Setting: real-time streaming transcription">Real-time transcription</string>

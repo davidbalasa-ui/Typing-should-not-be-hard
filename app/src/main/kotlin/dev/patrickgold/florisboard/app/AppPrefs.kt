@@ -501,6 +501,12 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             key = "dictate__drop_final_full_stop",
             default = false,
         )
+        // TypeBetter: numbers a dictation spells out ("twenty five") are written as digits (25), as the user
+        // types them (David, 2026-12-12). On by default; English dictations only (see SpokenNumbers).
+        val numbersAsDigits = boolean(
+            key = "dictate__numbers_as_digits",
+            default = true,
+        )
         // Long-press the send (mic) button while recording to transcribe with the on-device model instead
         // of the configured cloud provider (issue #228), for a quick offline one-off without digging
         // through the provider settings. Toggled from the on-device model dialog. Off by default. Only

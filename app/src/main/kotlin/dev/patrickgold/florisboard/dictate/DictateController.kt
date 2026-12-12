@@ -2902,10 +2902,25 @@ object DictateController {
         // the prompt chain counts: the deterministic steps below (paragraph splitting, custom mappings)
         // would otherwise store a near-identical copy differing in little more than line breaks.
         val originalForHistory = if (finalText != text) rawText else ""
-        val paragraphed = if (isPureTranscript && splitWords > 0) {
-            TranscriptParagraphs.split(finalText, splitWords)
+        // TypeBetter: spelled-out numbers as digits ("twenty five" → 25, "three thirty pm" → 3:30 PM), whichever
+        // voice model wrote them (David, 2026-12-12). Not a live prompt's answer (not a dictation), not a password
+        // field (a dictated password arrives exactly as spoken), and only an English (or detected) dictation:
+        // the number words are English.
+        // The user's own mappings, My fixes and My words that say a number ("Twenty One Pilots") stay as said, so
+        // the steps below still find them.
+        val numbered = if (!isLive && prefs.dictate.numbersAsDigits.get() &&
+            dictatesEnglish(prefs.dictate.activeInputLanguage.get(), finalText) && !isSensitiveDictationField(appContext)
+        ) {
+            val keep = prefs.dictate.customMappings.get().items.map { it.from } +
+                com.typebetter.keyboard.PersonalWords.phrasesSaidAsWritten()
+            com.typebetter.dictation.SpokenNumbers.toDigits(finalText, keep)
         } else {
             finalText
+        }
+        val paragraphed = if (isPureTranscript && splitWords > 0) {
+            TranscriptParagraphs.split(numbered, splitWords)
+        } else {
+            numbered
         }
         // A dictation of one sentence without its full stop, when the user asked for that (#468). Before the
         // mappings, so a replacement written with a dot at its end keeps it; not for a live prompt, whose
@@ -5348,6 +5363,16 @@ object DictateController {
             neutral = true,
         )
         return true
+    }
+
+    /**
+     * A dictation whose number words SpokenNumbers can read: in English, or left to the model to detect and
+     * reading as English ([com.typebetter.dictation.SpokenNumbers.looksEnglish]).
+     */
+    private fun dictatesEnglish(language: String, text: String): Boolean {
+        val code = language.trim().lowercase()
+        if (code.startsWith("en")) return true
+        return (code.isEmpty() || code == DictateLanguages.DETECT) && com.typebetter.dictation.SpokenNumbers.looksEnglish(text)
     }
 
     /**
