@@ -143,4 +143,55 @@ class SpokenNumbersTest {
         assertEquals("I want to go to the store too.", d("I want to go to the store too."))
         assertEquals("Twenty’s fine", d("Twenty’s fine"))
     }
+
+    @Test
+    fun `two numbers in a row stay two numbers`() {
+        // Review: ranges were merged into one wrong number ("506 hundred").
+        assertEquals("between 500 and $600", d("between five hundred and six hundred dollars"))
+        assertEquals("2000 and 3000", d("two thousand and three thousand"))
+        assertEquals("500 600", d("five hundred six hundred"))
+        assertEquals("250,300", d("two hundred fifty thousand three hundred"))
+        assertEquals("1984", d("nineteen hundred eighty four"))
+    }
+
+    @Test
+    fun `counts are not read as times or years`() {
+        assertEquals("3 $20 bills", d("three twenty dollar bills"))
+        assertEquals("7 30-year-olds", d("seven thirty-year-olds"))
+        assertEquals("15 $20 bills", d("fifteen twenty dollar bills"))
+        assertEquals("20 20-year-olds", d("twenty twenty-year-olds"))
+        assertEquals("at 3:20 tomorrow", d("at three twenty tomorrow"))
+    }
+
+    @Test
+    fun `compound second is an ordinal unless it is a length of time`() {
+        assertEquals("my 22nd birthday", d("my twenty second birthday"))
+        assertEquals("our 32nd anniversary", d("our thirty second anniversary"))
+        assertEquals("a 30 second ad", d("a thirty second ad"))
+    }
+
+    @Test
+    fun `codes and exclamations`() {
+        assertEquals("room 1005", d("room ten oh five"))
+        assertEquals("oh oh oh oh no", d("oh oh oh oh no"))
+        assertEquals("Oh, 3 of them", d("Oh, three of them"))
+        assertEquals("at one point 2 people left", d("at one point two people left"))
+    }
+
+    @Test
+    fun `the user's own phrases are kept as said`() {
+        val keep = listOf("Twenty One Pilots", "one two three main street", "Seven Eleven", "Niah")
+        assertEquals("I love Twenty One Pilots and 25 bands", SpokenNumbers.toDigits("I love Twenty One Pilots and twenty five bands", keep))
+        assertEquals("go to one two three main street", SpokenNumbers.toDigits("go to one two three main street", keep))
+        assertEquals("meet at seven eleven at 7", SpokenNumbers.toDigits("meet at seven eleven at seven", keep))
+    }
+
+    @Test
+    fun `a detected dictation is read as English only when it is`() {
+        assertEquals(true, SpokenNumbers.looksEnglish("I have twenty five apples."))
+        assertEquals(true, SpokenNumbers.looksEnglish("Twenty five"))
+        assertEquals(true, SpokenNumbers.looksEnglish("fifty percent off"))
+        assertEquals(false, SpokenNumbers.looksEnglish("Ten slotte wil ik zeggen dat het goed gaat."))
+        assertEquals(false, SpokenNumbers.looksEnglish("Ich habe heute keine Zeit für die neun Leute."))
+    }
 }

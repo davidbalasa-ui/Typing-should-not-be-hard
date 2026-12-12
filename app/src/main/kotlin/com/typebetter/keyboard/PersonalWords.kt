@@ -766,6 +766,14 @@ object PersonalWords {
     }
 
     /**
+     * What the user wrote down as they want it said: the typed side of My fixes and My words. Dictated numbers
+     * inside these stay words ("Twenty One Pilots"), so My fixes still find them. Never waits for the word list.
+     */
+    fun phrasesSaidAsWritten(): List<String> = runCatching {
+        _rules.value.fixes.map { it.typed } + myWordsCached()
+    }.getOrDefault(emptyList())
+
+    /**
      * The part of a dictation that counts as words the user uses: everything but the words that sound like
      * one of their names and may be that name misheard ([HeardNameFixer.withoutSoundAlikes]).
      */

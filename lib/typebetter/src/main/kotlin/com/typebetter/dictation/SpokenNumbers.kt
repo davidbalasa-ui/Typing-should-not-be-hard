@@ -29,10 +29,55 @@ package com.typebetter.dictation
  */
 object SpokenNumbers {
 
-    fun toDigits(text: String): String {
+    /**
+     * [text] with its spelled-out numbers as digits. Phrases in [keep] (the user's own mappings, My fixes and
+     * My words, such as "Twenty One Pilots") are left as said wherever they appear, so the steps after this
+     * one still find them.
+     */
+    fun toDigits(text: String, keep: Collection<String> = emptyList()): String {
         if (text.isEmpty()) return text
-        val spelled = if (NUMBER_WORD.containsMatchIn(text)) Converter(text).run() else text
+        val spelled = if (NUMBER_WORD.containsMatchIn(text)) Converter(text, keptRanges(text, keep)).run() else text
         return digitUnits(spelled)
+    }
+
+    /**
+     * For a dictation whose language the model detected: true when it reads as English, judged by English-only
+     * function words, so a Dutch "ten slotte" or a German "die neun" is not read as English numbers.
+     */
+    fun looksEnglish(text: String): Boolean {
+        val words = WORD.findAll(text).map { it.value.lowercase().replace('’', '\'') }
+            .filterNot { it in NEUTRAL }.toList()
+        // "Twenty five", "fifty percent", "three thirty apples": too few other words to tell, and said in English.
+        if (words.size <= 2) return true
+        val english = words.count { it in ENGLISH_ONLY }
+        return english >= 1 && english * 8 >= words.size.coerceAtMost(40)
+    }
+
+    private val NEUTRAL by lazy {
+        UNITS.keys + TEENS.keys + TENS.keys + ORDINALS.keys + ORDINAL_SCALES.keys + SCALES.keys +
+            setOf("hundred", "a", "and", "point", "oh", "o", "percent", "per", "cent", "cents", "dollar", "dollars",
+                "euro", "euros", "o'clock", "am", "pm", "p", "m")
+    }
+
+    private val ENGLISH_ONLY = setOf(
+        "the", "and", "you", "i", "is", "are", "was", "were", "have", "has", "with", "this", "that", "what",
+        "it's", "i'm", "i'll", "don't", "can't", "my", "your", "we", "they", "of", "to", "at", "for", "be", "it",
+        "on", "me", "will", "would", "about", "there", "their", "just", "get", "got", "need", "want", "please",
+        "how", "when", "where", "why", "who", "our", "them", "these", "those", "from", "by", "or", "if", "not",
+    )
+
+    private fun keptRanges(text: String, keep: Collection<String>): List<IntRange> {
+        if (keep.isEmpty()) return emptyList()
+        val ranges = ArrayList<IntRange>()
+        for (phrase in keep) {
+            val p = phrase.trim()
+            if (p.isEmpty() || !NUMBER_WORD.containsMatchIn(p)) continue
+            val r = runCatching {
+                Regex("(?<![A-Za-z'’])" + Regex.escape(p) + "(?![A-Za-z'’])", RegexOption.IGNORE_CASE)
+            }.getOrNull() ?: continue
+            r.findAll(text).forEach { ranges += it.range }
+        }
+        return ranges
     }
 
     // ---- vocabulary -------------------------------------------------------------------------------------
@@ -78,6 +123,19 @@ object SpokenNumbers {
         "question", "day", "week", "phase", "stage", "lane", "track", "verse", "act", "scene", "figure", "slide",
         "channel", "plan", "apartment", "suite", "seat", "class", "type", "zone", "rule", "game", "match",
     ) // not "no" ("no one") or "point" ("at one point")
+    /** Words that count what a number before them counts: "three twenty dollar bills" is not 3:20. */
+    private val COUNTED = setOf(
+        "year", "years", "dollar", "dollars", "buck", "bucks", "cent", "cents", "euro", "euros", "pound", "pounds",
+        "percent", "minute", "minutes", "hour", "hours", "day", "days", "week", "weeks", "month", "months",
+        "second", "seconds", "people", "person", "times", "mile", "miles", "kilo", "kilos", "foot", "feet",
+        "inch", "inches", "meter", "meters", "metre", "metres", "kids", "pages", "items", "bills", "units",
+    )
+    /** After "thirty second": a length of time ("a thirty second ad"), not the 32nd. */
+    private val DURATION_NOUNS = setOf(
+        "ad", "ads", "delay", "delays", "clip", "clips", "video", "videos", "break", "breaks", "spot", "spots",
+        "commercial", "commercials", "countdown", "pause", "window", "wait", "gap", "timer", "interval",
+        "intervals", "mark", "limit", "rule", "warning", "intro", "preview", "sprint", "plank", "hold",
+    )
     /** Words that, said before an hour, make "five oh five" a time rather than a code. */
     private val TIME_LEADS = setOf("at", "by", "around", "until", "till", "til", "before", "after", "from", "since", "about")
     private val CONNECTORS = setOf("or", "to", "through", "thru")
@@ -105,11 +163,17 @@ object SpokenNumbers {
         val big: Boolean,
         /** The scale word the number ends on ("five million": 1,000,000), 0 when it ends on something else. */
         val endScale: Long,
+        /** The first hundred or scale word it says (100, 1,000 …), 0 for none. */
+        val firstBig: Long,
+        /** The biggest scale word it says, 0 for none. */
+        val topScale: Long,
     )
 
-    private class Converter(private val text: String) {
+    private class Converter(private val text: String, kept: List<IntRange>) {
         private val words = WORD.findAll(text).map { Word(it.value, it.range.first, it.range.last + 1) }.toList()
         private val n = words.size
+        /** Words inside a phrase the user keeps as said. */
+        private val keptWord = BooleanArray(n) { i -> kept.any { words[i].start <= it.last && words[i].end > it.first } }
         private val converted = BooleanArray(n)
         private val edits = ArrayList<Triple<Int, Int, String>>()
 
@@ -133,6 +197,7 @@ object SpokenNumbers {
         private fun prev(i: Int): String? = if (spaced(i)) words[i - 1].lower else null
 
         private fun parse(start: Int): Parsed? {
+            if (start >= n || keptWord[start]) return null
             var j = start
             var total = 0L
             var current = 0L
@@ -143,12 +208,14 @@ object SpokenNumbers {
             var big = false
             var ordinal = false
             var endScale = 0L
+            var firstBig = 0L
+            var topScale = 0L
             if (words[j].lower == "a" && joins(j + 1) && words[j + 1].lower.let { it == "hundred" || it == "thousand" }) {
                 current = 1
                 j++
             }
             while (j < n) {
-                if (j > start && !joins(j)) break
+                if (j > start && (!joins(j) || keptWord[j])) break
                 val w = words[j].lower
                 val small = UNITS[w] ?: TEENS[w] ?: TENS[w] ?: ORDINALS[w]
                 val scale = SCALES[w] ?: ORDINAL_SCALES[w]?.takeIf { it >= 1_000L }
@@ -156,13 +223,18 @@ object SpokenNumbers {
                     w == "and" -> {
                         val after = if (spaced(j + 1)) words[j + 1].lower else null
                         val afterSmall = after != null && (UNITS[after] ?: TEENS[after] ?: TENS[after] ?: ORDINALS[after]) != null
-                        if (big && !tensUsed && !unitUsed && afterSmall && after != "zero") { j++; continue }
+                        // "five hundred and six hundred": the and starts a second number.
+                        if (big && !tensUsed && !unitUsed && afterSmall && after != "zero" &&
+                            !startsNewNumber(j + 1, hundredUsed, lastScale)
+                        ) { j++; continue }
                         break
                     }
                     w == "hundred" || w == "hundredth" -> {
                         if (current !in 1..99 || hundredUsed) break
                         current *= 100
                         hundredUsed = true; tensUsed = false; unitUsed = false; big = true; endScale = 100
+                        if (firstBig == 0L) firstBig = 100
+                        if (topScale < 100) topScale = 100
                         j++
                         if (w == "hundredth") { ordinal = true; break }
                         continue
@@ -172,11 +244,15 @@ object SpokenNumbers {
                         total += current * scale
                         current = 0; lastScale = scale
                         hundredUsed = false; tensUsed = false; unitUsed = false; big = true; endScale = scale
+                        if (firstBig == 0L) firstBig = scale
+                        if (topScale < scale) topScale = scale
                         j++
                         if (ORDINAL_SCALES.containsKey(w)) { ordinal = true; break }
                         continue
                     }
                     small == null -> break
+                    // "five hundred six hundred", "two thousand three thousand": two numbers, not 506 hundred.
+                    big && !tensUsed && !unitUsed && startsNewNumber(j, hundredUsed, lastScale) -> break
                     small == 0 -> {
                         if (j != start) break
                         j++
@@ -200,7 +276,14 @@ object SpokenNumbers {
                 if (ORDINALS.containsKey(w)) { ordinal = true; break }
             }
             if (j == start || (j == start + 1 && words[start].lower == "a")) return null
-            return Parsed(total + current, j, j - start, ordinal, big, endScale)
+            return Parsed(total + current, j, j - start, ordinal, big, endScale, firstBig, topScale)
+        }
+
+        /** The words from [j] say a number at least as big as the part already read: a second number. */
+        private fun startsNewNumber(j: Int, hundredUsed: Boolean, lastScale: Long): Boolean {
+            val q = parse(j) ?: return false
+            if (!q.big) return false
+            return q.topScale >= lastScale || (q.firstBig == 100L && hundredUsed)
         }
 
         private fun edit(fromWord: Int, toChar: Int, replacement: String) {
@@ -282,7 +365,8 @@ object SpokenNumbers {
             if (p.ordinal) return ordinal(i, p)
 
             // Decimals: "three point one four" → 3.14, "two point five million" → 2.5 million.
-            if (next(k) == "point" && k + 1 < n && spaced(k + 1) && isDigitWord(k + 1)) {
+            val atOnePoint = v == 1L && p.words == 1 && prev(i) == "at" // "at one point two people left"
+            if (!atOnePoint && next(k) == "point" && k + 1 < n && spaced(k + 1) && isDigitWord(k + 1)) {
                 val frac = StringBuilder()
                 var j = k + 1
                 while (j < n && spaced(j) && isDigitWord(j)) {
@@ -306,10 +390,10 @@ object SpokenNumbers {
             // Years: "nineteen eighty four" → 1984, "twenty twenty six" → 2026, "nineteen oh five" → 1905.
             if (!p.big && p.words == 1 && v in 13..20 && spaced(k)) {
                 val q = parse(k)
-                if (q != null && !q.ordinal && !q.big && q.value in 10..99) {
+                if (q != null && !q.ordinal && !q.big && q.value in 10..99 && !countsSomething(q.end)) {
                     return suffix(i, q.end, words[q.end - 1].end, (v * 100 + q.value).toString())
                 }
-                if (next(k).let { it == "oh" || it == "o" } && spaced(k + 1) && isNonZeroDigit(k + 1)) {
+                if (next(k).let { it == "oh" || it == "o" } && spaced(k + 1) && isNonZeroDigit(k + 1) && !countsSomething(k + 2)) {
                     return suffix(i, k + 2, words[k + 1].end, (v * 100 + UNITS.getValue(words[k + 1].lower)).toString())
                 }
             }
@@ -340,16 +424,18 @@ object SpokenNumbers {
          */
         private fun digitRun(i: Int, digits: StringBuilder, from: Int): Int? {
             var j = from
-            while (j < n && (j == i || spaced(j))) {
+            var real = digits.isNotEmpty()
+            while (j < n && (j == i || spaced(j)) && !keptWord[j]) {
                 val w = words[j].lower
                 if (UNITS.containsKey(w) && !(spaced(j + 1) && words[j + 1].lower.let { it == "hundred" || SCALES.containsKey(it) })) {
-                    digits.append(UNITS.getValue(w))
+                    digits.append(UNITS.getValue(w)); real = true
                 } else if ((w == "oh" || w == "o") && spaced(j + 1) && isDigitWord(j + 1)) {
                     digits.append(0)
                 } else break
                 j++
             }
-            if (digits.length < 3 || j == i) return null
+            // "oh oh oh no" is not 000: a run needs a digit said as a digit.
+            if (digits.length < 3 || j == i || !real) return null
             val endChar = words[j - 1].end
             edit(i, endChar, digits.toString())
             markConverted(i, endChar)
@@ -391,8 +477,9 @@ object SpokenNumbers {
             val month = isMonth(i - 1, spaced(i)) || (next(k) == "of" && isMonth(k + 1, spaced(k + 1)))
             if (p.words == 1 && v < 10 && !month) return k // "first I went", "wait a second", "a third"
             if (last == "second" && p.words > 1) {
-                // "thirty-second ad", "thirty second delay": a length of time, not the 32nd.
-                if (!(month || prev(i) == "the")) {
+                // "thirty-second ad", "thirty second delay": a length of time, not the 32nd ("my twenty second
+            // birthday" is the 22nd).
+                if (!month && (gap(k - 1) == "-" || next(k) in DURATION_NOUNS)) {
                     val before = v - 2
                     edit(i, words[k - 2].end, group(before))
                     markConverted(i, words[k - 2].end)
@@ -425,9 +512,18 @@ object SpokenNumbers {
             }
             val afterNumber = words[endWord - 1].end
             val amPm = amPm(afterNumber)
+            if (minutes != null && amPm == null && prev(i) !in TIME_LEADS && countsSomething(endWord)) {
+                minutes = null // "three twenty dollar bills", "seven thirty-year-olds"
+            }
             if (minutes != null) {
-                // "five oh five" without am/pm or "at" is a room or a code: let the digit run have it.
-                if (minutes < 10 && amPm == null && prev(i) !in TIME_LEADS) return null
+                // "five oh five" without am/pm or "at" is a room or a code: let the digit run have it,
+                // or for ten to twelve, which a digit run does not start on, write the code here (1005).
+                if (minutes < 10 && amPm == null && prev(i) !in TIME_LEADS) {
+                    if (hour < 10) return null
+                    edit(i, afterNumber, "${hour}0$minutes")
+                    markConverted(i, afterNumber)
+                    return endWord
+                }
                 val str = "$hour:" + minutes.toString().padStart(2, '0') + (amPm?.let { " " + it.second } ?: "")
                 val end = amPm?.first ?: afterNumber
                 edit(i, end, str)
@@ -470,6 +566,13 @@ object SpokenNumbers {
             val w = words[j]
             if (w.lower !in MONTHS) return false
             return (w.lower != "may" && w.lower != "march") || w.text.first().isUpperCase()
+        }
+
+        /** The word at [j] is joined by a hyphen or counts something: the number before it is a count. */
+        private fun countsSomething(j: Int): Boolean {
+            if (j >= n || j <= 0) return false
+            if (gap(j) == "-") return true
+            return spaced(j) && words[j].lower in COUNTED
         }
 
         private fun isDigitWord(j: Int): Boolean = j < n && (UNITS.containsKey(words[j].lower) || words[j].lower == "oh")

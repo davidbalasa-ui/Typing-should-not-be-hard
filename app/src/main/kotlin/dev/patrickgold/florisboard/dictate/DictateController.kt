@@ -2906,10 +2906,14 @@ object DictateController {
         // voice model wrote them (David, 2026-12-12). Not a live prompt's answer (not a dictation), not a password
         // field (a dictated password arrives exactly as spoken), and only an English (or detected) dictation:
         // the number words are English.
+        // The user's own mappings, My fixes and My words that say a number ("Twenty One Pilots") stay as said, so
+        // the steps below still find them.
         val numbered = if (!isLive && prefs.dictate.numbersAsDigits.get() &&
-            dictatesEnglish(prefs.dictate.activeInputLanguage.get()) && !isSensitiveDictationField(appContext)
+            dictatesEnglish(prefs.dictate.activeInputLanguage.get(), finalText) && !isSensitiveDictationField(appContext)
         ) {
-            com.typebetter.dictation.SpokenNumbers.toDigits(finalText)
+            val keep = prefs.dictate.customMappings.get().items.map { it.from } +
+                com.typebetter.keyboard.PersonalWords.phrasesSaidAsWritten()
+            com.typebetter.dictation.SpokenNumbers.toDigits(finalText, keep)
         } else {
             finalText
         }
@@ -5362,16 +5366,20 @@ object DictateController {
     }
 
     /**
+     * A dictation whose number words SpokenNumbers can read: in English, or left to the model to detect and
+     * reading as English ([com.typebetter.dictation.SpokenNumbers.looksEnglish]).
+     */
+    private fun dictatesEnglish(language: String, text: String): Boolean {
+        val code = language.trim().lowercase()
+        if (code.startsWith("en")) return true
+        return (code.isEmpty() || code == DictateLanguages.DETECT) && com.typebetter.dictation.SpokenNumbers.looksEnglish(text)
+    }
+
+    /**
      * Runs the post-transcription rewording chain on [transcript]: optional auto-formatting, then the
      * user's auto-apply prompts in order. Each step is best-effort – a failing step keeps the text so
      * far so the user never loses their dictation. Returns the text to commit.
      */
-    /** A dictation in English, or one the model was left to detect, whose number words SpokenNumbers reads. */
-    private fun dictatesEnglish(language: String): Boolean {
-        val code = language.trim().lowercase()
-        return code.isEmpty() || code == DictateLanguages.DETECT || code.startsWith("en")
-    }
-
     private suspend fun postProcessTranscript(context: Context, transcript: String): String {
         if (!prefs.dictate.rewordingEnabled.get() || transcript.isBlank()) return transcript
         // Punctuation-only transcripts ("...") are not blank but hold nothing to reword, and a model
