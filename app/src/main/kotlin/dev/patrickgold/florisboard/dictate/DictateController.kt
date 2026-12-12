@@ -2902,10 +2902,21 @@ object DictateController {
         // the prompt chain counts: the deterministic steps below (paragraph splitting, custom mappings)
         // would otherwise store a near-identical copy differing in little more than line breaks.
         val originalForHistory = if (finalText != text) rawText else ""
-        val paragraphed = if (isPureTranscript && splitWords > 0) {
-            TranscriptParagraphs.split(finalText, splitWords)
+        // TypeBetter: spelled-out numbers as digits ("twenty five" → 25, "three thirty pm" → 3:30 PM), whichever
+        // voice model wrote them (David, 2026-12-12). Not a live prompt's answer (not a dictation), not a password
+        // field (a dictated password arrives exactly as spoken), and only an English (or detected) dictation:
+        // the number words are English.
+        val numbered = if (!isLive && prefs.dictate.numbersAsDigits.get() &&
+            dictatesEnglish(prefs.dictate.activeInputLanguage.get()) && !isSensitiveDictationField(appContext)
+        ) {
+            com.typebetter.dictation.SpokenNumbers.toDigits(finalText)
         } else {
             finalText
+        }
+        val paragraphed = if (isPureTranscript && splitWords > 0) {
+            TranscriptParagraphs.split(numbered, splitWords)
+        } else {
+            numbered
         }
         // A dictation of one sentence without its full stop, when the user asked for that (#468). Before the
         // mappings, so a replacement written with a dot at its end keeps it; not for a live prompt, whose
@@ -5355,6 +5366,12 @@ object DictateController {
      * user's auto-apply prompts in order. Each step is best-effort – a failing step keeps the text so
      * far so the user never loses their dictation. Returns the text to commit.
      */
+    /** A dictation in English, or one the model was left to detect, whose number words SpokenNumbers reads. */
+    private fun dictatesEnglish(language: String): Boolean {
+        val code = language.trim().lowercase()
+        return code.isEmpty() || code == DictateLanguages.DETECT || code.startsWith("en")
+    }
+
     private suspend fun postProcessTranscript(context: Context, transcript: String): String {
         if (!prefs.dictate.rewordingEnabled.get() || transcript.isBlank()) return transcript
         // Punctuation-only transcripts ("...") are not blank but hold nothing to reword, and a model

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Dialpad
+import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.FastForward
@@ -575,6 +576,13 @@ fun DictateOutputScreen() = FlorisScreen {
             modifier = Modifier.settingsSearchAnchor("dictate__drop_final_full_stop_title"),
             title = stringRes(R.string.dictate__drop_final_full_stop_title),
             summary = stringRes(R.string.dictate__drop_final_full_stop_summary),
+        )
+        SwitchPreference(
+            prefs.dictate.numbersAsDigits,
+            icon = Icons.Default.Pin,
+            modifier = Modifier.settingsSearchAnchor("dictate__numbers_as_digits_title"),
+            title = stringRes(R.string.dictate__numbers_as_digits_title),
+            summary = stringRes(R.string.dictate__numbers_as_digits_summary),
         )
         SwitchPreference(
             prefs.dictate.resendButton,
