@@ -2383,13 +2383,19 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // A pending snippet trigger is skipped for the same reason the space path skips it: there,
         // `expandSnippet` runs before `endOfWord` and the trigger never reaches the vocabulary (issue
         // #283). A shortcut somebody invented is not a word they typed.
-        if (pendingSnippetTrigger() == null) {
-            offerFinishedWordForLearning()
-            learnFinishedHandFix() // a fix to the last word before Enter sends it
-        }
-        TouchTrace.reset() // word boundary (issue #242)
         val info = editorInstance.activeInfo
         val isShiftPressed = inputEventDispatcher.isPressed(KeyCode.SHIFT)
+        if (pendingSnippetTrigger() == null) {
+            if (isPlainNewLine(info, isShiftPressed)) {
+                // Nothing is sent, so the last word of the line is fixed as at Space (TypeBetter).
+                val standaloneCapitalization = pendingStandaloneCapitalization()
+                if (endOfWord() == null) applyStandaloneCapitalization(standaloneCapitalization)
+            } else {
+                offerFinishedWordForLearning()
+                learnFinishedHandFix() // a fix to the last word before Enter sends it
+            }
+        }
+        TouchTrace.reset() // word boundary (issue #242)
         if (editorInstance.tryPerformEnterCommitRaw()) {
             return
         }
@@ -2413,6 +2419,24 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                     editorInstance.performEnter()
                 }
             }
+        }
+    }
+
+    /**
+     * TypeBetter: whether this Enter only starts a new line in a multi-line field, as [handleEnter] goes on to
+     * decide: not an Enter that sends, searches or moves on, and not one for a terminal.
+     */
+    private fun isPlainNewLine(info: FlorisEditorInfo, isShiftPressed: Boolean): Boolean {
+        if (!info.inputAttributes.flagTextMultiLine || info.isRawInputEditor) return false
+        if (info.imeOptions.flagNoEnterAction || isShiftPressed) return true
+        return when (info.imeOptions.action) {
+            ImeOptions.Action.DONE,
+            ImeOptions.Action.GO,
+            ImeOptions.Action.NEXT,
+            ImeOptions.Action.PREVIOUS,
+            ImeOptions.Action.SEARCH,
+            ImeOptions.Action.SEND -> false
+            else -> true
         }
     }
 
