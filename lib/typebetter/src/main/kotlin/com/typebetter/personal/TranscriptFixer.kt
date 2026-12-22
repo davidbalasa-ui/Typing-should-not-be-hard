@@ -22,10 +22,9 @@ class TranscriptFixer(private val rules: PersonalRules) {
             val words = keyOf(fix.typed).split(' ').map { word ->
                 word.split('\'', '\u2019', '\u2018', '\u02BC', '\uFF07').joinToString("['\u2019\u2018\u02BC\uFF07]") { Regex.escape(it) }
             }
-            // Between the words of a phrase, any run of spaces; around it, no letter or digit.
+            // Between the words of a phrase, any run of spaces; around it, the edge of a word.
             val core = words.joinToString("[\\s\\p{Z}]+")
-            // Combining marks count as part of a word: "cafe" must not match inside "café" typed as e + accent.
-            runCatching { Regex("(?<![\\p{L}\\p{N}\\p{M}])$core(?![\\p{L}\\p{N}\\p{M}])", RegexOption.IGNORE_CASE) }
+            runCatching { Regex(WordEdges.whole(core, keyOf(fix.typed)), RegexOption.IGNORE_CASE) }
                 .getOrNull()?.let { it to fix }
         }
 
