@@ -215,7 +215,8 @@ object TouchBeamDecoder {
         for (depth in 0 until length) {
             val x = points[depth * 2]
             val y = points[depth * 2 + 1]
-            val isExact = x.isNaN() || y.isNaN()
+            // A digit or a mark of punctuation has no key in [layout]: it stays what was typed.
+            val isExact = x.isNaN() || y.isNaN() || !KeyProximityInfo.isLetterKey(typed[depth].code)
             val nearest = if (isExact) 0f else layout.nearestSqDistance(x, y)
             val altCount = if (isExact) 0 else layout.nearestKeys(x, y, alternatives)
             var produced = 0

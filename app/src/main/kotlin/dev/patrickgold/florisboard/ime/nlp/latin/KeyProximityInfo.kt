@@ -108,13 +108,25 @@ object KeyProximityInfo {
     @Volatile
     private var keyWidthPx: Float = 0f
 
+    /**
+     * Whether a key takes part in the touch model: letters, and the combining marks some scripts type as
+     * keys of their own. Space, punctuation and digits are never a guess for a letter; counting them let
+     * a slightly low tap on the bottom row lose a letter alternative to the space bar.
+     */
+    fun isLetterKey(code: Int): Boolean {
+        if (code <= 0) return false
+        if (Character.isLetter(code)) return true
+        val type = Character.getType(code)
+        return type == Character.NON_SPACING_MARK.toInt() || type == Character.COMBINING_SPACING_MARK.toInt()
+    }
+
     /** Update from the currently rendered character keys. Cheap; called on each layout of the letters view. */
     fun update(keys: List<TextKey>) {
         if (keys.isEmpty()) return
         var width = 0f
         for (k in keys) {
             val code = (k.data as? KeyData)?.code ?: continue
-            if (code < 32) continue
+            if (!isLetterKey(code)) continue
             val w = k.visibleBounds.width
             if (w > 0f) {
                 width = w
@@ -127,7 +139,7 @@ object KeyProximityInfo {
         val ys = ArrayList<Float>(keys.size)
         for (k in keys) {
             val code = (k.data as? KeyData)?.code ?: continue
-            if (code < 32) continue // skip control/action keys (space, shift, delete, …)
+            if (!isLetterKey(code)) continue
             val bounds = k.visibleBounds
             codes.add(code)
             xs.add(bounds.center.x / width)
