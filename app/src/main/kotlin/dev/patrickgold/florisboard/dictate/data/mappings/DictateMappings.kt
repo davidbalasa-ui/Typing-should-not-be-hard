@@ -70,7 +70,7 @@ data class DictateMappings(
             if (m.from.isEmpty()) continue
             val options = if (m.matchCase) emptySet() else setOf(RegexOption.IGNORE_CASE)
             val core = Regex.escape(m.from)
-            val pattern = if (m.wholeWord) WordEdges.whole(core) else core
+            val pattern = if (m.wholeWord) WordEdges.whole(core, m.from) else core
             val regex = runCatching { Regex(pattern, options) }.getOrNull() ?: continue
             // Lambda form so `to` is inserted literally (no $group / backslash interpretation).
             result = regex.replace(result) { m.to }

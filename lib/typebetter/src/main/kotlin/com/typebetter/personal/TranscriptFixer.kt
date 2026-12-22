@@ -24,7 +24,7 @@ class TranscriptFixer(private val rules: PersonalRules) {
             }
             // Between the words of a phrase, any run of spaces; around it, the edge of a word.
             val core = words.joinToString("[\\s\\p{Z}]+")
-            runCatching { Regex(WordEdges.whole(core), RegexOption.IGNORE_CASE) }
+            runCatching { Regex(WordEdges.whole(core, keyOf(fix.typed)), RegexOption.IGNORE_CASE) }
                 .getOrNull()?.let { it to fix }
         }
 

@@ -5,7 +5,7 @@ import kotlin.test.assertEquals
 
 class WordEdgesTest {
     private fun replace(from: String, to: String, text: String): String =
-        Regex(WordEdges.whole(Regex.escape(from)), RegexOption.IGNORE_CASE).replace(text) { to }
+        Regex(WordEdges.whole(Regex.escape(from), from), RegexOption.IGNORE_CASE).replace(text) { to }
 
     @Test
     fun aContractionIsNotSplit() {
@@ -37,6 +37,20 @@ class WordEdgesTest {
         assertEquals("l'Ariane", replace("arian", "Ariane", "l'arian"))
         assertEquals("qu'Ariane", replace("arian", "Ariane", "qu'arian"))
         assertEquals("the Niahs' house", replace("Nayas", "Niahs", "the Nayas' house"))
+    }
+
+    @Test
+    fun punctuationEndsAreNotAWordEdge() {
+        assertEquals("it is here", replace("'s", " is", "it's here"))
+        assertEquals("example.org", replace(".com", ".org", "example.com"))
+        assertEquals("50 percent, ok", replace("%", " percent", "50%, ok"))
+    }
+
+    @Test
+    fun longerElisionsAndUnderscores() {
+        assertEquals("dell'Arianne jusqu'Arianne", replace("Ariana", "Arianne", "dell'Ariana jusqu'Ariana"))
+        assertEquals("y'all'd", replace("d", "D&D", "y'all'd"))
+        assertEquals("my_cat", replace("cat", "dog", "my_cat"))
     }
 
     @Test
