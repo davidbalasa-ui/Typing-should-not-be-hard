@@ -97,6 +97,30 @@ class ContextualFixesTest {
         assertNull(fix(null, "dor"))
     }
 
+    private fun offered(typed: String, before: String?, next: String?) = ContextualFixes.offer(
+        typed, before, next, freq, model, { bigrams.countOf(it) }, { bigrams.continuationsAfter(it) }, ::sq,
+    )
+
+    @Test
+    fun foeAtTheStartOfASentenceIsOfferedAsFor() {
+        assertEquals("for", offered("foe", null, null))
+        assertEquals("for", offered("foe", null, "example"))
+        assertNull(offered("for", null, "example"), "a common word is never second-guessed")
+    }
+
+    @Test
+    fun theWordsAroundTheCursor() {
+        fun around(before: String, after: String) =
+            ContextualFixes.around(before, after).let { Triple(it.before, it.next, it.inWord) }
+
+        assertEquals(Triple(null, "example", false), around("Foe", " example..."))
+        assertEquals(Triple(null, "example", true), around("Fo", "e example"))
+        assertEquals(Triple("go", null, false), around("go foe", ""))
+        assertEquals(Triple(null, null, false), around("Done. Foe", ""))
+        assertEquals(Triple(null, null, false), around("one\nfoe", "\ntwo"))
+        assertEquals(Triple(null, null, false), around("foe", ", or"))
+    }
+
     @Test
     fun commonWordsAreNeverTouched() {
         // A word at or above COMMON_TYPED_FREQ is a word, however unlikely the pair.

@@ -133,6 +133,9 @@ private const val MAX_DICTATION_UNDO_TAIL = 400
  */
 private val NAME_ENDING_MARKS = setOf(",", "!", "?", ";", ":")
 
+/** The marks that end a sentence: the word before the last one is then judged again, as at Space. */
+private val SENTENCE_ENDING_MARKS = setOf(".", "?", "!")
+
 /**
  * Whether a keystroke belongs to an open in-keyboard search rather than to the app's text field.
  *
@@ -2375,21 +2378,26 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // #375): a word typed on its own line was never counted, never paired with its predecessor and
         // therefore never learned, however often it was typed. Reported as "six sightings, still 1×".
         //
-        // Deliberately [offerFinishedWordForLearning] rather than [endOfWord]: the latter would also
-        // apply the pending auto-correction, and in a field where Enter submits that means silently
-        // rewriting the last word in the instant it is sent. Learning is free to be late; a swap is not
-        // free to be a surprise.
+        // Where Enter sends, searches or moves on, only [offerFinishedWordForLearning] runs, not
+        // [endOfWord]: the latter would also apply the pending auto-correction, silently rewriting the last
+        // word in the instant it is sent. A plain new line sends nothing, so there it does.
         //
         // A pending snippet trigger is skipped for the same reason the space path skips it: there,
         // `expandSnippet` runs before `endOfWord` and the trigger never reaches the vocabulary (issue
         // #283). A shortcut somebody invented is not a word they typed.
-        if (pendingSnippetTrigger() == null) {
-            offerFinishedWordForLearning()
-            learnFinishedHandFix() // a fix to the last word before Enter sends it
-        }
-        TouchTrace.reset() // word boundary (issue #242)
         val info = editorInstance.activeInfo
         val isShiftPressed = inputEventDispatcher.isPressed(KeyCode.SHIFT)
+        if (pendingSnippetTrigger() == null) {
+            if (isPlainNewLine(info, isShiftPressed)) {
+                // Nothing is sent, so the last word of the line is fixed as at Space (TypeBetter).
+                val standaloneCapitalization = pendingStandaloneCapitalization()
+                if (endOfWord() == null) applyStandaloneCapitalization(standaloneCapitalization)
+            } else {
+                offerFinishedWordForLearning()
+                learnFinishedHandFix() // a fix to the last word before Enter sends it
+            }
+        }
+        TouchTrace.reset() // word boundary (issue #242)
         if (editorInstance.tryPerformEnterCommitRaw()) {
             return
         }
@@ -2413,6 +2421,26 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                     editorInstance.performEnter()
                 }
             }
+        }
+    }
+
+    /**
+     * TypeBetter: whether this Enter only starts a new line in a multi-line field, as [handleEnter] goes on to
+     * decide: not an Enter that sends, searches or moves on, and not one for a terminal.
+     */
+    private fun isPlainNewLine(info: FlorisEditorInfo, isShiftPressed: Boolean): Boolean {
+        if (!info.inputAttributes.flagTextMultiLine || info.isRawInputEditor) return false
+        // Chinese input: Enter commits the letters as typed ([EditorInstance.tryPerformEnterCommitRaw]).
+        if (subtypeManager.activeSubtype.primaryLocale.language.startsWith("zh")) return false
+        if (info.imeOptions.flagNoEnterAction || isShiftPressed) return true
+        return when (info.imeOptions.action) {
+            ImeOptions.Action.DONE,
+            ImeOptions.Action.GO,
+            ImeOptions.Action.NEXT,
+            ImeOptions.Action.PREVIOUS,
+            ImeOptions.Action.SEARCH,
+            ImeOptions.Action.SEND -> false
+            else -> true
         }
     }
 
@@ -2767,30 +2795,50 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * [capitalizedNext]: the word after the anchor as typed and as this same Space capitalised it (`monday`,
      * Monday). The undo then puts that word back as typed too, so one Backspace takes back all that Space did.
      */
-    private fun lookBackAtWordBefore(anchor: String?, capitalizedNext: Pair<String, String>? = null) {
+    private fun lookBackAtWordBefore(
+        anchor: String?,
+        capitalizedNext: Pair<String, String>? = null,
+        mark: String? = null,
+    ) {
         if (anchor.isNullOrEmpty()) return
         if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return
         if (editorInstance.activeContent.selection.isSelectionMode) return
         // Taken back too often lately (or set so by the user): this check stays quiet ([RuleCaution]).
         if (com.typebetter.keyboard.TypeBetterSuggestions.isCareful(com.typebetter.personal.CorrectionRule.NEXT_WORD)) return
         val text = editorInstance.textBeforeCursorFromEditor(LOOK_BACK_CHARS) ?: return
-        val at = NextWordCheck.locate(text, anchor) ?: return
+        // What ended the next word: Space, or a [mark] with or without the space written after it.
+        val ending = when {
+            mark == null -> " "
+            text.endsWith("$mark ") -> "$mark "
+            text.endsWith(mark) -> mark
+            else -> return
+        }
+        val at = NextWordCheck.locate(text.dropLast(ending.length).toString() + " ", anchor) ?: return
+        val length = at.length - 1 + ending.length
+        // The first dot of `a.m.` or `e.g.` ends no sentence.
+        if (mark == "." && at.next.length < 2) return
         val fixed = nlpManager.nextWordFixNow(at.before, anchor, at.next) ?: return
         if (fixed == anchor) return
         // The text in front of the anchor, read from the editor like [text] (the cached content may lag here).
-        val uncut = text.substring(0, text.length - at.length)
+        val uncut = text.substring(0, text.length - length)
         val anchorFront = uncut.takeLast(CONTEXT_PROOF)
         // Taken back with the ↶ chip after this same word before: left as typed here. Read from the uncut text, so
         // a long word in front is the same word the Space path reads.
         val spot = com.typebetter.personal.ContextBlocks.wordBefore(uncut)
         if (PersonalWords.rules.value.isBlockedAt(anchor, fixed, spot)) return
-        val inserted = "$fixed ${at.next}"
+        // The undo allows one character behind the fix ([CorrectionUndo.boundaryAfter]): a mark and its space
+        // are two, so the mark then counts as part of the fix.
+        val kept = ending.dropLast(1)
+        val inserted = "$fixed ${at.next}$kept"
         val nextAsTyped = capitalizedNext?.takeIf { it.second == at.next }?.first ?: at.next
-        editorInstance.autoSpace.setInactive()
-        editorInstance.phantomSpace.setInactive()
+        // A mark's own space, written or still promised, is left to the editor.
+        if (mark == null) {
+            editorInstance.autoSpace.setInactive()
+            editorInstance.phantomSpace.setInactive()
+        }
         // Checked (#39): an editor that ignores the delete would otherwise get the fix written after the
         // words it was meant to replace, and an undo armed for text that is not there.
-        if (!editorInstance.replaceTextBeforeCursor(at.length, "$inserted ")) return
+        if (!editorInstance.replaceTextBeforeCursor(length, inserted + ending.takeLast(1))) return
         countFix(com.typebetter.personal.CorrectionRule.NEXT_WORD)
         // Counted as used when Space ended it; the keyboard has now found it was a slip. Given back if the user
         // undoes the fix (see [undoAutoCorrection]).
@@ -2798,7 +2846,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // The new word moved with the fix (`Ill` → I'll is one longer), so it can still be judged next Space.
         if (wordLeftAsTyped != null) wordLeftAsTypedEnd += fixed.length - anchor.length
         pendingAutoCorrection = AutoCorrection(
-            inserted = inserted, replaced = "$anchor $nextAsTyped", typedWord = anchor, fixedWord = fixed, wordBefore = spot,
+            inserted = inserted, replaced = "$anchor $nextAsTyped$kept", typedWord = anchor, fixedWord = fixed, wordBefore = spot,
             front = anchorFront,
             frontIsStart = anchorFront.length == uncut.length && text.length < LOOK_BACK_CHARS,
             rule = com.typebetter.personal.CorrectionRule.NEXT_WORD,
@@ -3608,12 +3656,22 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                                         } else {
                                             null
                                         }
+                                        // The word before, to be judged again once a sentence ends here, as
+                                        // at Space ([lookBackAtWordBefore]); read while this word is composing.
+                                        val wordBefore = wordLeftAsTyped?.takeIf {
+                                            text in SENTENCE_ENDING_MARKS && composing.isNotEmpty() &&
+                                                editorInstance.activeContent.selection.end ==
+                                                wordLeftAsTypedEnd + 1 + composing.length
+                                        }
                                         // Punctuation ends the word: correct it or learn it, then drop
                                         // the tap evidence (issues #242, #318).
                                         // No Backspace undo for it: the Backspace after `David,` is meant
                                         // for the comma, not the capital.
-                                        if (endOfWord() == null) applyStandaloneCapitalization(nameCapital, armUndo = false)
+                                        val leftAsTyped = endOfWord() == null &&
+                                            !applyStandaloneCapitalization(nameCapital, armUndo = false)
                                         editorInstance.commitChar(text, spaceConfirmedCorrection)
+                                        // One key, one change: not after a fix or a capital of this word.
+                                        if (leftAsTyped) lookBackAtWordBefore(wordBefore, mark = text)
                                     }
                                 }
                             }

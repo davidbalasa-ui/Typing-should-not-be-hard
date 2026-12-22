@@ -2706,25 +2706,41 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         ) {
             currentCoroutineContext().ensureActive()
             val folded = realWordFolded
-            val prevWord = previousWordOf(content, index)
-            val isUsersOwn = prevWord != null && (
-                learnedSnapshot?.scoreOfKey(folded)?.let { it > 0.0 } == true ||
-                    isInUserDictionary(word, subtype) || isWordInAnotherLanguage(word, subtype)
-                )
-            if (prevWord != null && !isUsersOwn) {
+            val around = ContextualFixes.around(content.textBeforeSelection, content.textAfterSelection)
+            val isUsersOwn = learnedSnapshot?.scoreOfKey(folded)?.let { it > 0.0 } == true ||
+                isInUserDictionary(word, subtype) || isWordInAnotherLanguage(word, subtype)
+            if (!isUsersOwn) {
                 val bigrams = bigramsFor(subtype)
-                val fix = ContextualFixes.realWordFix(
+                val model = realWordModelFor(index.freq)
+                // With the cursor inside the word, the letters before it are not the word in front.
+                val prevWord = if (around.inWord) null else previousWordOf(content, index)
+                val automatic = prevWord?.let {
+                    ContextualFixes.realWordFix(
+                        typed = folded,
+                        prev = it,
+                        freq = index.freq,
+                        model = model,
+                        bigramCount = { key -> bigrams.countOf(key) },
+                        continuations = { key -> bigrams.continuationsAfter(key) },
+                        sqDistance = KeyProximityInfo::normSqDistance,
+                        strength = prefs.correction.autoCorrectStrength.get(),
+                    )
+                }
+                // No word in front, or gone back into an earlier word: one tap away, never swapped in.
+                // An offer never takes the place of a fix already due on Space (`dont` → don't).
+                val fix = automatic ?: if (out.values.any { it.isEligibleForAutoCommit }) null else ContextualFixes.offer(
                     typed = folded,
-                    prev = prevWord,
+                    before = around.before?.let { index.fold(it) },
+                    next = around.next?.let { index.fold(it) },
                     freq = index.freq,
-                    model = realWordModelFor(index.freq),
+                    model = model,
                     bigramCount = { bigrams.countOf(it) },
                     continuations = { bigrams.continuationsAfter(it) },
                     sqDistance = KeyProximityInfo::normSqDistance,
-                    strength = prefs.correction.autoCorrectStrength.get(),
-                )
+                )?.let { ContextualFixes.Fix(it, autoCommit = false) }
                 if (fix != null) {
-                    val text = cased(index.canonical[fix.word] ?: fix.word)
+                    val dictWord = index.canonical[fix.word] ?: fix.word
+                    val text = if (fix.word.startsWith("i'")) NextWordCheck.written(fix.word, word) else cased(dictWord)
                     val slotTaken = out.values.any { it.isEligibleForAutoCommit }
                     out.remove(text.lowercase())
                     out.remove(word.lowercase())

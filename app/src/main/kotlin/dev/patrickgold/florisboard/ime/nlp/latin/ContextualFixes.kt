@@ -92,12 +92,38 @@ internal object ContextualFixes {
         sqDistance: (Char, Char) -> Float?,
         strength: AutoCorrectStrength,
     ): Fix? {
-        if (prev == null || typed.length < 2 || typed.any { !it.isLetter() }) return null
+        if (prev == null) return null
+        val (word, gain) = bestNeighbour(typed, prev, freq, model, bigramCount, continuations, sqDistance) ?: return null
+        if (gain < OFFER_GAIN) return null
+        val known = RealWordModel.after(continuations, prev).total > 0L
+        val auto = when (strength) {
+            AutoCorrectStrength.CAUTIOUS -> false
+            AutoCorrectStrength.BALANCED -> gain >= if (known) AUTO_GAIN_KNOWN else AUTO_GAIN_UNKNOWN
+            AutoCorrectStrength.AGGRESSIVE -> gain >= if (known) AGGRESSIVE_GAIN_KNOWN else AGGRESSIVE_GAIN_UNKNOWN
+        }
+        return Fix(word, auto)
+    }
+
+    /**
+     * The best one-key neighbour of [typed] after [prev] (null: how common the words are, nothing else) and how
+     * much (natural log) it beats [typed]; null when [typed] is not a candidate or nothing is near it.
+     */
+    private fun bestNeighbour(
+        typed: String,
+        prev: String?,
+        freq: Map<String, Int>,
+        model: RealWordModel,
+        bigramCount: (String) -> Long,
+        continuations: (String) -> NgramIndex.Continuations,
+        sqDistance: (Char, Char) -> Float?,
+    ): Pair<String, Double>? {
+        if (typed.length < 2 || typed.any { !it.isLetter() }) return null
         val typedFreq = freq[typed] ?: return null
         if (typedFreq >= COMMON_TYPED_FREQ) return null
-        if (RealWordModel.pairCount(bigramCount, prev, typed) > 0L) return null
+        fun pairs(word: String) = if (prev != null) RealWordModel.pairCount(bigramCount, prev, word) else 0L
+        if (pairs(typed) > 0L) return null
 
-        val after = RealWordModel.after(continuations, prev)
+        val after = if (prev != null) RealWordModel.after(continuations, prev) else NgramIndex.Continuations.NONE
         val typedScore = model.logP(typed, 0L, after)
         var best: String? = null
         var bestScore = Double.NEGATIVE_INFINITY
@@ -113,23 +139,65 @@ internal object ContextualFixes {
                 chars[i] = original
                 if ((freq[cand] ?: 0) < MIN_REPLACEMENT_FREQ) continue
                 if (isVariant(typed, cand, i)) continue
-                val score = model.logP(cand, RealWordModel.pairCount(bigramCount, prev, cand), after)
+                val score = model.logP(cand, pairs(cand), after)
                 if (score > bestScore || (score == bestScore && cand < (best ?: cand))) {
                     best = cand
                     bestScore = score
                 }
             }
         }
-        val word = best ?: return null
-        val gain = bestScore - typedScore
-        if (gain < OFFER_GAIN) return null
-        val known = after.total > 0L
-        val auto = when (strength) {
-            AutoCorrectStrength.CAUTIOUS -> false
-            AutoCorrectStrength.BALANCED -> gain >= if (known) AUTO_GAIN_KNOWN else AUTO_GAIN_UNKNOWN
-            AutoCorrectStrength.AGGRESSIVE -> gain >= if (known) AGGRESSIVE_GAIN_KNOWN else AGGRESSIVE_GAIN_UNKNOWN
+        return best?.let { it to bestScore - typedScore }
+    }
+
+    // ── Offers while editing, or with no word in front ───────────────────────────────────────────
+
+    /** The words around the one being written: [inWord] when the cursor stands inside it. */
+    class Around(val before: String?, val next: String?, val inWord: Boolean)
+
+    /**
+     * What stands around the word at the cursor, from the text on both sides of it. [Around.before] is null at
+     * the start of a sentence, clause or line; [Around.next] is the word after it, when only spaces part them.
+     */
+    fun around(textBefore: CharSequence, textAfter: CharSequence): Around {
+        fun isPart(c: Char) = DictFold.isWordChar(c) || c == '\'' || c == '’'
+        fun bare(word: CharSequence): String? =
+            word.toString().replace('’', '\'').trim('\'').takeIf { it.isNotEmpty() && it.first().isLetter() }
+
+        val head = textBefore.toString().dropLastWhile { isPart(it) }
+        val trimmed = head.trimEnd()
+        val before = if ('\n' in head.substring(trimmed.length)) null else bare(trimmed.takeLastWhile { isPart(it) })
+        val inWord = textAfter.isNotEmpty() && isPart(textAfter.first())
+        val tail = textAfter.toString().dropWhile { isPart(it) }
+        val rest = tail.trimStart(' ')
+        val next = if (rest.length < tail.length) bare(rest.takeWhile { isPart(it) }) else null
+        return Around(before, next, inWord)
+    }
+
+    /**
+     * A word to offer, never to swap in, where [realWordFix] cannot speak: at the start of a sentence, or on
+     * going back into a word that has another one after it (`Foe| example` → for). With a [next] word both
+     * sides are asked ([NextWordCheck.readings]); without one, only what is in front.
+     */
+    fun offer(
+        typed: String,
+        before: String?,
+        next: String?,
+        freq: Map<String, Int>,
+        model: RealWordModel,
+        bigramCount: (String) -> Long,
+        continuations: (String) -> NgramIndex.Continuations,
+        sqDistance: (Char, Char) -> Float?,
+    ): String? {
+        if ((freq[typed] ?: return null) >= COMMON_TYPED_FREQ) return null
+        if (next != null) {
+            return NextWordCheck.readings(before, typed, next, freq, model, bigramCount, continuations, sqDistance)
+                .filter { it.gain >= OFFER_GAIN }
+                .maxByOrNull { it.gain }
+                ?.word
         }
-        return Fix(word, auto)
+        return bestNeighbour(typed, before, freq, model, bigramCount, continuations, sqDistance)
+            ?.takeIf { it.second >= OFFER_GAIN }
+            ?.first
     }
 
     /**
