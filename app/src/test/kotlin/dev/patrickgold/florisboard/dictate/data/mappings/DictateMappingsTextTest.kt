@@ -81,4 +81,11 @@ class DictateMappingsTextTest : FunSpec({
             report.merged.items shouldContainExactly existing.items
         }
     }
+
+    context("applying the rules") {
+        test("a whole-word rule does not split a contraction") {
+            val mappings = DictateMappings(listOf(DictateMappings.Mapping(from = "d", to = "D&D")))
+            mappings.apply("they'd play d, they\u2019d love d") shouldBe "they'd play D&D, they\u2019d love D&D"
+        }
+    }
 })

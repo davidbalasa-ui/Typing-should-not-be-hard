@@ -10,6 +10,7 @@
 
 package dev.patrickgold.florisboard.dictate.data.mappings
 
+import com.typebetter.personal.WordEdges
 import dev.patrickgold.florisboard.app.PreferenceJson
 import dev.patrickgold.florisboard.lib.devtools.flogError
 import dev.patrickgold.jetpref.datastore.model.PreferenceSerializer
@@ -34,8 +35,8 @@ data class DictateMappings(
      * A single replacement rule: every occurrence of [from] in the transcript becomes [to].
      *
      * @param matchCase when true the match is case-sensitive; otherwise case-insensitive (default).
-     * @param wholeWord when true (default) only whole-word occurrences match (word boundaries), so
-     *   "cat" does not match inside "category". Turn off for phrases, symbols, or substrings.
+     * @param wholeWord when true (default) only whole-word occurrences match ([WordEdges]), so
+     *   "cat" does not match inside "category" and "d" not inside "they'd". Turn off for phrases, symbols, or substrings.
      */
     @Serializable
     data class Mapping(
@@ -69,7 +70,7 @@ data class DictateMappings(
             if (m.from.isEmpty()) continue
             val options = if (m.matchCase) emptySet() else setOf(RegexOption.IGNORE_CASE)
             val core = Regex.escape(m.from)
-            val pattern = if (m.wholeWord) "\\b$core\\b" else core
+            val pattern = if (m.wholeWord) WordEdges.whole(core) else core
             val regex = runCatching { Regex(pattern, options) }.getOrNull() ?: continue
             // Lambda form so `to` is inserted literally (no $group / backslash interpretation).
             result = regex.replace(result) { m.to }
