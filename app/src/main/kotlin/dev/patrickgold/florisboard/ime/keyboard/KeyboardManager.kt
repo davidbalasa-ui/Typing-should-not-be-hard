@@ -2375,10 +2375,9 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // #375): a word typed on its own line was never counted, never paired with its predecessor and
         // therefore never learned, however often it was typed. Reported as "six sightings, still 1×".
         //
-        // Deliberately [offerFinishedWordForLearning] rather than [endOfWord]: the latter would also
-        // apply the pending auto-correction, and in a field where Enter submits that means silently
-        // rewriting the last word in the instant it is sent. Learning is free to be late; a swap is not
-        // free to be a surprise.
+        // Where Enter sends, searches or moves on, only [offerFinishedWordForLearning] runs, not
+        // [endOfWord]: the latter would also apply the pending auto-correction, silently rewriting the last
+        // word in the instant it is sent. A plain new line sends nothing, so there it does.
         //
         // A pending snippet trigger is skipped for the same reason the space path skips it: there,
         // `expandSnippet` runs before `endOfWord` and the trigger never reaches the vocabulary (issue
@@ -2428,6 +2427,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      */
     private fun isPlainNewLine(info: FlorisEditorInfo, isShiftPressed: Boolean): Boolean {
         if (!info.inputAttributes.flagTextMultiLine || info.isRawInputEditor) return false
+        // Chinese input: Enter commits the letters as typed ([EditorInstance.tryPerformEnterCommitRaw]).
+        if (subtypeManager.activeSubtype.primaryLocale.language.startsWith("zh")) return false
         if (info.imeOptions.flagNoEnterAction || isShiftPressed) return true
         return when (info.imeOptions.action) {
             ImeOptions.Action.DONE,
