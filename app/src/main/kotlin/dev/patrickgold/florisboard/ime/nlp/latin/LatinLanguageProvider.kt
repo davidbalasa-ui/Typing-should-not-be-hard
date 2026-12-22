@@ -2727,7 +2727,8 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                     )
                 }
                 // No word in front, or gone back into an earlier word: one tap away, never swapped in.
-                val fix = automatic ?: ContextualFixes.offer(
+                // An offer never takes the place of a fix already due on Space (`dont` → don't).
+                val fix = automatic ?: if (out.values.any { it.isEligibleForAutoCommit }) null else ContextualFixes.offer(
                     typed = folded,
                     before = around.before?.let { index.fold(it) },
                     next = around.next?.let { index.fold(it) },
@@ -2738,7 +2739,8 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                     sqDistance = KeyProximityInfo::normSqDistance,
                 )?.let { ContextualFixes.Fix(it, autoCommit = false) }
                 if (fix != null) {
-                    val text = cased(index.canonical[fix.word] ?: fix.word)
+                    val dictWord = index.canonical[fix.word] ?: fix.word
+                    val text = if (fix.word.startsWith("i'")) NextWordCheck.written(fix.word, word) else cased(dictWord)
                     val slotTaken = out.values.any { it.isEligibleForAutoCommit }
                     out.remove(text.lowercase())
                     out.remove(word.lowercase())
