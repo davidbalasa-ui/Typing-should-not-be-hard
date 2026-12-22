@@ -2815,6 +2815,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         }
         val at = NextWordCheck.locate(text.dropLast(ending.length).toString() + " ", anchor) ?: return
         val length = at.length - 1 + ending.length
+        // The first dot of `a.m.` or `e.g.` ends no sentence.
+        if (mark == "." && at.next.length < 2) return
         val fixed = nlpManager.nextWordFixNow(at.before, anchor, at.next) ?: return
         if (fixed == anchor) return
         // The text in front of the anchor, read from the editor like [text] (the cached content may lag here).
