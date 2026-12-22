@@ -133,6 +133,9 @@ private const val MAX_DICTATION_UNDO_TAIL = 400
  */
 private val NAME_ENDING_MARKS = setOf(",", "!", "?", ";", ":")
 
+/** The marks that end a sentence: the word before the last one is then judged again, as at Space. */
+private val SENTENCE_ENDING_MARKS = setOf(".", "?", "!")
+
 /**
  * Whether a keystroke belongs to an open in-keyboard search rather than to the app's text field.
  *
@@ -2792,30 +2795,48 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * [capitalizedNext]: the word after the anchor as typed and as this same Space capitalised it (`monday`,
      * Monday). The undo then puts that word back as typed too, so one Backspace takes back all that Space did.
      */
-    private fun lookBackAtWordBefore(anchor: String?, capitalizedNext: Pair<String, String>? = null) {
+    private fun lookBackAtWordBefore(
+        anchor: String?,
+        capitalizedNext: Pair<String, String>? = null,
+        mark: String? = null,
+    ) {
         if (anchor.isNullOrEmpty()) return
         if (isVerbatimField() || activeState.keyVariation == KeyVariation.PASSWORD) return
         if (editorInstance.activeContent.selection.isSelectionMode) return
         // Taken back too often lately (or set so by the user): this check stays quiet ([RuleCaution]).
         if (com.typebetter.keyboard.TypeBetterSuggestions.isCareful(com.typebetter.personal.CorrectionRule.NEXT_WORD)) return
         val text = editorInstance.textBeforeCursorFromEditor(LOOK_BACK_CHARS) ?: return
-        val at = NextWordCheck.locate(text, anchor) ?: return
+        // What ended the next word: Space, or a [mark] with or without the space written after it.
+        val ending = when {
+            mark == null -> " "
+            text.endsWith("$mark ") -> "$mark "
+            text.endsWith(mark) -> mark
+            else -> return
+        }
+        val at = NextWordCheck.locate(text.dropLast(ending.length).toString() + " ", anchor) ?: return
+        val length = at.length - 1 + ending.length
         val fixed = nlpManager.nextWordFixNow(at.before, anchor, at.next) ?: return
         if (fixed == anchor) return
         // The text in front of the anchor, read from the editor like [text] (the cached content may lag here).
-        val uncut = text.substring(0, text.length - at.length)
+        val uncut = text.substring(0, text.length - length)
         val anchorFront = uncut.takeLast(CONTEXT_PROOF)
         // Taken back with the ↶ chip after this same word before: left as typed here. Read from the uncut text, so
         // a long word in front is the same word the Space path reads.
         val spot = com.typebetter.personal.ContextBlocks.wordBefore(uncut)
         if (PersonalWords.rules.value.isBlockedAt(anchor, fixed, spot)) return
-        val inserted = "$fixed ${at.next}"
+        // The undo allows one character behind the fix ([CorrectionUndo.boundaryAfter]): a mark and its space
+        // are two, so the mark then counts as part of the fix.
+        val kept = ending.dropLast(1)
+        val inserted = "$fixed ${at.next}$kept"
         val nextAsTyped = capitalizedNext?.takeIf { it.second == at.next }?.first ?: at.next
-        editorInstance.autoSpace.setInactive()
-        editorInstance.phantomSpace.setInactive()
+        // A mark's own space, written or still promised, is left to the editor.
+        if (mark == null) {
+            editorInstance.autoSpace.setInactive()
+            editorInstance.phantomSpace.setInactive()
+        }
         // Checked (#39): an editor that ignores the delete would otherwise get the fix written after the
         // words it was meant to replace, and an undo armed for text that is not there.
-        if (!editorInstance.replaceTextBeforeCursor(at.length, "$inserted ")) return
+        if (!editorInstance.replaceTextBeforeCursor(length, inserted + ending.takeLast(1))) return
         countFix(com.typebetter.personal.CorrectionRule.NEXT_WORD)
         // Counted as used when Space ended it; the keyboard has now found it was a slip. Given back if the user
         // undoes the fix (see [undoAutoCorrection]).
@@ -2823,7 +2844,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         // The new word moved with the fix (`Ill` → I'll is one longer), so it can still be judged next Space.
         if (wordLeftAsTyped != null) wordLeftAsTypedEnd += fixed.length - anchor.length
         pendingAutoCorrection = AutoCorrection(
-            inserted = inserted, replaced = "$anchor $nextAsTyped", typedWord = anchor, fixedWord = fixed, wordBefore = spot,
+            inserted = inserted, replaced = "$anchor $nextAsTyped$kept", typedWord = anchor, fixedWord = fixed, wordBefore = spot,
             front = anchorFront,
             frontIsStart = anchorFront.length == uncut.length && text.length < LOOK_BACK_CHARS,
             rule = com.typebetter.personal.CorrectionRule.NEXT_WORD,
@@ -3633,12 +3654,22 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                                         } else {
                                             null
                                         }
+                                        // The word before, to be judged again once a sentence ends here, as
+                                        // at Space ([lookBackAtWordBefore]); read while this word is composing.
+                                        val wordBefore = wordLeftAsTyped?.takeIf {
+                                            text in SENTENCE_ENDING_MARKS && composing.isNotEmpty() &&
+                                                editorInstance.activeContent.selection.end ==
+                                                wordLeftAsTypedEnd + 1 + composing.length
+                                        }
                                         // Punctuation ends the word: correct it or learn it, then drop
                                         // the tap evidence (issues #242, #318).
                                         // No Backspace undo for it: the Backspace after `David,` is meant
                                         // for the comma, not the capital.
-                                        if (endOfWord() == null) applyStandaloneCapitalization(nameCapital, armUndo = false)
+                                        val leftAsTyped = endOfWord() == null &&
+                                            !applyStandaloneCapitalization(nameCapital, armUndo = false)
                                         editorInstance.commitChar(text, spaceConfirmedCorrection)
+                                        // One key, one change: not after a fix or a capital of this word.
+                                        if (leftAsTyped) lookBackAtWordBefore(wordBefore, mark = text)
                                     }
                                 }
                             }
